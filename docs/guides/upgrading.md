@@ -80,6 +80,30 @@ downloading it answers "not found". Outside Docker, set `STORAGE_LOCAL_DIR`
 to the directory that already holds your files (by default `./data/storage`
 relative to where the API starts), or move them there.
 
+## SSO sign-in requests behind functions and RLS (migration 0049)
+
+Migration 0049 (AUTH-004) closes direct access to `sso_login_requests`, the
+table that holds the PKCE verifier and nonce of every SSO sign-in in
+progress. The runtime role `librehr_app` loses every privilege on it; a
+sign-in now starts through the new `SECURITY DEFINER` function
+`librehr_auth_sso_begin` (which also purges requests older than one day),
+and the existing `librehr_auth_sso_consume` and
+`librehr_auth_sso_resolve_user` are replaced in place with the same
+signatures. Row level security is enabled and forced, with the usual tenant
+policy plus a policy for `librehr_owner` that only applies while those
+functions run (the `librehr.sso_login` setting, as migration 0045 does for
+time exports).
+
+No rows change and no lock on tenant data is held beyond the `ALTER TABLE`
+on this small table, so sign-ins in progress keep working. Deploy the API of
+the same release together with the migration: an older API still inserts
+into the table directly and its SSO sign-ins fail with "permission denied"
+until it is updated. Run the migration as `librehr_owner` (see "Upgrading
+existing installs to the restricted database roles" below); if you later
+re-run the broad `GRANT ... ON ALL TABLES` of that section, also run
+`REVOKE ALL ON sso_login_requests FROM librehr_app;`. Rollback: see the
+header of `packages/db/migrations/0049_sso_login_requests_rls.sql`.
+
 ## Enabling 2FA revokes personal access tokens (migration 0039)
 
 From this release, enabling two-factor authentication ends the account's

@@ -39,6 +39,7 @@ export const TENANT_TABLES = [
   "approval_delegations",
   "sso_configurations",
   "sso_identities",
+  "sso_login_requests",
   "document_templates",
   "webhooks",
   "shift_templates",
@@ -69,6 +70,4 @@ export function isTenantTable(tableName: string): boolean {
 export const RLS_EXEMPT: Readonly<Record<string, string>> = {
   sessions:
     "Global, user-scoped table (0019): organization_id only records which organization the session signed into. Sessions are read by bearer-token hash before any tenant context exists, through librehr_auth_session* functions.",
-  sso_login_requests:
-    "Known gap (AUTH-004): no RLS yet; access moves behind SECURITY DEFINER functions with forced RLS in sec-db PR 3 (fix/sec-db-3), which also moves it into TENANT_TABLES.",
 };
