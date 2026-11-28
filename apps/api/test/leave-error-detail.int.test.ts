@@ -21,7 +21,7 @@ import { createApp } from "../src/app.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
 
 // AGENTS.md section 4: never leak internal error text to clients. Leave
-// request create (LEA-001) and cancel (LEA-006) used to return err.message.
+// request create and cancel (LEA-004) used to return err.message.
 describe("leave request errors return fixed details", () => {
   let db: TestDatabase;
   let app: ReturnType<typeof createApp>;

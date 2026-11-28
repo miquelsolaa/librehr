@@ -1470,6 +1470,9 @@ registry.registerPath({
       description: "Leave request submitted",
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
+    400: problem(
+      "Validation error, or INVALID_DATES for an inverted or impossible date range",
+    ),
     409: {
       description: "Overlapping request or coverage policy not configured",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
@@ -1503,6 +1506,11 @@ registry.registerPath({
       description: "Leave request cancelled",
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
+    403: problem("Not the requester and not an administrator"),
+    404: problem("Leave request not found"),
+    409: problem(
+      "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+    ),
   },
 });
 
