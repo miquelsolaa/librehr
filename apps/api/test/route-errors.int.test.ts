@@ -105,4 +105,43 @@ describe("typed route errors against Postgres", () => {
     expect((await send("GET", "/v1/audit?actorId=nope")).status).toBe(400);
     expect((await send("GET", "/v1/audit?actorId=&limit=5")).status).toBe(200);
   });
+  // Every route that used to call c.req.json() bare (or hand-roll the parse)
+  // must answer malformed JSON with a 400 problem, never a 500.
+  const malformedJsonRoutes: Array<[string, string]> = [
+    ["POST", "/v1/employees"],
+    ["PATCH", `/v1/employees/${unknownId}`],
+    ["POST", `/v1/employees/${unknownId}/terminate`],
+    ["POST", `/v1/employees/${unknownId}/reveal`],
+    ["POST", `/v1/people/${unknownId}/emergency-contacts`],
+    ["PATCH", `/v1/people/${unknownId}/self-service`],
+    ["PATCH", `/v1/people/${unknownId}/pin`],
+    ["POST", "/v1/webhooks"],
+    ["PATCH", `/v1/webhooks/${unknownId}`],
+    ["POST", "/v1/tokens"],
+    ["POST", "/v1/org/legal-entities"],
+    ["POST", "/v1/org/locations"],
+    ["POST", "/v1/invitations"],
+    ["POST", "/v1/invitations/accept"],
+    ["POST", "/v1/custom-fields"],
+    ["POST", "/v1/org/departments"],
+    ["PUT", `/v1/org/departments/${unknownId}/coverage`],
+    ["POST", "/v1/documents"],
+    ["POST", "/v1/documents/payslips/bulk"],
+    ["POST", "/v1/documents/templates"],
+    ["POST", `/v1/documents/templates/${unknownId}/render`],
+  ];
+
+  it.each(malformedJsonRoutes)(
+    "returns 400 MALFORMED_JSON for %s %s with a malformed body",
+    async (method, path) => {
+      const res = await send(method, path, "{bad");
+      expect(res.status).toBe(400);
+      expect(res.headers.get("content-type")).toContain(
+        "application/problem+json",
+      );
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({ code: "MALFORMED_JSON" });
+      expect(JSON.stringify(body)).not.toMatch(/Unexpected|position/);
+    },
+  );
 });
