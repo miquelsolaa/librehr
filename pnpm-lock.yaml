@@ -645,22 +645,22 @@ importers:
       '@librehr/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      '@librehr/config':
+        specifier: workspace:*
+        version: link:../config
       '@testcontainers/postgresql':
         specifier: ^12.0.0
         version: 12.2.2(supports-color@7.2.0)
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.6.10
       postgres:
         specifier: ^4.0.0
         version: 4.1.1
       testcontainers:
         specifier: ^12.0.0
         version: 12.2.2(supports-color@7.2.0)
-    devDependencies:
-      '@librehr/config':
-        specifier: workspace:*
-        version: link:../config
-      '@types/node':
-        specifier: ^26.0.0
-        version: 26.6.10
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
