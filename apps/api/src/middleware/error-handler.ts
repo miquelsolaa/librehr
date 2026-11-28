@@ -1,4 +1,5 @@
 import type { ErrorHandler } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 import { createProblemDetails, type ProblemDetails } from "@librehr/contracts";
 import { AppError } from "../errors/index.js";
@@ -9,6 +10,21 @@ function problemResponse(problem: ProblemDetails) {
     status: problem.status,
     headers: { "Content-Type": "application/problem+json" },
   });
+}
+
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * Safety net for request bodies that are not valid JSON. Routes should use
+ * parseJsonBody, but a bare c.req.json() throws a SyntaxError and Hono's
+ * validator throws an HTTPException; neither is a server fault. A SyntaxError
+ * on a body-less method did not come from the request, so it stays a 500.
+ */
+function isMalformedBody(err: Error, method: string): boolean {
+  if (err instanceof HTTPException) {
+    return err.status === 400 && err.message.startsWith("Malformed JSON");
+  }
+  return err instanceof SyntaxError && BODY_METHODS.has(method);
 }
 
 export const errorHandler: ErrorHandler = (err, c) => {
@@ -51,7 +67,22 @@ export const errorHandler: ErrorHandler = (err, c) => {
     );
   }
 
-  // 3. Default Internal Server Error (HTTP 500)
+  // 3. Malformed JSON body (HTTP 400). The parser message echoes the
+  // payload, so the response carries a fixed detail only.
+  if (isMalformedBody(err, c.req.method)) {
+    return problemResponse(
+      createProblemDetails({
+        status: 400,
+        title: "Bad Request",
+        detail: "Request body must be valid JSON",
+        code: "MALFORMED_JSON",
+        traceId,
+        instance: c.req.path,
+      }),
+    );
+  }
+
+  // 4. Default Internal Server Error (HTTP 500)
   // Never leak stack traces or internal messages to clients. The log keeps
   // only the error class and driver code: messages may embed PII from SQL
   // parameters or constraint details.

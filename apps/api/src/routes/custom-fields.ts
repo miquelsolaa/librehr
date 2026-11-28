@@ -58,25 +58,15 @@ export function createCustomFieldRoutes(sql: Sql) {
       });
     }
 
-    const body = await c.req.json();
-    const parse = CreateCustomFieldDefinitionSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, CreateCustomFieldDefinitionSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const def = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const created = await cfRepo.createDefinition(tx, parse.data);
+        const created = await cfRepo.createDefinition(tx, input);
 
         await auditRepo.log(tx, {
           actorId: user.id,
