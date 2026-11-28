@@ -159,6 +159,10 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    ```bash
    curl https://hr.example.com/healthz
    ```
+   `docker compose -f infra/compose/docker-compose.yml ps` should show
+   `postgres`, `api`, `worker` and `web` as `healthy`. CI starts this same
+   compose file with freshly built images on every change to the images
+   (the "Compose smoke test" job in `.github/workflows/ci.yml`).
 
 ### Public URLs and the reverse proxy
 

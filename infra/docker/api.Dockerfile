@@ -8,7 +8,9 @@ ARG EDITION=community
 FROM node:26-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable && corepack prepare pnpm@12.18.0 --activate
+# Node 25+ no longer bundles corepack: install it, then let it provide the
+# pnpm version pinned in package.json "packageManager".
+RUN npm install --global corepack@0.36.0 && corepack enable && corepack prepare pnpm@12.23.0 --activate
 
 FROM base AS source-community
 WORKDIR /app
@@ -23,7 +25,9 @@ COPY ee ./ee
 
 FROM source-${EDITION} AS builder
 RUN pnpm install --frozen-lockfile
-RUN pnpm --filter @librehr/api build
+# No compile step: the API runs its TypeScript source through tsx, like the
+# worker. `tsc` output cannot run on its own because the workspace packages
+# export TypeScript source (bundling is a planned follow-up).
 
 FROM base AS runner
 WORKDIR /app
@@ -45,4 +49,4 @@ ENV PORT=3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3001/healthz || exit 1
 
-CMD ["node", "apps/api/dist/index.js"]
+CMD ["node", "--import", "tsx", "apps/api/src/index.ts"]

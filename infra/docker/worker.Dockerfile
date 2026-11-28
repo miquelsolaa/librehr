@@ -2,7 +2,9 @@
 FROM node:26-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable && corepack prepare pnpm@12.18.0 --activate
+# Node 25+ no longer bundles corepack: install it, then let it provide the
+# pnpm version pinned in package.json "packageManager".
+RUN npm install --global corepack@0.36.0 && corepack enable && corepack prepare pnpm@12.23.0 --activate
 
 FROM base AS builder
 WORKDIR /app

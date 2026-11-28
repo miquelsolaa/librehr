@@ -172,3 +172,115 @@ jobs:
         run: |
           pnpm --filter web exec playwright install --with-deps chromium
           pnpm --filter web test:e2e
+
+  compose-smoke:
+    # NFR-8 (single-node Docker): build the production images and start the
+    # production compose file exactly as the self-hosting guide does, so an
+    # image that cannot start fails the PR instead of an operator's install.
+    name: Compose smoke test (production images)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SMOKE_ENV_FILE: ${{ runner.temp }}/smoke.env
+      # *.localhost resolves to loopback and Caddy serves it with its local
+      # CA, so no certificate is requested from the internet; the API rejects
+      # a bare "localhost" public URL in production.
+      SMOKE_DOMAIN: librehr.localhost
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Detect changes that affect the images
+        id: changes
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          if git diff --name-only "${BASE_SHA}" HEAD \
+            | grep -qE '^(infra/|apps/|packages/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|\.nvmrc$|\.github/workflows/ci\.yml$)'; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            echo "No image-related changes; skipping the compose smoke test."
+          fi
+
+      - name: Generate throwaway secrets
+        if: steps.changes.outputs.relevant == 'true'
+        shell: bash
+        run: |
+          umask 077
+          {
+            echo "DOMAIN=${SMOKE_DOMAIN}"
+            echo "APP_URL=https://${SMOKE_DOMAIN}"
+            echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
+            echo "SMTP_HOST=localhost"
+          } > "${SMOKE_ENV_FILE}"
+          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
+          done
+          for name in BETTER_AUTH_SECRET ENVELOPE_MASTER_KEY SESSION_SECRET TIME_CHAIN_KEY; do
+            value="$(openssl rand -base64 32)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
+          done
+
+      - name: Build images and start the stack
+        if: steps.changes.outputs.relevant == 'true'
+        run: >-
+          docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}"
+          -f infra/compose/docker-compose.yml
+          up -d --build --wait --wait-timeout 300
+
+      - name: Check health and readiness
+        if: steps.changes.outputs.relevant == 'true'
+        shell: bash
+        run: |
+          compose() {
+            docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}" \
+              -f infra/compose/docker-compose.yml "$@"
+          }
+          compose ps -a
+          compose exec -T api wget -qO- http://localhost:3001/readyz
+          echo
+          compose exec -T web wget -qO- http://localhost:3000/api/healthz
+          echo
+          # Through Caddy, as a browser reaches the instance.
+          curl -fsSk --resolve "${SMOKE_DOMAIN}:443:127.0.0.1" "https://${SMOKE_DOMAIN}/readyz"
+          echo
+          status=0
+          for service in postgres api worker web; do
+            health="$(compose ps --format '{{.Health}}' "${service}")"
+            if [ "${health}" != "healthy" ]; then
+              echo "::error::${service} is '${health:-not running}', expected healthy"
+              status=1
+            fi
+          done
+          exit "${status}"
+
+      - name: Dump container logs (secrets removed)
+        if: failure() && steps.changes.outputs.relevant == 'true'
+        shell: bash
+        run: |
+          docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}" \
+            -f infra/compose/docker-compose.yml logs --no-color --timestamps \
+            | python3 -c '
+          import sys
+          pairs = [line.strip().split("=", 1) for line in open(sys.argv[1]) if "=" in line]
+          secrets = [v for k, v in pairs if k.endswith(("PASSWORD", "SECRET", "KEY")) and v]
+          for line in sys.stdin:
+              for s in secrets:
+                  line = line.replace(s, "[REDACTED]")
+              sys.stdout.write(line)
+          ' "${SMOKE_ENV_FILE}"
+
+      - name: Tear down
+        if: always() && steps.changes.outputs.relevant == 'true'
+        run: >-
+          docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}"
+          -f infra/compose/docker-compose.yml down -v --remove-orphans
