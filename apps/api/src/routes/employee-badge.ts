@@ -52,7 +52,7 @@ export function createEmployeeBadgeRoutes(sql: Sql) {
               "employee.write",
               async () => (await employees.findScopeByIds(tx, [id]))[0] ?? null,
             );
-            // The unique index (badge cleanup migration) is the last guard
+            // The unique index (migration 0050) is the last guard
             // against a concurrent assignment; this check gives the 409 first.
             if (badgeId && (await employees.isKioskBadgeTaken(tx, badgeId, id)))
               throw badgeTaken();

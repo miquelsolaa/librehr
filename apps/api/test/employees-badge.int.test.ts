@@ -255,13 +255,15 @@ describe("kiosk badges (TIM-010)", () => {
       }
     });
 
-    it("refuses a legacy badge shared by two employees with the generic 401", async () => {
-      const pinHash = await hashKioskPin("9753");
-      // Written directly: the API refuses duplicates, older data may not.
-      await db.sql`
-        UPDATE employees SET badge_id = 'LEGACY-DUP', pin_hash = ${pinHash}
-        WHERE id IN (${a.report.employeeId}, ${a.peer.employeeId})
-      `;
+    it("cannot hold a badge shared by two employees, even written past the API", async () => {
+      // Migration 0050 cleared legacy duplicates and added the unique index,
+      // so the kiosk's fail-closed branch for a shared badge is a last resort.
+      await expect(
+        db.sql`
+          UPDATE employees SET badge_id = 'LEGACY-DUP'
+          WHERE id IN (${a.report.employeeId}, ${a.peer.employeeId})
+        `,
+      ).rejects.toThrow(/employees_org_badge_uidx/);
       const res = await kiosk("LEGACY-DUP", "9753");
       expect(res.status).toBe(401);
     });
