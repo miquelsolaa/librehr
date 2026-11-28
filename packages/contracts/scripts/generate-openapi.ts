@@ -97,10 +97,13 @@ import {
   CreateBlackoutPeriodSchema,
   ApprovalDelegationSchema,
   CreateApprovalDelegationSchema,
+  LeaveBalanceQuerySchema,
+  ListLeaveRequestsQuerySchema,
 } from "../src/leave.js";
 import {
   NotificationItemSchema,
   NotificationListResponseSchema,
+  ListNotificationsQuerySchema,
 } from "../src/notifications.js";
 import {
   TimeEventSchema,
@@ -142,6 +145,7 @@ import {
   CreateDocumentRequestSchema,
   BulkPayslipReportSchema,
   BulkPayslipUploadRequestSchema,
+  ListDocumentsQuerySchema,
 } from "../src/documents.js";
 import {
   ChecklistTemplateSchema,
@@ -150,6 +154,8 @@ import {
   InstantiateChecklistSchema,
   EmployeeImportValidationResponseSchema,
   DataSubjectExportResponseSchema,
+  ListChecklistTemplatesQuerySchema,
+  ListChecklistInstancesQuerySchema,
 } from "../src/lifecycle.js";
 import {
   ReportsSummaryResponseSchema,
@@ -1428,6 +1434,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/leave/balance",
   summary: "Get current employee leave balance and ledger history",
+  request: { query: LeaveBalanceQuerySchema },
   responses: {
     200: {
       description: "Balance summary and ledger timeline",
@@ -1440,6 +1447,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/leave/requests",
   summary: "List leave requests",
+  request: { query: ListLeaveRequestsQuerySchema },
   responses: {
     200: {
       description: "List of leave requests",
@@ -1618,6 +1626,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/notifications",
   summary: "Get in-app notifications for authenticated user",
+  request: { query: ListNotificationsQuerySchema },
   responses: {
     200: {
       description: "Notification list and unread count",
@@ -1647,6 +1656,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/documents",
   summary: "List accessible documents",
+  request: { query: ListDocumentsQuerySchema },
   responses: {
     200: {
       description: "List of documents",
@@ -1710,6 +1720,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/checklists/templates",
   summary: "List checklist templates",
+  request: { query: ListChecklistTemplatesQuerySchema },
   responses: {
     200: {
       description: "Checklist templates",
@@ -1743,6 +1754,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/checklists/instances",
   summary: "List checklist instances",
+  request: { query: ListChecklistInstancesQuerySchema },
   responses: {
     200: {
       description: "Checklist instances",

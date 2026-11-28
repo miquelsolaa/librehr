@@ -5,6 +5,7 @@ import {
   createProblemDetails,
   CreateTimeCorrectionSchema,
   DecideTimeCorrectionSchema,
+  ListTimeCorrectionsQuerySchema,
 } from "@librehr/contracts";
 import {
   withTenant,
@@ -15,7 +16,7 @@ import {
   NotificationRepository,
   type TimeChainSigner,
 } from "@librehr/db";
-import { IdParamSchema, parseParams } from "../lib/validate.js";
+import { IdParamSchema, parseParams, parseQuery } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConflictError } from "../errors/index.js";
 import {
@@ -43,8 +44,10 @@ export function createTimeCorrectionRoutes(
   // 1. GET /time/corrections - List proposed corrections
   router.get("/time/corrections", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestedEmpId = c.req.query("employeeId");
-    const status = c.req.query("status");
+    const { employeeId: requestedEmpId, status } = parseQuery(
+      c,
+      ListTimeCorrectionsQuerySchema,
+    );
 
     const items = await withTenant(
       sql,

@@ -98,7 +98,9 @@ export function createCustomFieldRoutes(sql: Sql) {
       });
     }
 
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Custom field not found",
+    });
 
     await withTenant(
       sql,

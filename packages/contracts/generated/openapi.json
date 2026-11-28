@@ -16331,6 +16331,17 @@
     "/v1/leave/balance": {
       "get": {
         "summary": "Get current employee leave balance and ledger history",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "employeeId",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Balance summary and ledger timeline",
@@ -16508,6 +16519,41 @@
     "/v1/leave/requests": {
       "get": {
         "summary": "List leave requests",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "employeeId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "cancelled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 2000,
+              "maximum": 2100
+            },
+            "required": false,
+            "name": "year",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "List of leave requests",
@@ -17978,6 +18024,19 @@
     "/v1/notifications": {
       "get": {
         "summary": "Get in-app notifications for authenticated user",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Notification list and unread count",
@@ -18071,6 +18130,44 @@
     "/v1/documents": {
       "get": {
         "summary": "List accessible documents",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "employeeId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "contracts",
+                "payslips",
+                "certificates",
+                "company_policies",
+                "other"
+              ]
+            },
+            "required": false,
+            "name": "category",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "isCompanyWide",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "List of documents",
@@ -18512,6 +18609,20 @@
     "/v1/checklists/templates": {
       "get": {
         "summary": "List checklist templates",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "onboarding",
+                "offboarding"
+              ]
+            },
+            "required": false,
+            "name": "type",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Checklist templates",
@@ -18772,6 +18883,30 @@
     "/v1/checklists/instances": {
       "get": {
         "summary": "List checklist instances",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "employeeId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in_progress",
+                "completed",
+                "cancelled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Checklist instances",

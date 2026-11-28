@@ -14,7 +14,7 @@ import {
 } from "@librehr/db";
 import { generateWebhookSecret, signWebhookPayload } from "@librehr/core";
 import { parseWebhookEvents } from "@librehr/contracts";
-import { parseJsonBody } from "../lib/validate.js";
+import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 import {
@@ -154,7 +154,10 @@ export function createWebhookRoutes(
   // 3. PATCH /webhooks/:id - Update webhook
   router.patch("/webhooks/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const webhookId = c.req.param("id");
+    const { id: webhookId } = parseParams(c, IdParamSchema, {
+      detail: "Webhook subscription not found",
+      code: "WEBHOOK_NOT_FOUND",
+    });
 
     if (
       !can(
@@ -254,7 +257,10 @@ export function createWebhookRoutes(
   // 4. DELETE /webhooks/:id - Delete webhook
   router.delete("/webhooks/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const webhookId = c.req.param("id");
+    const { id: webhookId } = parseParams(c, IdParamSchema, {
+      detail: "Webhook subscription not found",
+      code: "WEBHOOK_NOT_FOUND",
+    });
 
     if (
       !can(
@@ -318,7 +324,10 @@ export function createWebhookRoutes(
   // 5. POST /webhooks/:id/test - Send test ping to webhook URL
   router.post("/webhooks/:id/test", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const webhookId = c.req.param("id");
+    const { id: webhookId } = parseParams(c, IdParamSchema, {
+      detail: "Webhook subscription not found",
+      code: "WEBHOOK_NOT_FOUND",
+    });
 
     if (
       !can(

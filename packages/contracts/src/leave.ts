@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalFilter } from "./common.js";
 
 export const LeaveTypeSchema = z.object({
   id: z.guid(),
@@ -176,6 +177,32 @@ export const LeaveRequestStatusSchema = z.enum([
   "cancelled",
 ]);
 export type LeaveRequestStatus = z.infer<typeof LeaveRequestStatusSchema>;
+
+export const LeaveBalanceQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+});
+export type LeaveBalanceQuery = z.infer<typeof LeaveBalanceQuerySchema>;
+
+export const ListLeaveRequestsQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+  status: optionalFilter(LeaveRequestStatusSchema),
+  year: optionalFilter(z.coerce.number().int().min(2000).max(2100)),
+});
+export type ListLeaveRequestsQuery = z.infer<
+  typeof ListLeaveRequestsQuerySchema
+>;
+
+export const ListBlackoutPeriodsQuerySchema = z.object({
+  departmentId: optionalFilter(z.guid()),
+});
+export type ListBlackoutPeriodsQuery = z.infer<
+  typeof ListBlackoutPeriodsQuerySchema
+>;
+
+export const ListDelegationsQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+});
+export type ListDelegationsQuery = z.infer<typeof ListDelegationsQuerySchema>;
 
 export const LeaveRequestSchema = z.object({
   id: z.guid(),
