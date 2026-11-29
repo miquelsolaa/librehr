@@ -1,3 +1,8 @@
+import {
+  devPasswordCheck,
+  probeDevPasswordLogins,
+} from "../../packages/db/src/dev-password-probe.js";
+
 interface DoctorCheck {
   name: string;
   status: "pass" | "warn" | "fail";
@@ -155,6 +160,31 @@ async function runDoctor(): Promise<void> {
       } finally {
         await sql.end({ timeout: 1 }).catch(() => {});
       }
+
+      // 4. Development password (sec-db finding 6, migration 0052). Migration
+      // 0015 created librehr_app with it when the role was missing, and a
+      // migration cannot rotate passwords, so try it against the configured
+      // server. Development installs use it on purpose.
+      if (process.env["NODE_ENV"] === "production") {
+        const connect = postgresModule.default;
+        const probes = await probeDevPasswordLogins(dbUrl, async (url) => {
+          const probe = connect(url, {
+            max: 1,
+            connect_timeout: 2,
+            idle_timeout: 1,
+            onnotice: () => {},
+          });
+          try {
+            await probe`SELECT 1`;
+          } finally {
+            await probe.end({ timeout: 1 }).catch(() => {});
+          }
+        });
+        checks.push({
+          name: "Development database password",
+          ...devPasswordCheck(probes),
+        });
+      }
     }
   } catch {
     checks.push({
@@ -164,7 +194,7 @@ async function runDoctor(): Promise<void> {
     });
   }
 
-  // 4. Print Summary
+  // 5. Print Summary
   let hasFailures = false;
   for (const c of checks) {
     const symbol =

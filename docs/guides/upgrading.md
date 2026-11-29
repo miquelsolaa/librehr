@@ -80,6 +80,54 @@ downloading it answers "not found". Outside Docker, set `STORAGE_LOCAL_DIR`
 to the directory that already holds your files (by default `./data/storage`
 relative to where the API starts), or move them there.
 
+## Runtime grants re-asserted; development password check (migration 0052)
+
+Migration 0015 created `librehr_app` with the development password
+`librehr_dev_password` whenever the role did not exist yet, and it ignored any
+error in its grant block. Installs whose roles came from
+`infra/postgres/init/00-roles.sh` (the bundled compose files) are not
+affected by the password: the script creates the roles first, with the
+passwords from `.env`. A database provisioned by hand, where migrations ran
+with a role allowed to create roles and `librehr_app` did not exist yet, may
+still have a `librehr_app` that accepts that password from anywhere
+`pg_hba.conf` allows.
+
+Migration 0052 re-applies the grants of `librehr_app` that 0015 may have
+skipped (schema usage, table and sequence privileges, default privileges for
+new tables), and puts the restricted tables back to their intended
+privileges: no `UPDATE` or `DELETE` on `time_events`, `leave_ledger`,
+`audit_log` and `timesheet_closures`, and no access at all to
+`sso_login_requests`. On an install where 0015 worked, nothing changes. If
+`librehr_app` does not exist, it prints a warning and changes nothing. It
+takes no lock on tenant rows.
+
+A migration cannot read or change passwords, so check the roles yourself:
+
+1. Run `pnpm run doctor` with the production `DATABASE_URL` and
+   `NODE_ENV=production`. It tries to sign in as `librehr_app` and
+   `librehr_owner` with the development password on the configured server and
+   fails if either login works (or the server trusts every login).
+2. If it fails, choose a new password (`openssl rand -hex 32`) and set it as
+   the bootstrap superuser with psql's `\password` command, which asks for it
+   twice and sends it hashed, so it never reaches the server log or your shell
+   history:
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec postgres \
+     sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+   # at the psql prompt:
+   \password librehr_app
+   ```
+
+   Outside compose, connect `psql` as the bootstrap superuser instead. Do the
+   same for `librehr_owner` if doctor names it. Then put the new password in
+   `LIBREHR_APP_PASSWORD` (or `LIBREHR_OWNER_PASSWORD`) and in the database
+   URLs that use it, restart `api` and `worker`, and run doctor again.
+
+From this release a unit test rejects any new migration that sets a role
+password from a literal or swallows every error with `WHEN OTHERS THEN NULL`
+(see [Security rules for migrations](../security/migrations.md)).
+
 ## Encrypted fields are bound to their row
 
 National ids, IBANs, two-factor secrets and SSO client secrets are now written
