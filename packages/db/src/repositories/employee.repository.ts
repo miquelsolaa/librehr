@@ -1,3 +1,4 @@
+import type { PendingQuery, Row } from "postgres";
 import type { TenantTx } from "../with-tenant.js";
 import { encryptEnvelope, decryptEnvelope } from "../crypto/envelope.js";
 import {
@@ -5,6 +6,12 @@ import {
   loadEmploymentPeriods,
   type EmploymentSpan,
 } from "./employment-periods.js";
+
+/** A WHERE fragment for the kiosk lookup steps. */
+type Fragment = PendingQuery<Row[]>;
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface EmployeeRow {
   id: string;
@@ -712,13 +719,40 @@ export class EmployeeRepository {
     pinHash: string,
     /** Only legacy SHA-256 hashes used a separate salt; scrypt hashes embed theirs. */
     pinSalt: string | null,
-    badgeId?: string | null | undefined,
   ): Promise<void> {
+    // The badge is left alone: it is assigned by HR/admin (setKioskBadge).
     await tx`
       UPDATE employees
       SET pin_hash = ${pinHash},
           pin_salt = ${pinSalt},
-          badge_id = ${badgeId !== undefined ? badgeId : null},
+          updated_at = now()
+      WHERE id = ${employeeId}
+    `;
+  }
+
+  /** TIM-010: whether another employee of the tenant already holds `badgeId`. */
+  async isKioskBadgeTaken(
+    tx: TenantTx,
+    badgeId: string,
+    exceptEmployeeId: string,
+  ): Promise<boolean> {
+    const rows = await tx`
+      SELECT 1 FROM employees
+      WHERE badge_id = ${badgeId} AND id <> ${exceptEmployeeId}
+      LIMIT 1
+    `;
+    return rows.length > 0;
+  }
+
+  /** TIM-010: assigns (or with null, clears) an employee's kiosk badge. */
+  async setKioskBadge(
+    tx: TenantTx,
+    employeeId: string,
+    badgeId: string | null,
+  ): Promise<void> {
+    await tx`
+      UPDATE employees
+      SET badge_id = ${badgeId},
           updated_at = now()
       WHERE id = ${employeeId}
     `;
@@ -742,16 +776,17 @@ export class EmployeeRepository {
     `;
   }
 
+  /**
+   * TIM-010: the kiosk lookup. Tries the id, then the badge, then the email,
+   * each as an exact match. A step that matches more than one active
+   * employee fails closed (null) rather than picking one, so a duplicate
+   * badge or a shared email can never sign someone in as a colleague.
+   */
   async findByIdentifier(
     tx: TenantTx,
     identifier: string,
   ): Promise<EmployeeRow | null> {
-    const isUuid =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        identifier,
-      );
-
-    const rows = await tx<EmployeeRow[]>`
+    const select = (where: Fragment) => tx<EmployeeRow[]>`
       SELECT id, organization_id as "organizationId", user_id as "userId",
              department_id as "departmentId", manager_id as "managerId",
              location_id as "locationId", first_name as "firstName",
@@ -764,14 +799,20 @@ export class EmployeeRepository {
              pin_hash as "pinHash", pin_salt as "pinSalt", badge_id as "badgeId",
              created_at as "createdAt", updated_at as "updatedAt"
       FROM employees
-      WHERE status != 'terminated'
-        AND (
-          LOWER(email) = LOWER(${identifier})
-          OR badge_id = ${identifier}
-          OR (${isUuid ? identifier : null}::uuid IS NOT NULL AND id = ${isUuid ? identifier : null}::uuid)
-        )
-      LIMIT 1
+      WHERE status != 'terminated' AND ${where}
+      LIMIT 2
     `;
-    return rows[0] ?? null;
+    const steps: Fragment[] = [];
+    if (UUID_PATTERN.test(identifier)) {
+      steps.push(tx`id = ${identifier}::uuid`);
+    }
+    steps.push(tx`badge_id = ${identifier}`);
+    steps.push(tx`LOWER(email) = LOWER(${identifier})`);
+    for (const where of steps) {
+      const rows = await select(where);
+      if (rows.length > 1) return null;
+      if (rows[0]) return rows[0];
+    }
+    return null;
   }
 }
