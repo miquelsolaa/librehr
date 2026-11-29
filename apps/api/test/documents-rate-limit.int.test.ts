@@ -44,7 +44,7 @@ describe("document and import rate limits", () => {
   /** An app with its own counters and the given limits. */
   const appWith = async (
     documentRateLimits: Partial<DocumentRateLimits>,
-    employeeImportRateLimit?: { windowMs: number; max: number },
+    employeeImport?: { windowMs: number; max: number },
   ) => {
     const sql = await db.appSql();
     return createApp({
@@ -53,8 +53,7 @@ describe("document and import rate limits", () => {
       authPort: fixtureAuthPort([a.admin, a.manager, a.report, b.admin]),
       rateLimitStore: isolatedRateLimitStore(sql),
       trustProxy: 1,
-      documentRateLimits,
-      employeeImportRateLimit,
+      rateLimits: { documents: documentRateLimits, employeeImport },
     });
   };
   type App = Awaited<ReturnType<typeof appWith>>;
@@ -149,9 +148,10 @@ describe("document and import rate limits", () => {
       expect(
         (await send(app, "POST", "/v1/documents", a.admin, {})).status,
       ).toBe(422);
-      // Cross-tenant reads are covered on download and render below; POST
-      // /documents not checking employeeId against the tenant is a known
-      // gap owned by the sec-authz work, not by this limit.
+      // Cross-tenant reads are covered on download and render below. POST
+      // /documents not checking employeeId against the tenant is tracked in
+      // https://github.com/miquelsolaa/librehr/pull/246 (it.fails case in
+      // documents-upload.int.test.ts).
     });
   });
 

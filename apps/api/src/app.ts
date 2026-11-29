@@ -32,8 +32,7 @@ import { createOrgGroupRoutes } from "./routes/org-groups.js";
 import { createMembershipRoutes } from "./routes/memberships.js";
 import { createLocationRoutes } from "./routes/locations.js";
 import { createInvitationRoutes } from "./routes/invitations.js";
-import type { InvitationRateLimits } from "./routes/invitation-rate-limits.js";
-import type { DocumentRateLimits } from "./routes/document-rate-limits.js";
+import type { RateLimitOverrides } from "./routes/rate-limit-overrides.js";
 import { createSetupRoutes } from "./routes/setup.js";
 import { createAuditRoutes } from "./routes/audit.js";
 import { createLeaveRoutes } from "./routes/leave.js";
@@ -133,25 +132,8 @@ export interface AppDependencies {
         jobsRateLimit?: { windowMs: number; max: number } | undefined;
       }
     | undefined;
-  /**
-   * Overrides of the invitation rate limits (AUTH-001, AUTH-005, tests);
-   * defaults in DEFAULT_INVITATION_RATE_LIMITS
-   * (routes/invitation-rate-limits.ts).
-   */
-  invitationRateLimits?: Partial<InvitationRateLimits> | undefined;
-  /**
-   * Overrides of the document rate limits (tests); defaults in
-   * DEFAULT_DOCUMENT_RATE_LIMITS (routes/document-rate-limits.ts).
-   */
-  documentRateLimits?: Partial<DocumentRateLimits> | undefined;
-  /** Overrides of the employee CSV import rate limit (default 10 per minute per user). */
-  employeeImportRateLimit?: { windowMs: number; max: number } | undefined;
-  /** Overrides of the report export rate limit (default 10 per minute per user). */
-  reportExportRateLimit?: { windowMs: number; max: number } | undefined;
-  /** Overrides of the DSR export rate limit (default 5 per minute per user). */
-  dsrExportRateLimit?: { windowMs: number; max: number } | undefined;
-  /** Overrides of the webhook test rate limit (default 10 per minute per user). */
-  webhookTestRateLimit?: { windowMs: number; max: number } | undefined;
+  /** Per-route rate limit overrides (tests); see RateLimitOverrides. */
+  rateLimits?: RateLimitOverrides | undefined;
   /** Overrides of the password reset limits (AUTH-001, tests). */
   passwordReset?:
     { maxLinksPerAccountPerHour?: number | undefined } | undefined;
@@ -246,6 +228,9 @@ export function createApp(deps: AppDependencies) {
       // Fail at startup rather than hash keys with the public dev key.
       requireSecret: config.nodeEnv === "production",
     });
+  // Shared by every route-level limiter; overrides are test-only.
+  const limited = { rateLimitStore, trustProxy: deps.trustProxy };
+  const limits = deps.rateLimits ?? {};
 
   // 1. Global Middleware Pipeline (per ARCHITECTURE.md 3.2)
   app.use(
@@ -361,7 +346,7 @@ export function createApp(deps: AppDependencies) {
       trustProxy: deps.trustProxy,
       appUrl: config.appUrl,
       rateLimitStore,
-      rateLimits: deps.invitationRateLimits,
+      rateLimits: limits.invitations,
     }),
   );
   app.route(
@@ -433,34 +418,27 @@ export function createApp(deps: AppDependencies) {
   app.route(
     "/v1",
     createDocumentRoutes(deps.sql, storagePort, {
-      rateLimitStore,
-      trustProxy: deps.trustProxy,
-      rateLimits: deps.documentRateLimits,
+      ...limited,
+      rateLimits: limits.documents,
     }),
   );
   app.route("/v1", createChecklistRoutes(deps.sql));
   app.route(
     "/v1",
     createEmployeeImportRoutes(deps.sql, {
-      rateLimitStore,
-      trustProxy: deps.trustProxy,
-      rateLimit: deps.employeeImportRateLimit,
+      ...limited,
+      rateLimit: limits.employeeImport,
     }),
   );
   app.route(
     "/v1",
-    createDsrRoutes(deps.sql, {
-      rateLimitStore,
-      trustProxy: deps.trustProxy,
-      rateLimit: deps.dsrExportRateLimit,
-    }),
+    createDsrRoutes(deps.sql, { ...limited, rateLimit: limits.dsrExport }),
   );
   app.route(
     "/v1",
     createReportRoutes(deps.sql, {
-      rateLimitStore,
-      trustProxy: deps.trustProxy,
-      rateLimit: deps.reportExportRateLimit,
+      ...limited,
+      rateLimit: limits.reportExport,
     }),
   );
   app.route("/v1", createTokenRoutes(deps.sql));
@@ -475,11 +453,7 @@ export function createApp(deps: AppDependencies) {
         allowPrivate: config.webhooksAllowPrivate,
         resolve: config.resolveHost,
       },
-      {
-        rateLimitStore,
-        trustProxy: deps.trustProxy,
-        testRateLimit: deps.webhookTestRateLimit,
-      },
+      { ...limited, testRateLimit: limits.webhookTest },
       config.sendWebhook,
     ),
   );
