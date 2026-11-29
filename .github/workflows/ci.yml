@@ -151,6 +151,10 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # shellcheck ships with the ubuntu-latest runner image.
+      - name: Lint backup and restore scripts
+        run: shellcheck -x infra/scripts/*.sh
+
       - name: Unit Tests & Invariant Property Tests
         run: pnpm test
 
