@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Stacked PRs target other branches, so this workflow does not run for them
+  # on its own: dispatch it on a branch to get CI evidence before merging.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -185,7 +188,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      SMOKE_ENV_FILE: ${{ runner.temp }}/smoke.env
       # *.localhost resolves to loopback and Caddy serves it with its local
       # CA, so no certificate is requested from the internet; the API rejects
       # a bare "localhost" public URL in production.
@@ -212,10 +214,29 @@ jobs:
             echo "No image-related changes; skipping the compose smoke test."
           fi
 
+      - name: Check the Docker pnpm pin matches packageManager
+        # The Dockerfiles pin pnpm so the corepack layer stays cacheable; this
+        # keeps the pin from drifting away from package.json.
+        shell: bash
+        run: |
+          expected="$(node -p 'require("./package.json").packageManager')"
+          status=0
+          for file in infra/docker/*.Dockerfile; do
+            if grep -q 'corepack prepare' "$file" && ! grep -q "corepack prepare ${expected} " "$file"; then
+              echo "::error file=${file}::corepack pin differs from package.json packageManager (${expected})"
+              status=1
+            fi
+          done
+          exit "$status"
+
       - name: Generate throwaway secrets
         if: steps.changes.outputs.relevant == 'true'
         shell: bash
         run: |
+          # The runner context is not available in job-level env: a job env
+          # entry using it makes GitHub reject the whole workflow file.
+          echo "SMOKE_ENV_FILE=${RUNNER_TEMP}/smoke.env" >> "${GITHUB_ENV}"
+          SMOKE_ENV_FILE="${RUNNER_TEMP}/smoke.env"
           umask 077
           {
             echo "DOMAIN=${SMOKE_DOMAIN}"
