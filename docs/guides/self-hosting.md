@@ -88,7 +88,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
 
    Generate each secret separately (never reuse one value for two variables).
    Database role passwords (`POSTGRES_PASSWORD`, `LIBREHR_OWNER_PASSWORD`,
-   `LIBREHR_APP_PASSWORD`) are placed inside `postgres://user:password@host`
+   `LIBREHR_APP_PASSWORD`, `LIBREHR_WORKER_PASSWORD`) are placed inside `postgres://user:password@host`
    URLs, so generate them as hex, which is URL-safe:
 
    ```bash
@@ -102,38 +102,49 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    start with an unparseable database URL (the error names the variable, never
    its value).
 
-   | Variable                 | Required | Purpose                                                                                                                           |
-   | ------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
-   | `POSTGRES_PASSWORD`      | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
-   | `LIBREHR_OWNER_PASSWORD` | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker (hex)                                                       |
-   | `LIBREHR_APP_PASSWORD`   | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
-   | `BETTER_AUTH_SECRET`     | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
-   | `SESSION_SECRET`         | yes      | Signs two-factor sign-in challenges                                                                                               |
-   | `ENVELOPE_MASTER_KEY`    | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
-   | `TIME_CHAIN_KEY`         | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
-   | `BETTER_AUTH_URL`        | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
-   | `APP_URL`                | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
-   | `DOMAIN`                 | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                               |
-   | `PUBLIC_API_URL`         | no       | Browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
-   | `SMTP_HOST`              | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                 |
-   | `SCHEDULER_*`            | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                              |
-   | `STORAGE_LOCAL_DIR`      | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up            |
+   | Variable                  | Required | Purpose                                                                                                                           |
+   | ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+   | `POSTGRES_PASSWORD`       | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
+   | `LIBREHR_OWNER_PASSWORD`  | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker's pg-boss queue (hex)                                       |
+   | `LIBREHR_APP_PASSWORD`    | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
+   | `LIBREHR_WORKER_PASSWORD` | yes      | `librehr_worker` role: runtime role for worker job handlers; inherits `librehr_app` plus a few export grants, bound by RLS (hex)  |
+   | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
+   | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges                                                                                               |
+   | `ENVELOPE_MASTER_KEY`     | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
+   | `ENVELOPE_KEY_ID`         | no       | Id of the active `ENVELOPE_MASTER_KEY`, stored with each encrypted value (default `v1`); change it only to rotate                 |
+   | `ENVELOPE_PREVIOUS_KEYS`  | no       | Rotated-out keys as `id:key,id:key`; they only decrypt. See [key rotation](#rotating-the-encryption-key)                          |
+   | `TIME_CHAIN_KEY`          | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
+   | `BETTER_AUTH_URL`         | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
+   | `APP_URL`                 | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
+   | `DOMAIN`                  | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                               |
+   | `PUBLIC_API_URL`          | no       | Browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
+   | `SMTP_HOST`               | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                 |
+   | `SCHEDULER_*`             | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                              |
+   | `STORAGE_LOCAL_DIR`       | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up            |
 
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser
    (`postgres` or `POSTGRES_USER`): requests must run as `librehr_app`.
 
-   The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`)
-   for the four application secrets, to use Docker secrets instead of plain
+   In production `ENVELOPE_MASTER_KEY` must be base64 of exactly 32 bytes
+   (`openssl rand -base64 32`). An install that already encrypted data under a
+   key of another shape sets `ENVELOPE_LEGACY_DERIVED_KEY=true` to keep
+   reading it, then rotates (see [upgrading.md](upgrading.md)).
+
+   The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
+   or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets and the
+   previous-key list, to use Docker secrets instead of plain
    environment variables. The bundled compose file passes plain variables;
    adapt it if you switch to `_FILE`.
 
    Compose derives the database URLs from these passwords: the API serves
    requests as `librehr_app` (`DATABASE_URL`) and runs migrations as
-   `librehr_owner` (`DATABASE_MIGRATION_URL`); the worker also uses
-   `librehr_owner` because it owns the `pgboss` schema. Neither role is a
-   superuser or has `BYPASSRLS`; the bootstrap superuser is only used by the
-   init script. Upgrading an older install: see [upgrading.md](upgrading.md).
+   `librehr_owner` (`DATABASE_MIGRATION_URL`). The worker runs its job
+   handlers as `librehr_worker` (`WORKER_DATABASE_URL`) and uses
+   `librehr_owner` only for pg-boss, which owns the `pgboss` schema; in
+   production it refuses to start without `WORKER_DATABASE_URL` or with one
+   that connects as the owner. No role is a superuser or has `BYPASSRLS`; the
+   bootstrap superuser is only used by the init script. Upgrading an older install: see [upgrading.md](upgrading.md).
 
    `TRUST_PROXY` (optional, default `0`) is the number of reverse proxies in
    front of the API that append to `X-Forwarded-For`. The bundled compose file
@@ -240,6 +251,56 @@ Webhook deliveries only go to public `https://` addresses. The API resolves the 
 By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a proxy would resolve the hostname again and could reach an address that was never checked. If your network only allows egress through a proxy, open direct outbound HTTPS (port 443) from the API container to your webhook receivers, or webhook deliveries will fail.
 
 `WEBHOOKS_ALLOW_PRIVATE=true` (development only, refused in production) also allows `http://` and private addresses; the connection is still pinned to the address resolved before sending.
+
+### Rotating the encryption key
+
+Every encrypted value names the id of the key that wrapped it, so you can
+replace `ENVELOPE_MASTER_KEY` without losing data:
+
+1. Generate a new key (`openssl rand -base64 32`) and back it up with the old one.
+2. Move the old key to `ENVELOPE_PREVIOUS_KEYS` under its current id, for
+   example `ENVELOPE_PREVIOUS_KEYS=v1:<old key>`.
+3. Set `ENVELOPE_MASTER_KEY` to the new key and `ENVELOPE_KEY_ID` to a new id
+   (for example `v2`), then restart the API.
+
+New values are encrypted under the new key; values under a previous key keep
+decrypting. Keep every previous key until all values have been re-encrypted
+under the active key; until then, removing it makes those values unreadable.
+A key id is 1-32 letters, digits, `.`, `_` or `-`, and a key in the list must
+not contain a comma.
+
+4. Re-encrypt the stored values under the new key. Take a backup first, then
+   preview and run the rewrap command in the API container (it uses the
+   container's `DATABASE_MIGRATION_URL`, the owner role, and its keys):
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js --dry-run
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js
+   ```
+
+   From a source checkout, run `pnpm --filter @librehr/api crypto:rewrap`
+   (add `-- --dry-run` to preview) with the same environment.
+
+5. When the run reports `failed: 0` for every column, remove the old key from
+   `ENVELOPE_PREVIOUS_KEYS` and restart the API.
+
+The command rewrites national ids, IBANs, SSO client secrets and two-factor
+secrets that are version 1 envelopes, version 2 envelopes under a key other
+than the active one, or legacy plaintext (SSO client secrets and two-factor
+secrets written before encryption) as version 2 under the active key. Values
+already current are not touched, so a second run changes nothing. It works one
+organization at a time under Row-Level Security, then the users' two-factor
+secrets, in batches; a value saved by the API while it runs is never
+overwritten. It logs counts, table and column names and row ids, never
+values, and writes one `crypto.rewrap` audit entry with the counts for each
+organization where it rewrote or failed to read something. `--dry-run` reads
+and decrypts everything and writes nothing.
+
+A value it cannot decrypt (its key is not configured, or it was copied from
+another row) is left unchanged, logged as a warning with its table, column and
+row id, and makes the command exit with status 1. Find the key it was written
+under before removing any previous key. Uploaded document files are not
+rewrapped yet.
 
 ## 2a. Editions and licence key
 

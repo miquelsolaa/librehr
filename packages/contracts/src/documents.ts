@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalFilter } from "./common.js";
 
 export const DocumentCategorySchema = z.enum([
   "contracts",
@@ -8,6 +9,22 @@ export const DocumentCategorySchema = z.enum([
   "other",
 ]);
 export type DocumentCategory = z.infer<typeof DocumentCategorySchema>;
+
+export const ListDocumentsQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+  category: optionalFilter(DocumentCategorySchema),
+  isCompanyWide: optionalFilter(
+    z.enum(["true", "false"]).transform((v) => v === "true"),
+  ),
+});
+export type ListDocumentsQuery = z.infer<typeof ListDocumentsQuerySchema>;
+
+export const ListDocumentTemplatesQuerySchema = z.object({
+  category: optionalFilter(z.string().max(100)),
+});
+export type ListDocumentTemplatesQuery = z.infer<
+  typeof ListDocumentTemplatesQuerySchema
+>;
 
 export const DocumentItemSchema = z.object({
   id: z.guid(),
