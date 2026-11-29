@@ -72,7 +72,7 @@ describe("tenant references in request bodies", () => {
    * stripped before comparing.
    */
   async function expectNoOracle(
-    run: (id: string) => Promise<Response>,
+    run: (id: string) => Response | Promise<Response>,
     foreignId: string,
     code: string,
   ) {
@@ -159,11 +159,11 @@ describe("tenant references in request bodies", () => {
     });
 
     it("stores nothing when a reference is foreign", async () => {
-      const [{ count }] = await db.sql<{ count: number }[]>`
+      const [row] = await db.sql<{ count: number }[]>`
         SELECT count(*)::int AS count FROM employees
         WHERE organization_id = ${a.orgId} AND manager_id = ${b.manager.employeeId}
       `;
-      expect(count).toBe(0);
+      expect(row?.count).toBe(0);
     });
 
     it("rejects a malformed id, no session, and a role without permission", async () => {
@@ -291,11 +291,11 @@ describe("tenant references in request bodies", () => {
     const seed = (who: FixturePerson | null, locationId: string) =>
       send("POST", "/calendar/seed-statutory", who, { locationId, year: 2027 });
     const calendarsFor = async (locationId: string) => {
-      const [{ count }] = await db.sql<{ count: number }[]>`
+      const [row] = await db.sql<{ count: number }[]>`
         SELECT count(*)::int AS count FROM holiday_calendars
         WHERE location_id = ${locationId}
       `;
-      return count;
+      return row?.count;
     };
 
     it("adds holidays and seeds statutory ones for a same-tenant location", async () => {

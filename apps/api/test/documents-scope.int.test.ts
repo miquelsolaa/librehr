@@ -88,11 +88,17 @@ describe("documents API scope", () => {
       category: "company_policies",
       audienceType: "company",
     });
+    // A department of the same tenant that the fixture people do not belong
+    // to: the target must exist in the tenant to be accepted.
+    const [otherDepartment] = await db.sql<{ id: string }[]>`
+      INSERT INTO departments (organization_id, name)
+      VALUES (${a.orgId}, 'Other department') RETURNING id
+    `;
     docs["otherDepartment"] = await upload(a.admin, {
       title: "Department memo",
       category: "company_policies",
       audienceType: "department",
-      targetDepartmentId: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+      targetDepartmentId: otherDepartment?.id,
     });
     docs["otherTenant"] = await upload(b.admin, {
       title: "Other handbook",

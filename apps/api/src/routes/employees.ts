@@ -36,10 +36,12 @@ import {
   SsoBreakGlassRequiredError,
   ValidationError,
 } from "../errors/index.js";
+import { endSecondariesInNewPrimary } from "../lib/primary-department.js";
 import {
-  endSecondariesInNewPrimary,
   requireDepartmentInTenant,
-} from "../lib/primary-department.js";
+  requireEmployeeInTenant,
+  requireLocationInTenant,
+} from "../lib/tenant-refs.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { businessToday } from "../lib/business-date.js";
 import { clientIp } from "../lib/client-ip.js";
@@ -52,6 +54,11 @@ import {
   toDirectoryEntry,
   toEmployeeProfile,
 } from "../policies/employee-visibility.js";
+
+const MANAGER_NOT_FOUND = {
+  code: "MANAGER_NOT_FOUND",
+  detail: "Manager not found",
+};
 
 export interface EmployeeRouteOptions {
   /** TRUST_PROXY: hops whose X-Forwarded-For entries are believed. */
@@ -176,6 +183,9 @@ export function createEmployeeRoutes(
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         await requireDepartmentInTenant(tx, data.departmentId);
+        if (data.managerId)
+          await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
+        if (data.locationId) await requireLocationInTenant(tx, data.locationId);
         const emp = await employeeRepo.create(tx, {
           firstName: data.firstName,
           lastName: data.lastName,
@@ -297,6 +307,13 @@ export function createEmployeeRoutes(
       });
     }
 
+    if (data.managerId === id)
+      throw new ValidationError({
+        status: 422,
+        code: "SELF_MANAGER",
+        detail: "An employee cannot be their own manager",
+      });
+
     const updated = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -305,6 +322,12 @@ export function createEmployeeRoutes(
         if (!current) {
           throw new NotFoundError({ detail: "Employee not found" });
         }
+        // Only a changed reference is checked, so a record is never locked
+        // out of edits by a value it already holds.
+        if (data.managerId && data.managerId !== current.managerId)
+          await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
+        if (data.locationId && data.locationId !== current.locationId)
+          await requireLocationInTenant(tx, data.locationId);
         // ADR 0008 decision 13: employees stored without a primary
         // department are tolerated until edited; an edit must supply one.
         if (data.departmentId === undefined && current.departmentId === null)

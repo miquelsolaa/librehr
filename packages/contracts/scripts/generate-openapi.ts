@@ -779,6 +779,11 @@ registry.registerPath({
       description: "Employee created successfully",
       content: { "application/json": { schema: EmployeeProfileSchema } },
     },
+    404: {
+      description:
+        "The department, manager or location is not in this organization (DEPARTMENT_NOT_FOUND, MANAGER_NOT_FOUND, LOCATION_NOT_FOUND); a foreign id gets the same response as an unknown one",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 
@@ -811,6 +816,11 @@ registry.registerPath({
     200: {
       description: "Employee updated successfully",
       content: { "application/json": { schema: EmployeeProfileSchema } },
+    },
+    404: {
+      description:
+        "The employee is not found, or a changed department, manager or location is not in this organization (DEPARTMENT_NOT_FOUND, MANAGER_NOT_FOUND, LOCATION_NOT_FOUND)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });
@@ -1686,6 +1696,11 @@ registry.registerPath({
     201: {
       description: "Document uploaded",
       content: { "application/json": { schema: DocumentItemSchema } },
+    },
+    404: {
+      description:
+        "The employee, target department or target location is not in this organization (EMPLOYEE_NOT_FOUND, DEPARTMENT_NOT_FOUND, LOCATION_NOT_FOUND); nothing is stored",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });

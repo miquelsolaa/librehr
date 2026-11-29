@@ -34,6 +34,11 @@ import {
   parseParams,
   parseQuery,
 } from "../lib/validate.js";
+import {
+  requireDepartmentInTenant,
+  requireEmployeeInTenant,
+  requireLocationInTenant,
+} from "../lib/tenant-refs.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can, permissionScope } from "../policies/can.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
@@ -180,12 +185,6 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
     const encryptedPayload = encryptEnvelope(fileBuffer.toString("base64"));
     const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${valResult.sanitizedFilename}`;
 
-    await storagePort.put(
-      storageKey,
-      Buffer.from(encryptedPayload, "utf-8"),
-      "application/octet-stream",
-    );
-
     const sha256Hash = crypto
       .createHash("sha256")
       .update(fileBuffer)
@@ -195,6 +194,20 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        // Tenancy: targets are checked before the blob is written, so a
+        // foreign or unknown id leaves no orphaned object in storage.
+        if (data.employeeId) await requireEmployeeInTenant(tx, data.employeeId);
+        if (data.targetDepartmentId)
+          await requireDepartmentInTenant(tx, data.targetDepartmentId);
+        if (data.targetLocationId)
+          await requireLocationInTenant(tx, data.targetLocationId);
+
+        await storagePort.put(
+          storageKey,
+          Buffer.from(encryptedPayload, "utf-8"),
+          "application/octet-stream",
+        );
+
         const created = await docRepo.createDocument(tx, {
           employeeId: data.employeeId,
           title: data.title,
