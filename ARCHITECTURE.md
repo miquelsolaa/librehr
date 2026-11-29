@@ -114,7 +114,7 @@ Key constraints:
 - `time_events` and `audit_log` are append-only: `REVOKE UPDATE, DELETE` from the app role plus a trigger raising on update/delete.
 - Hash chain: `hash = sha256(prev_hash || canonical_json(event))`; verified by `audit.verify-chain` job and on export.
 
-Encryption: sensitive columns (national id, IBAN, salary) use application-level envelope encryption (AES-256-GCM, per-org data key wrapped by an instance key from env/KMS). Key rotation supported via key id column.
+Encryption: sensitive columns (national id, IBAN, salary, 2FA and SSO client secrets) use application-level envelope encryption (`packages/db/src/crypto/envelope.ts`): AES-256-GCM with a fresh data key per value, wrapped by an instance key from the environment (`ENVELOPE_MASTER_KEY`, base64 of exactly 32 bytes). Each stored value names the id of the instance key that wrapped it (`ENVELOPE_KEY_ID`), so keys rotate: the active key encrypts, keys listed in `ENVELOPE_PREVIOUS_KEYS` only decrypt. Version 2 values also bind both ciphers to a context naming the column and row (AAD), so a value copied to another row or column does not decrypt; version 1 values (no AAD) stay readable. There are no per-organization data keys and no KMS integration.
 
 ## 7. Key flows
 

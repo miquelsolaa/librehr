@@ -80,6 +80,31 @@ downloading it answers "not found". Outside Docker, set `STORAGE_LOCAL_DIR`
 to the directory that already holds your files (by default `./data/storage`
 relative to where the API starts), or move them there.
 
+## Encryption keys must be 32 bytes in production (`ENVELOPE_MASTER_KEY`)
+
+In production the API now refuses to start unless `ENVELOPE_MASTER_KEY` is
+base64 of exactly 32 bytes, the shape `openssl rand -base64 32` gives and the
+documented setup always asked for. Earlier releases accepted any value of 32 or
+more characters and silently stretched it with SHA-256. The error names the
+variable, never its value.
+
+If the API refuses your key, your data is encrypted under that stretched key,
+so do not simply replace it:
+
+1. Set `ENVELOPE_LEGACY_DERIVED_KEY=true` and start the API. It reads and
+   writes as before and logs a warning at startup.
+2. Rotate to a new key: put the old value in `ENVELOPE_PREVIOUS_KEYS` (for
+   example `v1:<old key>`; previous keys may have any shape), set a new
+   `ENVELOPE_MASTER_KEY` and `ENVELOPE_KEY_ID=v2`, and remove
+   `ENVELOPE_LEGACY_DERIVED_KEY`. See
+   [Rotating the encryption key](self-hosting.md#rotating-the-encryption-key).
+   Keep the old key in `ENVELOPE_PREVIOUS_KEYS` until a later release's
+   re-encryption command has rewritten the existing values.
+
+`ENVELOPE_KEY_ID` is now used: new values record it. Values written before
+this release all say `v1`; the API still decrypts them with whichever
+configured key matches.
+
 ## Worker database role `librehr_worker` (migration 0051)
 
 This release adds `librehr_worker`, a database role for the worker's job
