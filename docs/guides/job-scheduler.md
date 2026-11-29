@@ -130,6 +130,33 @@ A `time.export` job expires in pg-boss after 1 hour instead of the default
 15 minutes, so a slow export is not started again while it still runs; a run
 whose worker died is re-driven after that hour, three runs at most.
 
+## Worker health check
+
+The worker has no HTTP port, so its container health check follows a
+heartbeat instead of an endpoint. Every 30 seconds the worker runs `SELECT 1`
+on its database pool (10 second timeout) and checks that pg-boss has not
+stopped; when both pass it touches a heartbeat file (`src/lib/heartbeat.ts`).
+The first heartbeat is written once every queue is registered. The Docker
+`HEALTHCHECK` runs `node apps/worker/healthcheck.mjs`, which only checks that
+the file is less than 90 seconds old: it opens no database connection and does
+not load tsx.
+
+A worker that loses its database therefore turns `unhealthy` within about
+three minutes (the heartbeat goes stale after 90 seconds, then Docker waits
+for three failed probes 30 seconds apart). It logs one warning when the
+heartbeat starts failing, with a reason (`database`, `queue` or
+`heartbeat_file`) and an error code only, and one line when it recovers.
+Docker does not restart an unhealthy container by itself; use
+`docker compose ps` or your monitoring to act on it. The CI compose smoke test
+stops Postgres and requires the worker to turn unhealthy.
+
+| Variable                | Default                                                      | Meaning                                                               |
+| ----------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `WORKER_HEARTBEAT_FILE` | `librehr-worker-heartbeat` in the OS temp directory (`/tmp`) | File the worker touches and the health check reads; set both the same |
+
+The process starts from `src/main.ts`; importing `src/index.ts` starts
+nothing.
+
 ## Known limitations
 
 - **`retention.enforce` is a dry-run report (ADM-005).** Each run counts

@@ -21,6 +21,11 @@ import { SystemClock } from "@librehr/core";
 import { enqueue, type QueueName } from "./lib/enqueue.js";
 import { ensureQueues } from "./lib/queue-setup.js";
 import { configureSchedule, dispatchDueJobs } from "./lib/scheduler.js";
+import {
+  createHeartbeat,
+  touchHeartbeatFile,
+  trackQueueRunning,
+} from "./lib/heartbeat.js";
 
 const env = loadWorkerEnv();
 
@@ -29,7 +34,7 @@ const logger = pino({
   timestamp: pino.stdTimeFunctions.isoTime,
 });
 
-async function startWorker() {
+export async function startWorker(): Promise<void> {
   logger.info({ msg: "Bootstrapping LibreHR Background Worker (pg-boss)..." });
 
   const mailer = env.SMTP ? createSmtpMailer(env.SMTP) : null;
@@ -52,6 +57,7 @@ async function startWorker() {
   });
 
   await boss.start();
+  const isQueueRunning = trackQueueRunning(boss);
   logger.info({ msg: "pg-boss started successfully" });
 
   // Creates missing queues and warns about existing ones whose policy pg-boss cannot change.
@@ -127,8 +133,19 @@ async function startWorker() {
   // same one and pg-boss sends a single tick per occurrence.
   await configureSchedule(boss, env.SCHEDULER, logger);
 
+  // Liveness for the container healthcheck: started last, so the worker only
+  // reports healthy once every queue is registered.
+  const heartbeat = createHeartbeat({
+    ping: () => sql`SELECT 1`,
+    isQueueRunning,
+    touch: touchHeartbeatFile(env.HEARTBEAT_FILE),
+    logger,
+  });
+  heartbeat.start();
+
   const shutdown = async (signal: string) => {
     logger.info({ msg: `Received ${signal}, gracefully stopping worker...` });
+    heartbeat.stop();
     await boss.stop({ graceful: true, timeout: 5000 });
     await sql.end({ timeout: 5 });
     logger.info({ msg: "Worker stopped cleanly" });
@@ -139,7 +156,11 @@ async function startWorker() {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-if (process.argv[1] && process.argv[1].endsWith("index.ts")) {
+/**
+ * Starts the worker and exits the process if start-up fails. Called by
+ * src/main.ts; importing this module starts nothing.
+ */
+export function runWorker(): void {
   startWorker().catch((err: unknown) => {
     logger.error({
       msg: "Fatal worker start error",

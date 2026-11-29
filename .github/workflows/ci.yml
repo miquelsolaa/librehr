@@ -263,6 +263,36 @@ jobs:
           done
           exit "${status}"
 
+      - name: Worker turns unhealthy without its database
+        # The worker healthcheck follows a heartbeat that needs Postgres and
+        # pg-boss (apps/worker/src/lib/heartbeat.ts), so stopping Postgres
+        # must turn the worker unhealthy. Last step: it stops Postgres.
+        if: steps.changes.outputs.relevant == 'true'
+        shell: bash
+        run: |
+          compose() {
+            docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}" \
+              -f infra/compose/docker-compose.yml "$@"
+          }
+          worker="$(compose ps -q worker)"
+          compose stop postgres
+          # The heartbeat goes stale after 90 s, then Docker needs 3 failed
+          # probes 30 s apart: allow 6 minutes, polling the status.
+          deadline=$(( $(date +%s) + 360 ))
+          while :; do
+            health="$(docker inspect --format '{{.State.Health.Status}}' "${worker}")"
+            if [ "${health}" = "unhealthy" ]; then
+              echo "worker is unhealthy after Postgres stopped, as expected"
+              break
+            fi
+            if [ "$(date +%s)" -ge "${deadline}" ]; then
+              echo "::error::worker is still '${health}' 6 minutes after Postgres stopped"
+              docker inspect --format '{{json .State.Health}}' "${worker}"
+              exit 1
+            fi
+            sleep 10
+          done
+
       - name: Dump container logs (secrets removed)
         if: failure() && steps.changes.outputs.relevant == 'true'
         shell: bash
