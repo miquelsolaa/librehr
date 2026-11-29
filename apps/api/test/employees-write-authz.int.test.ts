@@ -321,4 +321,54 @@ describe("employee write authorization matrix", () => {
       },
     ],
   });
+
+  // TIM-010 kiosk badges: assigned by the organization (employee.write), so
+  // employees cannot pick their own and no other role may set or clear one.
+  const bBadge = async (c: TwoTenantContext) => {
+    const [row] = await c.db.sql<{ badge_id: string | null }[]>`
+      SELECT badge_id FROM employees WHERE id = ${c.b.report.employeeId}`;
+    expect(row?.badge_id ?? null).toBeNull();
+    expect(await auditRowsFor(c.b.report.employeeId)).toBe(0);
+  };
+
+  describeEndpoint(get, {
+    method: "PUT",
+    route: "/v1/people/:id/badge",
+    path: (c) => `/v1/people/${c.a.report.employeeId}/badge`,
+    validBody: () => ({ badgeId: "MTX-0001" }),
+    invalidBody: () => ({ badgeId: "x" }),
+    malformedJson: true,
+    allow: ["admin"],
+    deny: DENIED,
+    success: {
+      status: 200,
+      assert: (body) => expect(body).toEqual({ badgeId: "MTX-0001" }),
+    },
+    crossTenant: [
+      {
+        label: "employee of tenant B",
+        request: (c) => ({ path: `/v1/people/${c.b.report.employeeId}/badge` }),
+        verify: bBadge,
+      },
+    ],
+  });
+
+  describeEndpoint(get, {
+    method: "DELETE",
+    route: "/v1/people/:id/badge",
+    path: (c) => `/v1/people/${c.a.report.employeeId}/badge`,
+    allow: ["admin"],
+    deny: DENIED,
+    success: {
+      status: 200,
+      assert: (body) => expect(body).toEqual({ badgeId: null }),
+    },
+    crossTenant: [
+      {
+        label: "employee of tenant B",
+        request: (c) => ({ path: `/v1/people/${c.b.report.employeeId}/badge` }),
+        verify: bBadge,
+      },
+    ],
+  });
 });
