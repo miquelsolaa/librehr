@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import {
   type AuthUser,
+  ROLE_PERMISSIONS,
   SaveSsoConfigRequestSchema,
   SSO_BREAK_GLASS_REQUIRED_CODE,
   createProblemDetails,
@@ -54,11 +55,11 @@ function registerSsoRoutes(router: Hono, context: EeExtensionContext): void {
     updatedAt: config.updatedAt.toISOString(),
   });
 
-  // 1. GET /v1/sso/config - View organization SSO configuration (admin/hr)
+  // 1. GET /v1/sso/config - View organization SSO configuration (org.write)
   router.get("/config", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin" && user.role !== "hr_admin") {
+    if (!managesOrganization(user)) {
       return c.json(
         createProblemDetails({
           status: 403,
@@ -97,7 +98,7 @@ function registerSsoRoutes(router: Hono, context: EeExtensionContext): void {
   router.post("/config", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin") {
+    if (!managesOrganization(user)) {
       return c.json(
         createProblemDetails({
           status: 403,
@@ -257,4 +258,15 @@ async function assertUsableIssuer(
       ],
     });
   }
+}
+
+/**
+ * Whether the role holds organization-wide `org.write`, the permission behind
+ * SSO settings (ADM-001). Mirrors `can(ctx, "org.write")` in apps/api, which
+ * `ee/` cannot import.
+ */
+function managesOrganization(user: AuthUser): boolean {
+  return (ROLE_PERMISSIONS[user.role] ?? []).some(
+    (p) => p.permission === "org.write" && p.scope === "organization",
+  );
 }
