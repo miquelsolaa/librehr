@@ -83,8 +83,9 @@ relative to where the API starts), or move them there.
 ## Worker database role `librehr_worker` (migration 0051)
 
 This release adds `librehr_worker`, a database role for the worker's job
-handlers. Today the worker runs them as `librehr_owner`, which owns every
-table and could lift the append-only and Row-Level Security protections.
+handlers, and the worker now runs them as that role. Until now it ran them as
+`librehr_owner`, which owns every table and could lift the append-only and
+Row-Level Security protections.
 `librehr_worker` is `NOSUPERUSER`, `NOBYPASSRLS` and `NOINHERIT`, inherits
 only `librehr_app` (without `SET ROLE` to it), and gets a few worker-only
 grants from migration 0051: `UPDATE` on `time_exports`, `INSERT` and `DELETE`
@@ -92,7 +93,9 @@ on `time_export_files`, and `EXECUTE` on the scheduler and export dispatch
 functions. It gets no `UPDATE` or `DELETE` on `time_events`, `leave_ledger` or
 `audit_log`. The API role `librehr_app` keeps its read-only access to exports.
 
-The production compose file now requires `LIBREHR_WORKER_PASSWORD`. Fresh
+The production compose file now requires `LIBREHR_WORKER_PASSWORD`, and a
+production worker refuses to start without `WORKER_DATABASE_URL` (see below).
+Fresh
 installs create the role from `infra/postgres/init/00-roles.sh`. Existing
 installs create it once as the bootstrap superuser, because migrations run as
 `librehr_owner`, which cannot create roles:
@@ -118,10 +121,40 @@ attributes and password. `pnpm run doctor` reports a missing role as a warning
 and fails if the role is a superuser, has `BYPASSRLS`, owns objects or is a
 member of `librehr_owner`.
 
-In this release the worker still connects as `librehr_owner`; a following
-release switches its job handlers to `librehr_worker` and keeps the owner only
-for pg-boss. Creating the role now makes that upgrade a configuration change.
-Rollback: see the header of `packages/db/migrations/0051_worker_role_grants.sql`.
+### Worker connection settings
+
+The worker now uses two connections:
+
+| Variable                                     | Role             | Used by                                        |
+| -------------------------------------------- | ---------------- | ---------------------------------------------- |
+| `DATABASE_MIGRATION_URL` (or `DATABASE_URL`) | `librehr_owner`  | pg-boss only: it creates and owns `pgboss`     |
+| `WORKER_DATABASE_URL`                        | `librehr_worker` | Every job handler, bound by Row-Level Security |
+
+The bundled compose file builds `WORKER_DATABASE_URL` from
+`LIBREHR_WORKER_PASSWORD`. Manual installs add it to the worker's environment
+after creating the role:
+
+```bash
+WORKER_DATABASE_URL=postgres://librehr_worker:<LIBREHR_WORKER_PASSWORD>@<host>:5432/librehr
+```
+
+With `NODE_ENV=production` the worker refuses to start when
+`WORKER_DATABASE_URL` is missing, still contains a development password, or
+connects as `librehr_owner`, the migration or pg-boss user, `postgres` or
+`POSTGRES_USER`. The error names the variable, never the user or password.
+Jobs (accruals, close-day, retention, exports) do not run until this is fixed,
+so create the role and set the variable before you start the new worker.
+Outside production a missing `WORKER_DATABASE_URL` falls back to the pg-boss
+URL, as before. Local development: `.env.example` now sets
+`WORKER_DATABASE_URL`; a dev database created before this release has no
+`librehr_worker` role, so run `infra/scripts/create-worker-role.sh` against it
+(with `LIBREHR_WORKER_PASSWORD=librehr_dev_password`) or recreate the dev
+volume.
+
+Rollback: point `WORKER_DATABASE_URL` at the previous owner URL only on a
+non-production worker; a production worker refuses it, so roll back the
+release instead. For the grants, see the header of
+`packages/db/migrations/0051_worker_role_grants.sql`.
 
 ## Kiosk badges become unique per organization (migration 0050)
 
