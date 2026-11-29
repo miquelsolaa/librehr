@@ -56,8 +56,8 @@ notes.
 5. **Watch** the "Container Images" run of the tag (below). When it succeeds,
    the "Release" workflow starts by itself and creates the GitHub Release.
 6. **Check the published release** from a clean machine: pull the images
-   (`docker pull ghcr.io/librehr/librehr-api:X.Y.Z`), start them with
-   `LIBREHR_VERSION=X.Y.Z` as in `docs/guides/self-hosting.md`, and confirm
+   (`docker pull ghcr.io/<IMAGE_NAMESPACE>/librehr-api:X.Y.Z`), start them with
+   `LIBREHR_VERSION=X.Y.Z` and `LIBREHR_IMAGE_PREFIX` as in `docs/guides/self-hosting.md`, and confirm
    that every service is healthy and the sign-in page loads. The "Container
    Images" workflow already runs this smoke test against the published
    images; repeat it by hand for the first release and after any change to

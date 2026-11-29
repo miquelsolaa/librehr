@@ -151,7 +151,16 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
+          # Set by the maintainer (docs/guides/releasing.md); images.yml
+          # refused to push without it, so it is set for any release.
+          IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE }}
         run: |
+          namespace="$(printf '%s' "${IMAGE_NAMESPACE}" | tr '[:upper:]' '[:lower:]')"
+          if [ -z "${namespace}" ]; then
+            echo "::error::the repository variable IMAGE_NAMESPACE is not set (docs/guides/releasing.md)"
+            exit 1
+          fi
+          prefix="ghcr.io/${namespace}/librehr"
           mkdir -p release
           pnpm --silent release:notes "${VERSION}" > release/changelog-section.md
           {
@@ -162,10 +171,10 @@ jobs:
             echo "Community edition for \`linux/amd64\` and \`linux/arm64\`, with BuildKit provenance and SBOM attestations:"
             echo
             for image in api worker web; do
-              echo "- \`ghcr.io/librehr/librehr-${image}:${VERSION}\`"
+              echo "- \`${prefix}-${image}:${VERSION}\`"
             done
             echo
-            echo "Set \`LIBREHR_VERSION=${VERSION}\` in \`.env\` and follow \`docs/guides/upgrading.md\`. The CycloneDX SBOM of the source tree is attached to this release."
+            echo "Set \`LIBREHR_VERSION=${VERSION}\` and \`LIBREHR_IMAGE_PREFIX=${prefix}\` in \`.env\` and follow \`docs/guides/upgrading.md\`. The CycloneDX SBOM of the source tree is attached to this release."
           } > release/notes.md
           rm release/changelog-section.md
           cat release/notes.md
