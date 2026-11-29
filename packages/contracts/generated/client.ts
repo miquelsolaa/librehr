@@ -657,6 +657,12 @@ export class LibreHrApiClient {
     });
   }
 
+  async deleteBlackoutPeriod(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/v1/leave/blackouts/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   // Approval Delegations (LEA-008)
   async listApprovalDelegations(params?: { employeeId?: string }): Promise<ApprovalDelegation[]> {
     const qs = params?.employeeId ? `?employeeId=${params.employeeId}` : '';
