@@ -1,6 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import type { AuthUser } from "@librehr/contracts";
-import { createRateLimiter } from "../middleware/rate-limit.js";
+import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 
 type Limit = { windowMs: number; max: number };
@@ -30,27 +29,6 @@ export const DEFAULT_DOCUMENT_RATE_LIMITS: DocumentRateLimits = {
   bulkPayslips: { windowMs: minute, max: 20 },
   render: { windowMs: minute, max: 30 },
 };
-
-/**
- * A limiter keyed by the authenticated user alone, so a client rotating
- * addresses keeps one budget. It must run after requireAuth.
- */
-export function createUserRateLimiter(
-  name: string,
-  store: RateLimitStore,
-  limit: Limit,
-  trustProxy?: number | undefined,
-): MiddlewareHandler {
-  return createRateLimiter({
-    name,
-    store,
-    ...limit,
-    trustProxy,
-    keyBy: "account",
-    account: (c) =>
-      ((c.get as (key: string) => unknown)("user") as AuthUser).id,
-  });
-}
 
 /**
  * Rate limiters of the document routes. Each upload or download holds the

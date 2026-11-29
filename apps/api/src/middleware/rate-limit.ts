@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
-import { createProblemDetails } from "@librehr/contracts";
+import { type AuthUser, createProblemDetails } from "@librehr/contracts";
 import { clientIp, rateLimitAddress } from "../lib/client-ip.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 
@@ -111,4 +111,25 @@ export function createRateLimiter(
 
     await next();
   };
+}
+
+/**
+ * A limiter keyed by the authenticated user alone, so a client rotating
+ * addresses keeps one budget. It must run after requireAuth.
+ */
+export function createUserRateLimiter(
+  name: string,
+  store: RateLimitStore,
+  limit: { windowMs: number; max: number },
+  trustProxy?: number | undefined,
+): MiddlewareHandler {
+  return createRateLimiter({
+    name,
+    store,
+    ...limit,
+    trustProxy,
+    keyBy: "account",
+    account: (c) =>
+      ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+  });
 }

@@ -1874,6 +1874,11 @@ registry.registerPath({
         "application/json": { schema: DataSubjectExportResponseSchema },
       },
     },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 5 data-subject exports by this user in a minute; Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 
@@ -2329,6 +2334,11 @@ registry.registerPath({
       description: "Employment data is incomplete",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 10 report exports (headcount and gestoría together) by this user in a minute; Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 registry.registerPath({
@@ -2362,6 +2372,11 @@ registry.registerPath({
     },
     503: {
       description: "Currently unavailable while source data is corrected",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 10 report exports (headcount and gestoría together) by this user in a minute; Retry-After gives the seconds to wait",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -2644,6 +2659,11 @@ registry.registerPath({
     200: {
       description: "Webhook test result",
       content: { "application/json": { schema: TestWebhookResponseSchema } },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 10 webhook tests by this user in a minute; Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });

@@ -142,6 +142,12 @@ export interface AppDependencies {
   documentRateLimits?: Partial<DocumentRateLimits> | undefined;
   /** Overrides of the employee CSV import rate limit (default 10 per minute per user). */
   employeeImportRateLimit?: { windowMs: number; max: number } | undefined;
+  /** Overrides of the report export rate limit (default 10 per minute per user). */
+  reportExportRateLimit?: { windowMs: number; max: number } | undefined;
+  /** Overrides of the DSR export rate limit (default 5 per minute per user). */
+  dsrExportRateLimit?: { windowMs: number; max: number } | undefined;
+  /** Overrides of the webhook test rate limit (default 10 per minute per user). */
+  webhookTestRateLimit?: { windowMs: number; max: number } | undefined;
   /** Overrides of the password reset limits (AUTH-001, tests). */
   passwordReset?:
     { maxLinksPerAccountPerHour?: number | undefined } | undefined;
@@ -418,8 +424,22 @@ export function createApp(deps: AppDependencies) {
       rateLimit: deps.employeeImportRateLimit,
     }),
   );
-  app.route("/v1", createDsrRoutes(deps.sql));
-  app.route("/v1", createReportRoutes(deps.sql));
+  app.route(
+    "/v1",
+    createDsrRoutes(deps.sql, {
+      rateLimitStore,
+      trustProxy: deps.trustProxy,
+      rateLimit: deps.dsrExportRateLimit,
+    }),
+  );
+  app.route(
+    "/v1",
+    createReportRoutes(deps.sql, {
+      rateLimitStore,
+      trustProxy: deps.trustProxy,
+      rateLimit: deps.reportExportRateLimit,
+    }),
+  );
   app.route("/v1", createTokenRoutes(deps.sql));
   app.route("/v1", createCustomFieldRoutes(deps.sql));
   app.route("/v1", createSettingsSecurityRoutes(deps.sql));
@@ -431,6 +451,11 @@ export function createApp(deps: AppDependencies) {
       {
         allowPrivate: config.webhooksAllowPrivate,
         resolve: config.resolveHost,
+      },
+      {
+        rateLimitStore,
+        trustProxy: deps.trustProxy,
+        testRateLimit: deps.webhookTestRateLimit,
       },
       config.sendWebhook,
     ),
