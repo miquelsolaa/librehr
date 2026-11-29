@@ -22,6 +22,7 @@ import { enqueue, type QueueName } from "./lib/enqueue.js";
 import { ensureQueues } from "./lib/queue-setup.js";
 import { configureSchedule, dispatchDueJobs } from "./lib/scheduler.js";
 import {
+  clearHeartbeatFile,
   createHeartbeat,
   touchHeartbeatFile,
   trackQueueRunning,
@@ -36,6 +37,8 @@ const logger = pino({
 
 export async function startWorker(): Promise<void> {
   logger.info({ msg: "Bootstrapping LibreHR Background Worker (pg-boss)..." });
+  // Healthy only once this process has registered every queue.
+  await clearHeartbeatFile(env.HEARTBEAT_FILE);
 
   const mailer = env.SMTP ? createSmtpMailer(env.SMTP) : null;
   if (!mailer) {
