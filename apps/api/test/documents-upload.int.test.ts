@@ -7,7 +7,10 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
-import { BULK_PAYSLIP_MAX_FILES } from "@librehr/contracts";
+import {
+  BULK_PAYSLIP_MAX_FILES,
+  DOCUMENT_MAX_FILE_BYTES,
+} from "@librehr/contracts";
 import { createApp } from "../src/app.js";
 import type { StoragePort } from "../src/ports/storage.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
@@ -132,6 +135,35 @@ describe("document upload validation (DOC-004, DOC-005)", () => {
       expect(await res.json()).toMatchObject({ code: "INVALID_BASE64" });
       expect(await counts()).toEqual(before);
     });
+
+    it("refuses a file just over 15 MiB with 400 FILE_VALIDATION_ERROR", async () => {
+      const before = await counts();
+      // Canonical base64 for 15 MiB + 1 byte: under the body limit, over
+      // the file limit, so the size check (not the schema) answers.
+      const oversized = Buffer.alloc(DOCUMENT_MAX_FILE_BYTES + 1).toString(
+        "base64",
+      );
+      const res = await upload(a.admin, { fileDataBase64: oversized });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: "FILE_VALIDATION_ERROR",
+      });
+      expect(await counts()).toEqual(before);
+    });
+
+    // Known gap: POST /v1/documents does not check employeeId against the
+    // tenant yet. Owned by sec-authz in
+    // https://github.com/miquelsolaa/librehr/pull/246; when that lands this
+    // starts failing and the `.fails` marker must be removed.
+    it.fails(
+      "refuses another tenant's employeeId (404/403, nothing written)",
+      async () => {
+        const before = await counts();
+        const res = await upload(a.admin, { employeeId: b.report.employeeId });
+        expect([403, 404]).toContain(res.status);
+        expect(await counts()).toEqual(before);
+      },
+    );
 
     it("keeps 401 for anonymous and 403 for employees", async () => {
       expect((await upload(null, {})).status).toBe(401);
