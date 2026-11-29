@@ -53,7 +53,8 @@ export class SsoClientSecretRequiredError extends Error {
 // client_secret holds an envelope bound to its organization and
 // configuration (AAD). Rows written before encryption hold the plaintext and
 // rows written before AAD a version 1 envelope; both are re-encrypted on the
-// next save, and `getClientSecret` still reads them meanwhile.
+// next save or by the operator rewrap command (crypto-rewrap.repository.ts),
+// and `getClientSecret` still reads them meanwhile.
 function clientSecretRef(
   organizationId: string,
   configId: string,

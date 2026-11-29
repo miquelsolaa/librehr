@@ -96,6 +96,26 @@ Before upgrading, take a database backup: an earlier release cannot read the
 version 2 values this release writes, so rolling back means restoring that
 backup (values entered since the upgrade are then lost).
 
+## Re-encrypting stored secrets (`crypto-rewrap`)
+
+A new operator command rewrites every stored national id, IBAN, SSO client
+secret and two-factor secret as a version 2 envelope under the active key:
+values written by earlier releases (version 1), values under a rotated-out key
+and legacy plaintext SSO client secrets and two-factor secrets. Run it once
+after upgrading, and after every key rotation, from the API container:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js --dry-run
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js
+```
+
+It connects with `DATABASE_MIGRATION_URL`, is safe to run while the API
+serves traffic and to run again, and logs counts and row ids only. See
+[Rotating the encryption key](self-hosting.md#rotating-the-encryption-key) for
+what it does and what a failure means. A later release removes the API's
+fallback that still reads plaintext SSO client secrets, so run it before
+that release.
+
 ## Encryption keys must be 32 bytes in production (`ENVELOPE_MASTER_KEY`)
 
 In production the API now refuses to start unless `ENVELOPE_MASTER_KEY` is
@@ -114,8 +134,9 @@ so do not simply replace it:
    `ENVELOPE_MASTER_KEY` and `ENVELOPE_KEY_ID=v2`, and remove
    `ENVELOPE_LEGACY_DERIVED_KEY`. See
    [Rotating the encryption key](self-hosting.md#rotating-the-encryption-key).
-   Keep the old key in `ENVELOPE_PREVIOUS_KEYS` until a later release's
-   re-encryption command has rewritten the existing values.
+   Keep the old key in `ENVELOPE_PREVIOUS_KEYS` until the `crypto-rewrap`
+   command has rewritten the existing values (see
+   [Re-encrypting stored secrets](#re-encrypting-stored-secrets-crypto-rewrap)).
 
 `ENVELOPE_KEY_ID` is now used: new values record it. Values written before
 this release all say `v1`; the API still decrypts them with whichever

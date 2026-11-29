@@ -263,6 +263,39 @@ under the active key; until then, removing it makes those values unreadable.
 A key id is 1-32 letters, digits, `.`, `_` or `-`, and a key in the list must
 not contain a comma.
 
+4. Re-encrypt the stored values under the new key. Take a backup first, then
+   preview and run the rewrap command in the API container (it uses the
+   container's `DATABASE_MIGRATION_URL`, the owner role, and its keys):
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js --dry-run
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js
+   ```
+
+   From a source checkout, run `pnpm --filter @librehr/api crypto:rewrap`
+   (add `-- --dry-run` to preview) with the same environment.
+
+5. When the run reports `failed: 0` for every column, remove the old key from
+   `ENVELOPE_PREVIOUS_KEYS` and restart the API.
+
+The command rewrites national ids, IBANs, SSO client secrets and two-factor
+secrets that are version 1 envelopes, version 2 envelopes under a key other
+than the active one, or legacy plaintext (SSO client secrets and two-factor
+secrets written before encryption) as version 2 under the active key. Values
+already current are not touched, so a second run changes nothing. It works one
+organization at a time under Row-Level Security, then the users' two-factor
+secrets, in batches; a value saved by the API while it runs is never
+overwritten. It logs counts, table and column names and row ids, never
+values, and writes one `crypto.rewrap` audit entry with the counts for each
+organization where it rewrote or failed to read something. `--dry-run` reads
+and decrypts everything and writes nothing.
+
+A value it cannot decrypt (its key is not configured, or it was copied from
+another row) is left unchanged, logged as a warning with its table, column and
+row id, and makes the command exit with status 1. Find the key it was written
+under before removing any previous key. Uploaded document files are not
+rewrapped yet.
+
 ## 2a. Editions and licence key
 
 LibreHR runs as the **Community** edition (AGPL) by default, and every core and legal-compliance feature works without a key. To unlock **Business** features (see [`docs/editions.md`](../editions.md)), set the licence key you received:
