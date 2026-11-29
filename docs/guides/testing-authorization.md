@@ -110,8 +110,8 @@ registers. It runs once for Community, and once more for Business through
 `test/support/business-edition.ts` when `ee/` is present. Each route must
 be one of:
 
-1. registered by a matrix suite (a `*.int.test.ts` file that imports the
-   helper), or
+1. registered by a matrix suite (a `*-authz.int.test.ts` file that imports
+   the helper), or
 2. listed in `apps/api/test/support/authz-exemptions.ts` with a reason.
 
 The test also fails when:
@@ -119,9 +119,16 @@ The test also fails when:
 - an exemption is stale (the route now has a matrix or is no longer
   registered),
 - an exemption is listed twice,
-- an exemption that is not public has no issue link.
+- an exemption that is not public has no issue link,
+- the number of non-public exempted routes differs from `BACKLOG_CEILING`
+  in the test (it can only go down: lower it when you cover a route),
+- a matrix file holds a skipped, `todo`, focused or conditional block
+  (`describe.skip`, `it.only`, `skipIf`, ...).
 
-So the list only shrinks.
+Only `*-authz.int.test.ts` files earn coverage, and comments are stripped
+before the specs are read, so a commented-out spec or a `describe("GET
+/v1/...")` title in an older suite does not count. So the list only
+shrinks.
 
 Exemption policy:
 
@@ -134,7 +141,30 @@ Exemption policy:
   ([#289](https://github.com/miquelsolaa/librehr/issues/289)). When you add
   a matrix for one, delete it from the list in the same PR.
 - **New routes are never added to the backlog.** A new authenticated route
-  ships with its matrix suite.
+  ships with its matrix suite. `BACKLOG_CEILING` enforces this.
+- Some backlog groups cite suites that still run on a fake SQL double
+  (`sso`, `org-self-service`, `documents-lifecycle`, ...). That coverage is
+  not RLS-backed until
+  [#296](https://github.com/miquelsolaa/librehr/issues/296) moves them to
+  the `librehr_app` pool.
+
+## Pinned behaviour
+
+Some matrices pin today's behaviour where a route has no role check yet, so
+a change is visible in review. The role rules are undecided and tracked in
+[#295](https://github.com/miquelsolaa/librehr/issues/295):
+
+- `GET /v1/schedules`, `/v1/shifts/templates` and `/v1/shifts/patterns`
+  list every row to every member, the auditor included
+  (`scheduling-authz.int.test.ts`).
+- The auditor may request a shift swap through its legacy employee row
+  (`POST /v1/shifts/swaps`, same suite).
+- `GET /v1/documents/templates` (`documents-write-authz.int.test.ts`), the
+  custom-field definitions and the checklist templates
+  (`org-config-authz.int.test.ts`) are readable by every member.
+
+Each pinned spec carries a comment with the issue link. When #295 decides a
+rule, change the spec's `allow`/`deny` together with the route.
 
 To run the tests:
 

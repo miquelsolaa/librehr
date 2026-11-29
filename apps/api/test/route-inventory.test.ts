@@ -61,26 +61,49 @@ function registeredRoutes(
 }
 
 /**
- * Routes registered by matrix suites: `*.int.test.ts` files that import
+ * Routes registered by matrix suites: `*-authz.int.test.ts` files that import
  * support/authz-matrix. Read statically from the source so the inventory
  * needs no database: a `describeEndpoint` spec with literal
  * `method: "X", route: "/v1/..."`, or a hand-written `describe("X /v1/...")`.
+ * Comments are stripped first, so a commented-out spec earns no credit.
  */
+const MATRIX_FILE = /-authz\.int\.test\.ts$/;
+/** Modifiers that would let a matrix spec register without running. */
+const SKIPPED =
+  /\b(?:describe|it|test)\s*\.\s*(?:skip|skipIf|runIf|todo|only)\b|\bx(?:it|describe)\s*\(/g;
+
+const stripComments = (source: string) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+function matrixSources(): [string, string][] {
+  return readdirSync(TEST_DIR)
+    .filter((file) => MATRIX_FILE.test(file))
+    .map((file): [string, string] => [
+      file,
+      stripComments(readFileSync(`${TEST_DIR}${file}`, "utf8")),
+    ])
+    .filter(([, source]) => source.includes("./support/authz-matrix.js"));
+}
+
 function matrixRoutes(): Map<string, string> {
   const found = new Map<string, string>();
   const spec =
     /method:\s*"(GET|POST|PUT|PATCH|DELETE)",\s*route:\s*"(\/v1\/[^"]+)"/g;
   const title = /describe\(\s*"(GET|POST|PUT|PATCH|DELETE) (\/v1\/[^\s"]+)/g;
-  for (const file of readdirSync(TEST_DIR)) {
-    if (!file.endsWith(".int.test.ts")) continue;
-    const source = readFileSync(`${TEST_DIR}${file}`, "utf8");
-    if (!source.includes("./support/authz-matrix.js")) continue;
+  for (const [file, source] of matrixSources()) {
     for (const re of [spec, title]) {
       for (const m of source.matchAll(re)) found.set(`${m[1]} ${m[2]}`, file);
     }
   }
   return found;
 }
+
+/**
+ * Authenticated routes still waiting for a matrix (#289). Frozen at the count
+ * when the inventory landed: covering a route lowers it, and nothing may
+ * raise it. New authenticated routes ship with a matrix instead.
+ */
+const BACKLOG_CEILING = 94;
 
 // The Business build is checked with the edition fixture, without importing
 // ee/ here; a Community build (ee/ deleted) checks Community only.
@@ -107,6 +130,29 @@ describe("route inventory", () => {
   it("finds the matrix suites", () => {
     expect(matrix.size).toBeGreaterThan(0);
     expect(allRoutes.has("GET /v1/me")).toBe(true);
+  });
+
+  it("runs every matrix spec (no skipped, todo or focused blocks)", () => {
+    const skipped = matrixSources().flatMap(([file, source]) =>
+      [...source.matchAll(SKIPPED)].map((m) => `${file}: ${m[0]}`),
+    );
+    expect(skipped, "a skipped matrix spec earns no coverage").toEqual([]);
+  });
+
+  it("never grows the backlog of authenticated routes without a matrix", () => {
+    const backlog = AUTHZ_EXEMPTIONS.filter((g) => !g.public).reduce(
+      (n, g) => n + g.routes.length,
+      0,
+    );
+    expect(
+      backlog,
+      "Non-public exemptions grew: give the new route a matrix suite " +
+        "(docs/guides/testing-authorization.md) instead of an exemption",
+    ).toBeLessThanOrEqual(BACKLOG_CEILING);
+    expect(
+      backlog,
+      `The backlog shrank to ${backlog}: lower BACKLOG_CEILING to match`,
+    ).toBe(BACKLOG_CEILING);
   });
 
   for (const [edition, routes] of editions) {
