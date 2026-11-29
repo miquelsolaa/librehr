@@ -193,28 +193,83 @@ export async function getTestDatabase(): Promise<TestDatabase | null> {
 
   // 2. Try Testcontainers (if Docker daemon is running)
   try {
-    const container: StartedPostgreSqlContainer = await new PostgreSqlContainer(
-      "postgres:18-alpine",
-    )
-      .withDatabase("librehr_test")
-      .withUsername(BOOTSTRAP_USER)
-      .withPassword(BOOTSTRAP_PASSWORD)
-      .start();
-
-    const connectionString = container.getConnectionUri();
-    const sql = postgres(connectionString, {
-      max: 10,
-      idle_timeout: 5,
-      onnotice: () => {},
-    });
-
-    return await buildTestDatabase(sql, connectionString, async () => {
-      await container.stop();
-    });
+    return await startPostgresTestContainer();
   } catch (err) {
     process.stderr.write(`Testcontainer startup unavailable: ${String(err)}\n`);
     return null;
   }
+}
+
+/** A test database in its own Postgres container, with shell access to it. */
+export interface ContainerTestDatabase extends TestDatabase {
+  /** Superuser the container was created with (`psql -U`, `pg_dump -U`). */
+  superuser: string;
+  /**
+   * Runs a command inside the container, e.g. `pg_dump`, whose version must
+   * match the server's. Resolves with the exit code; it does not throw.
+   */
+  exec: (
+    command: string[],
+  ) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  /** Writes a file inside the container (scripts for `psql -f`). */
+  writeFile: (path: string, content: string) => Promise<void>;
+}
+
+/**
+ * Always starts a dedicated Postgres container, ignoring DATABASE_TEST_URL:
+ * for tests that need the server's own client tools (pg_dump, pg_restore,
+ * psql). Throws when Docker is unavailable.
+ */
+export async function startPostgresTestContainer(): Promise<ContainerTestDatabase> {
+  const container: StartedPostgreSqlContainer = await new PostgreSqlContainer(
+    "postgres:18-alpine",
+  )
+    .withDatabase("librehr_test")
+    .withUsername(BOOTSTRAP_USER)
+    .withPassword(BOOTSTRAP_PASSWORD)
+    .start();
+
+  const connectionString = container.getConnectionUri();
+  const sql = postgres(connectionString, {
+    max: 10,
+    idle_timeout: 5,
+    onnotice: () => {},
+  });
+
+  const database = await buildTestDatabase(sql, connectionString, async () => {
+    await container.stop();
+  });
+  return {
+    ...database,
+    superuser: BOOTSTRAP_USER,
+    exec: async (command) => {
+      const result = await container.exec(command);
+      return {
+        exitCode: result.exitCode,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      };
+    },
+    writeFile: async (path, content) => {
+      await container.copyContentToContainer([{ content, target: path }]);
+    },
+  };
+}
+
+/**
+ * URL for the runtime role `librehr_app` on another database of the same
+ * server, e.g. one restored from a dump.
+ */
+export function appRoleConnectionString(
+  base: TestDatabase,
+  database: string,
+): string {
+  return withCredentials(
+    base.adminConnectionString,
+    APP_ROLE,
+    APP_ROLE_TEST_PASSWORD,
+    database,
+  );
 }
 
 /**
