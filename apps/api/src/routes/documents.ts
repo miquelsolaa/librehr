@@ -10,9 +10,9 @@ import {
   RenderDocumentTemplateRequestSchema,
 } from "@librehr/contracts";
 import {
-  validateDocumentFile,
   sanitizeDocumentFilename,
   matchBulkPayslips,
+  rejectBulkPayslips,
   renderDocumentTemplate,
 } from "@librehr/core";
 import {
@@ -26,6 +26,7 @@ import {
 } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
+import { decodeDocumentUpload } from "../lib/document-upload.js";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can, permissionScope } from "../policies/can.js";
@@ -149,44 +150,24 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
 
     const data = parsed.data;
 
-    let fileBuffer: Buffer;
-    try {
-      fileBuffer = Buffer.from(data.fileDataBase64, "base64");
-    } catch {
+    const upload = decodeDocumentUpload(data);
+    if (!upload.ok) {
       return c.json(
         createProblemDetails({
-          status: 400,
-          title: "Bad Request",
-          detail: "Invalid base64 encoding",
-          code: "INVALID_BASE64",
+          status: upload.status,
+          title: upload.title,
+          detail: upload.detail,
+          code: upload.code,
         }),
-        400,
+        upload.status,
         { "Content-Type": "application/problem+json" },
       );
     }
-
-    const valResult = validateDocumentFile(
-      data.filename,
-      data.mimeType,
-      fileBuffer.length,
-    );
-
-    if (!valResult.valid) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: valResult.error ?? "Invalid file format or size",
-          code: "FILE_VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const { bytes: fileBuffer, sanitizedFilename } = upload;
 
     // Envelope encrypt file buffer (AES-256-GCM) per DOC-004
     const encryptedPayload = encryptEnvelope(fileBuffer.toString("base64"));
-    const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${valResult.sanitizedFilename}`;
+    const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${sanitizedFilename}`;
 
     await storagePort.put(
       storageKey,
@@ -212,8 +193,8 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
           targetDepartmentId: data.targetDepartmentId,
           targetLocationId: data.targetLocationId,
           createdById: user.id,
-          filename: valResult.sanitizedFilename,
-          mimeType: data.mimeType,
+          filename: sanitizedFilename,
+          mimeType: upload.mimeType,
           sizeBytes: fileBuffer.length,
           sha256Hash,
           storageKey,
@@ -227,7 +208,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
           metadata: {
             title: created.title,
             category: created.category,
-            filename: valResult.sanitizedFilename,
+            filename: sanitizedFilename,
           },
         });
 
@@ -450,6 +431,9 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
     }
 
     const { files, dryRun } = parsed.data;
+    // Every file goes through the single-upload rules (DOC-004); a failing
+    // file is reported as rejected and never stored (DOC-005).
+    const uploads = files.map((f) => decodeDocumentUpload(f));
 
     const report = await withTenant(
       sql,
@@ -464,14 +448,21 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
         }));
 
         const filenames = files.map((f) => f.filename);
-        const matchReport = matchBulkPayslips(filenames, employeeTargets);
+        const matchReport = rejectBulkPayslips(
+          matchBulkPayslips(filenames, employeeTargets),
+          new Map(
+            [...uploads.entries()].flatMap(([i, u]) =>
+              u.ok ? [] : [[i, u.detail] as const],
+            ),
+          ),
+        );
 
         if (!dryRun) {
-          for (const match of matchReport.matches) {
+          for (const [i, match] of matchReport.matches.entries()) {
             if (match.status === "matched" && match.matchedEmployeeId) {
-              const fileObj = files.find((f) => f.filename === match.filename);
-              if (fileObj) {
-                const buffer = Buffer.from(fileObj.fileDataBase64, "base64");
+              const fileObj = uploads[i];
+              if (fileObj?.ok) {
+                const buffer = fileObj.bytes;
                 const encryptedPayload = encryptEnvelope(
                   buffer.toString("base64"),
                 );
@@ -496,7 +487,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
                   audienceType: "individual",
                   createdById: user.id,
                   filename: safeFilename,
-                  mimeType: fileObj.mimeType || "application/pdf",
+                  mimeType: fileObj.mimeType,
                   sizeBytes: buffer.length,
                   sha256Hash,
                   storageKey,

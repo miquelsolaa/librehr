@@ -4886,11 +4886,13 @@
           },
           "mimeType": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 255
           },
           "fileDataBase64": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 20971520
           }
         },
         "required": [
@@ -4939,7 +4941,8 @@
                   "enum": [
                     "matched",
                     "unmatched",
-                    "ambiguous"
+                    "ambiguous",
+                    "rejected"
                   ]
                 },
                 "error": {
@@ -4977,6 +4980,7 @@
                 },
                 "mimeType": {
                   "type": "string",
+                  "maxLength": 255,
                   "default": "application/pdf"
                 }
               },
@@ -4984,7 +4988,8 @@
                 "filename",
                 "fileDataBase64"
               ]
-            }
+            },
+            "maxItems": 100
           },
           "dryRun": {
             "type": "boolean",
@@ -18239,11 +18244,13 @@
                   },
                   "mimeType": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 255
                   },
                   "fileDataBase64": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 20971520
                   }
                 },
                 "required": [
@@ -18366,6 +18373,174 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid base64 (INVALID_BASE64) or file size/name (FILE_VALIDATION_ERROR)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large (PAYLOAD_TOO_LARGE)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "File type not allowed, or its content does not match the declared type (UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
           }
         }
       }
@@ -18417,6 +18592,7 @@
                         },
                         "mimeType": {
                           "type": "string",
+                          "maxLength": 255,
                           "default": "application/pdf"
                         }
                       },
@@ -18424,7 +18600,8 @@
                         "filename",
                         "fileDataBase64"
                       ]
-                    }
+                    },
+                    "maxItems": 100
                   },
                   "dryRun": {
                     "type": "boolean",
@@ -18481,7 +18658,8 @@
                             "enum": [
                               "matched",
                               "unmatched",
-                              "ambiguous"
+                              "ambiguous",
+                              "rejected"
                             ]
                           },
                           "error": {

@@ -1669,6 +1669,20 @@ registry.registerPath({
       description: "Document uploaded",
       content: { "application/json": { schema: DocumentItemSchema } },
     },
+    400: {
+      description:
+        "Invalid base64 (INVALID_BASE64) or file size/name (FILE_VALIDATION_ERROR)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    413: {
+      description: "Request body too large (PAYLOAD_TOO_LARGE)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    415: {
+      description:
+        "File type not allowed, or its content does not match the declared type (UNSUPPORTED_MEDIA_TYPE)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 
