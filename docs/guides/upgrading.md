@@ -54,19 +54,22 @@ instead of steps 3 and 4.
 ## Published images and `LIBREHR_VERSION`
 
 From this release the production compose file runs published images
-(`ghcr.io/librehr/librehr-{api,worker,web}`) instead of building them, and
-refuses to start until `LIBREHR_VERSION` is set in `.env`. If you upgrade a
+(`<LIBREHR_IMAGE_PREFIX>-{api,worker,web}`) instead of building them, and
+refuses to start until `LIBREHR_VERSION` and `LIBREHR_IMAGE_PREFIX` are set
+in `.env`. If you upgrade a
 stack that was built from source:
 
 - To use the published images, add `LIBREHR_VERSION` (the release you check
-  out) to `.env`, then `pull` and `up -d` as above. Images you built earlier
+  out) and `LIBREHR_IMAGE_PREFIX` (the image path in its release notes) to
+  `.env`, then `pull` and `up -d` as above. Images you built earlier
   are no longer used; remove them with `docker image prune` once the stack is
   healthy.
 - To keep building from source (Business edition, a custom
   `PUBLIC_API_URL`, or unreleased code), add
   `-f infra/compose/docker-compose.build.yml` to every compose command, and
-  to `LIBREHR_COMPOSE` for the backup scripts. `LIBREHR_VERSION` is still
-  required; it only tags your local images. For a Business edition build,
+  to `LIBREHR_COMPOSE` for the backup scripts. `LIBREHR_VERSION` and
+  `LIBREHR_IMAGE_PREFIX` are still required (any prefix, for example
+  `localhost/librehr`); the version only tags your local images. For a Business edition build,
   set `LIBREHR_EDITION=business` in `.env`.
 
 ## Document files move to the storage volume (`STORAGE_LOCAL_DIR`)

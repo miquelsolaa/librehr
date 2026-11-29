@@ -243,6 +243,7 @@ jobs:
           {
             # Names the locally built images (docker-compose.build.yml).
             echo "LIBREHR_VERSION=ci-smoke"
+            echo "LIBREHR_IMAGE_PREFIX=localhost/librehr"
             echo "DOMAIN=${SMOKE_DOMAIN}"
             echo "APP_URL=https://${SMOKE_DOMAIN}"
             echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
