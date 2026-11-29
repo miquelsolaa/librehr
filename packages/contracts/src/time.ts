@@ -150,14 +150,21 @@ export const TimesheetQuerySchema = z.object({
 });
 export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
 
-export const CreateTimeCorrectionSchema = z.object({
-  refEventId: z.guid().optional(),
-  proposedEventType: TimeEventTypeSchema,
-  proposedOccurredAt: z.string().datetime(),
-  reason: storableText(
-    z.string().min(5, "Reason is mandatory for audit trail"),
-  ),
-});
+export const CreateTimeCorrectionSchema = z
+  .object({
+    refEventId: z.guid().optional(),
+    proposedEventType: TimeEventTypeSchema,
+    proposedOccurredAt: z.string().datetime(),
+    reason: storableText(
+      z.string().min(5, "Reason is mandatory for audit trail"),
+    ),
+  })
+  // TIM-003: a 'correction' event only amends another event; without a
+  // reference it cannot be resolved into the timesheet.
+  .refine((v) => v.proposedEventType !== "correction" || !!v.refEventId, {
+    message: "A correction must reference the event it corrects",
+    path: ["refEventId"],
+  });
 export type CreateTimeCorrection = z.infer<typeof CreateTimeCorrectionSchema>;
 
 export const DecideTimeCorrectionSchema = z.object({

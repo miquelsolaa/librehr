@@ -124,7 +124,15 @@ describe("time correction references (TIM-003)", () => {
       const unknown = await propose(a.report, { refEventId: randomUUID() });
       expect(foreign.status).toBe(404);
       expect(unknown.status).toBe(404);
-      expect(await foreign.json()).toEqual(await unknown.json());
+      // traceId differs per request; everything else must be identical.
+      const strip = async (res: Response) => {
+        const { traceId: _traceId, ...rest } = (await res.json()) as Record<
+          string,
+          unknown
+        >;
+        return rest;
+      };
+      expect(await strip(foreign)).toEqual(await strip(unknown));
     });
 
     it("requires a reference for a 'correction' event", async () => {
@@ -160,6 +168,22 @@ describe("time correction references (TIM-003)", () => {
     });
 
     it("leaves the employee's timesheet readable", async () => {
+      const schedule = await app.request("/v1/schedules/assignments", {
+        method: "POST",
+        headers: as(a.admin, true),
+        body: JSON.stringify({
+          employeeId: a.report.employeeId,
+          name: "Office",
+          effectiveFrom: "2026-01-01",
+          minimumDailyRestHours: 12,
+          rules: Array.from({ length: 7 }, (_, i) => ({
+            dayOfWeek: i + 1,
+            expectedHours: 8,
+            breakMinutes: 0,
+          })),
+        }),
+      });
+      expect(schedule.status).toBe(201);
       const res = await app.request(
         `/v1/time/timesheet?employeeId=${a.report.employeeId}&startDate=2026-03-01&endDate=2026-03-31`,
         { headers: as(a.manager) },
