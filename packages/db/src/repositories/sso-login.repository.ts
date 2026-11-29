@@ -4,8 +4,9 @@ import { jsonStringArray } from "./json-array.js";
 import { decryptStoredClientSecret } from "./sso.repository.js";
 
 /**
- * SSO sign-in requests (AUTH-004, migration 0044): started before a tenant
- * context exists, through the SECURITY DEFINER functions of migration 0044.
+ * SSO sign-in requests (AUTH-004, migrations 0044 and 0049): started before a
+ * tenant context exists, only through SECURITY DEFINER functions; the table
+ * has forced RLS and no grants for the runtime role.
  * `IdentityRepository` exposes these as methods.
  */
 
@@ -23,6 +24,18 @@ export interface SsoLoginRequestInput {
   nonce: string;
   codeVerifier: string;
   locale: SsoLocale;
+}
+
+/**
+ * Thrown by `ssoBeginLogin` when the configuration was disabled or is not in
+ * the organization (librehr_auth_sso_begin raises SQLSTATE P0002), e.g. an
+ * admin switched SSO off while the provider's discovery document loaded.
+ */
+export class SsoConfigurationUnavailableError extends Error {
+  constructor() {
+    super("SSO configuration unavailable");
+    this.name = "SsoConfigurationUnavailableError";
+  }
 }
 
 /** How long a started sign-in can be completed (migration 0044). */
@@ -77,28 +90,30 @@ function ssoLocale(value: string | null): SsoLocale {
 
 /**
  * Stores a started SSO sign-in (AUTH-004), valid for
- * SSO_LOGIN_REQUEST_TTL_SECONDS. Also purges requests older than one day
- * (retention, migration 0044).
+ * SSO_LOGIN_REQUEST_TTL_SECONDS, through librehr_auth_sso_begin (0049), which
+ * also purges requests older than one day (retention, migration 0044). The
+ * runtime role has no direct access to sso_login_requests. Throws
+ * SsoConfigurationUnavailableError when the configuration does not belong to
+ * the organization or is disabled.
  */
 export async function ssoBeginLogin(
   sql: Sql,
   input: SsoLoginRequestInput,
 ): Promise<void> {
-  await sql.begin(async (tx) => {
-    await tx`
-      DELETE FROM sso_login_requests
-      WHERE created_at < now() - interval '1 day'`;
-    await tx`
-      INSERT INTO sso_login_requests (
-        state_hash, organization_id, sso_configuration_id, issuer_url,
-        client_id, nonce, code_verifier, locale, expires_at
-      ) VALUES (
+  try {
+    await sql`
+      SELECT librehr_auth_sso_begin(
         ${hashBearerToken(input.state)}, ${input.organizationId},
         ${input.ssoConfigurationId}, ${input.issuerUrl}, ${input.clientId},
         ${input.nonce}, ${input.codeVerifier}, ${input.locale},
-        now() + make_interval(secs => ${SSO_LOGIN_REQUEST_TTL_SECONDS})
+        ${SSO_LOGIN_REQUEST_TTL_SECONDS}::int
       )`;
-  });
+  } catch (err) {
+    if ((err as { code?: unknown }).code === "P0002") {
+      throw new SsoConfigurationUnavailableError();
+    }
+    throw err;
+  }
 }
 
 /**
@@ -161,7 +176,10 @@ export async function ssoConsume(
     provider: row.provider,
     issuerUrl: row.issuerUrl,
     clientId: row.clientId,
-    clientSecret: decryptStoredClientSecret(row.clientSecret),
+    clientSecret: decryptStoredClientSecret(row.clientSecret, {
+      organizationId: row.organizationId,
+      configId: row.ssoConfigurationId,
+    }),
     allowedDomains: jsonStringArray(row.allowedDomains),
     nonce: row.nonce,
     codeVerifier: row.codeVerifier,
