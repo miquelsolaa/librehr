@@ -13,6 +13,10 @@ import {
 } from "./real-env";
 
 const isCI = !!process.env["CI"];
+const desktopChrome = {
+  ...devices["Desktop Chrome"],
+  viewport: { width: 1280, height: 800 },
+};
 
 /**
  * Real-API suite: the built web app and the API run against a real Postgres
@@ -33,13 +37,19 @@ export default defineConfig({
     baseURL: WEB_URL,
     trace: "retain-on-failure",
   },
+  // The setup wizard must run on the empty database before anything else
+  // creates an organization, so the journey depends on the setup project.
   projects: [
     {
-      name: "Desktop Chrome",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 1280, height: 800 },
-      },
+      name: "setup",
+      testMatch: "setup-sign-in.spec.ts",
+      use: desktopChrome,
+    },
+    {
+      name: "journey",
+      testMatch: "core-journey.spec.ts",
+      dependencies: ["setup"],
+      use: desktopChrome,
     },
   ],
   webServer: [
