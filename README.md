@@ -13,19 +13,17 @@
 <br />
 <div align="center">
   <a href="https://github.com/miquelsolaa/librehr">
-    <img src="docs/images/banner.png" alt="LibreHR â€” Open-Source HRIS for European SMBs" width="100%">
+    <img src="docs/images/banner.png" alt="LibreHR — Open-Source HRIS for European SMBs" width="100%">
   </a>
 
   <p align="center">
     Open-source (AGPL-3.0), self-hostable, multi-tenant Human Resources Information System (HRIS) designed for European SMBs, starting with Spain and Catalonia.
     <br />
-    <a href="docs/index.md"><strong>Explore the docs Â»</strong></a>
+    <a href="docs/index.md"><strong>Explore the docs »</strong></a>
     &middot;
     <a href="docs/brand.md">Brand Assets</a>
     <br />
     <br />
-    <a href="http://localhost:3000">View Demo</a>
-    &middot;
     <a href="https://github.com/miquelsolaa/librehr/issues/new?labels=bug">Report Bug</a>
     &middot;
     <a href="https://github.com/miquelsolaa/librehr/issues/new?labels=enhancement">Request Feature</a>
@@ -371,7 +369,7 @@ Follow these steps to set up a local development environment.
 
 - **Node.js** `>= 22.0.0`
 - **pnpm** `>= 10.0.0` (enable via `corepack enable`)
-- **Docker & Docker Compose** (for PostgreSQL, Mailpit, and MinIO)
+- **Docker & Docker Compose** (for PostgreSQL and Mailpit; the dev compose also starts MinIO, reserved for the planned S3 storage driver and unused today)
 
 ### Installation & Setup
 
@@ -408,7 +406,7 @@ Follow these steps to set up a local development environment.
    Neither role is a superuser or has `BYPASSRLS`. Existing installs: see
    [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
-4. **Start local infrastructure (Postgres 18, Mailpit, MinIO):**
+4. **Start local infrastructure (Postgres 18, Mailpit, and an unused MinIO reserved for the planned S3 driver):**
 
    Ports are bound to `127.0.0.1` only. Postgres 18 uses a new dev volume
    (`librehr_dev_pgdata18`), so an older dev database is not carried over:
@@ -486,15 +484,15 @@ pnpm run doctor
 
 ### Common Commands
 
-| Command                   | Purpose                                                |
-| :------------------------ | :----------------------------------------------------- |
-| `pnpm dev`                | Start web, api, and worker processes concurrently      |
-| `pnpm infra:up`           | Spin up Postgres, Mailpit, and MinIO in Docker         |
-| `pnpm db:migrate`         | Apply forward-only schema migrations                   |
-| `pnpm db:generate`        | Generate Drizzle migration from schema changes         |
-| `pnpm db:reset`           | Reset database and re-run migrations                   |
-| `pnpm db:seed`            | Seed development tenants, users, and holiday calendars |
-| `pnpm contracts:generate` | Regenerate OpenAPI specifications and typed API client |
+| Command                   | Purpose                                                    |
+| :------------------------ | :--------------------------------------------------------- |
+| `pnpm dev`                | Start web, api, and worker processes concurrently          |
+| `pnpm infra:up`           | Spin up Postgres and Mailpit (plus unused MinIO) in Docker |
+| `pnpm db:migrate`         | Apply forward-only schema migrations                       |
+| `pnpm db:generate`        | Generate Drizzle migration from schema changes             |
+| `pnpm db:reset`           | Reset database and re-run migrations                       |
+| `pnpm db:seed`            | Seed development tenants, users, and holiday calendars     |
+| `pnpm contracts:generate` | Regenerate OpenAPI specifications and typed API client     |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
