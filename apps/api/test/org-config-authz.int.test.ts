@@ -190,8 +190,9 @@ describe("org configuration authorization matrix", () => {
       method: "GET",
       route: "/v1/custom-fields",
       path: () => "/v1/custom-fields",
-      // Definitions (not values) are readable by every member today; the
-      // per-field visibility rule applies to values. Pinned as is.
+      // Pinned: definitions (not values) are readable by every member today;
+      // the per-field visibility rule applies to values. Role rule tracked
+      // in https://github.com/miquelsolaa/librehr/issues/295
       allow: PERSONAS,
       deny: [],
       success: {
@@ -271,7 +272,8 @@ describe("org configuration authorization matrix", () => {
       method: "GET",
       route: "/v1/checklists/templates",
       path: () => "/v1/checklists/templates",
-      // Templates hold no personal data; every member may list them today.
+      // Pinned: templates hold no personal data; every member may list them
+      // today. Role rule tracked in https://github.com/miquelsolaa/librehr/issues/295
       allow: PERSONAS,
       deny: [],
       success: {
