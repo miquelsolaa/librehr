@@ -21,29 +21,31 @@ ARG NEXT_PUBLIC_API_URL=""
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm --filter web build
 
-FROM base AS runner
+# The runner needs neither pnpm nor corepack: it starts from plain node and
+# runs the self-contained server that `output: "standalone"` produces.
+FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
-USER nextjs
 
-COPY --from=builder /app/apps/web/public ./apps/web/public
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next ./apps/web/.next
-COPY --from=builder --chown=nextjs:nodejs /app/node_modules ./node_modules
-# pnpm links each app's dependencies (including the `next` binary) under the
-# app's own node_modules; without it `next start` is not found.
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/node_modules ./apps/web/node_modules
-COPY --from=builder --chown=nextjs:nodejs /app/packages ./packages
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/package.json ./apps/web/package.json
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/next.config.ts ./apps/web/next.config.ts
+# .next/standalone mirrors the repository layout from outputFileTracingRoot
+# (apps/web/server.js plus only the traced node_modules). Static assets and
+# public/ are not traced and must sit next to the server.
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
+
+USER nextjs
 
 EXPOSE 3000
 ENV PORT=3000
+# The standalone server binds to HOSTNAME; the default would be the
+# container's own host name, which the health check and Caddy cannot rely on.
+ENV HOSTNAME=0.0.0.0
 
+# 127.0.0.1, not localhost: busybox wget tries ::1 first, and the server
+# listens on IPv4 only.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/healthz || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/healthz || exit 1
 
-# Start Next.js directly rather than through pnpm: the non-root user has no
-# corepack cache, so `pnpm` would download itself from the npm registry at
-# every container start.
-CMD ["node", "apps/web/node_modules/next/dist/bin/next", "start", "apps/web", "--port", "3000"]
+CMD ["node", "apps/web/server.js"]

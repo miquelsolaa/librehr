@@ -185,6 +185,12 @@ web app's own origin, which the session cookie requires (it is `httpOnly`,
   the API's CORS configuration and cookie settings to allow it, which the
   bundled setup does not cover.
 - The web app makes no server-side API calls, so it needs no internal API URL.
+- The web image runs the Next.js standalone server (`node apps/web/server.js`)
+  as a non-root user. It contains only the files that server needs, with no
+  pnpm, sources or development dependencies. The server listens on port 3000
+  on all IPv4 interfaces (`HOSTNAME=0.0.0.0`); if you write your own health
+  probe, use `http://127.0.0.1:3000/api/healthz`, because `localhost` may
+  resolve to the IPv6 loopback, where nothing listens.
 
 **SSO callback.** Register this redirect URI with your identity provider:
 
