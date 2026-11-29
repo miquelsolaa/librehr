@@ -18,6 +18,7 @@ import { runMigrations } from "@librehr/db/migrate";
 import type { ProblemDetails, WebhookItem } from "@librehr/contracts";
 import { createApp } from "../src/app.js";
 import type { OutboundSender } from "../src/lib/outbound-request.js";
+import type { RateLimitOverrides } from "../src/routes/rate-limit-overrides.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
 
@@ -25,11 +26,10 @@ const max = 2;
 const tight = { windowMs: 60_000, max };
 const roomy = { windowMs: 60_000, max: 10 };
 
-type Limits = {
-  reportExportRateLimit?: { windowMs: number; max: number };
-  dsrExportRateLimit?: { windowMs: number; max: number };
-  webhookTestRateLimit?: { windowMs: number; max: number };
-};
+type Limits = Pick<
+  RateLimitOverrides,
+  "reportExport" | "dsrExport" | "webhookTest"
+>;
 
 // Report exports (RPT-001, RPT-002), the data-subject export (ADM-004) and
 // the webhook test (ADM-006) are capped per user: each reads a whole data
@@ -56,7 +56,7 @@ describe("export and webhook test rate limits", () => {
       rateLimitStore: isolatedRateLimitStore(sql),
       trustProxy: 1,
       config: { nodeEnv: "test", resolveHost, sendWebhook },
-      ...limits,
+      rateLimits: limits,
     });
   };
   type App = Awaited<ReturnType<typeof appWith>>;
@@ -120,7 +120,7 @@ describe("export and webhook test rate limits", () => {
       "/v1/reports/headcount/export?startDate=2026-01-01&endDate=2026-12-31";
 
     it("caps exports per user across both exports, before the query is validated", async () => {
-      const app = await appWith({ reportExportRateLimit: tight });
+      const app = await appWith({ reportExport: tight });
       // The fixture's employment data may make the report answer 409
       // (REPORT_DATA_INCOMPLETE); only whether the limit refused matters here.
       for (let i = 0; i < max; i++) {
@@ -155,7 +155,7 @@ describe("export and webhook test rate limits", () => {
     });
 
     it("still answers 401, 403 and 400 below the limit", async () => {
-      const app = await appWith({ reportExportRateLimit: roomy });
+      const app = await appWith({ reportExport: roomy });
       expect((await send(app, "GET", headcount, null)).status).toBe(401);
       expect((await send(app, "GET", headcount, a.report)).status).toBe(403);
       expect(
@@ -173,7 +173,7 @@ describe("export and webhook test rate limits", () => {
     const path = (id: string) => `/v1/employees/${id}/dsr-export`;
 
     it("caps exports per user, before the id is validated", async () => {
-      const app = await appWith({ dsrExportRateLimit: tight });
+      const app = await appWith({ dsrExport: tight });
       for (let i = 0; i < max; i++) {
         expect(
           (await send(app, "GET", path(a.report.employeeId), a.report)).status,
@@ -190,7 +190,7 @@ describe("export and webhook test rate limits", () => {
     });
 
     it("still answers 401, 403 and cross-tenant 404 below the limit", async () => {
-      const app = await appWith({ dsrExportRateLimit: roomy });
+      const app = await appWith({ dsrExport: roomy });
       expect(
         (await send(app, "GET", path(a.report.employeeId), null)).status,
       ).toBe(401);
@@ -208,7 +208,7 @@ describe("export and webhook test rate limits", () => {
 
     it("caps tests per user and makes no outbound call once limited", async () => {
       sendWebhook.mockResolvedValue({ status: 200 });
-      const app = await appWith({ webhookTestRateLimit: tight });
+      const app = await appWith({ webhookTest: tight });
       for (let i = 0; i < max; i++) {
         expect((await send(app, "POST", path(), a.admin)).status).toBe(200);
       }
@@ -222,7 +222,7 @@ describe("export and webhook test rate limits", () => {
     });
 
     it("still answers 401 and 403 below the limit", async () => {
-      const app = await appWith({ webhookTestRateLimit: roomy });
+      const app = await appWith({ webhookTest: roomy });
       expect((await send(app, "POST", path(), null)).status).toBe(401);
       expect((await send(app, "POST", path(), a.report)).status).toBe(403);
       expect(sendWebhook).not.toHaveBeenCalled();
