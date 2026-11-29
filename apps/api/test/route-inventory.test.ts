@@ -1,0 +1,177 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { Sql } from "postgres";
+import { describe, expect, it } from "vitest";
+import { createApp, type AppDependencies } from "../src/app.js";
+import type { AuthPort } from "../src/ports/auth.js";
+import {
+  AUTHZ_EXEMPTIONS,
+  type ExemptionGroup,
+} from "./support/authz-exemptions.js";
+import {
+  businessEdition,
+  hasBusinessEdition,
+} from "./support/business-edition.js";
+
+/**
+ * Route inventory ratchet (AGENTS.md section 6, REVIEW.md "authorization
+ * tests for new endpoints"). Every /v1 route the app registers must be
+ * covered by an authorization matrix suite or listed, with a reason, in
+ * support/authz-exemptions.ts. A new route without either fails here.
+ * Runs without a database: the app is built on stub dependencies and only
+ * its route table is read.
+ */
+
+const VERBS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
+const TEST_DIR = fileURLToPath(new URL(".", import.meta.url));
+
+const stubSql = Object.assign(async () => [], {
+  begin: async (fn: (tx: unknown) => unknown) => fn(async () => []),
+}) as unknown as Sql;
+
+const stubAuth: AuthPort = {
+  async verifyCredentials() {
+    return null;
+  },
+  async createSession() {
+    throw new Error("not used by the route inventory");
+  },
+  async getSession() {
+    return null;
+  },
+  async revokeSession() {},
+};
+
+/** `METHOD /v1/route` for every handler (middleware registers as ALL). */
+function registeredRoutes(
+  edition: Pick<AppDependencies, "license" | "extensions"> = {},
+): Set<string> {
+  const app = createApp({ sql: stubSql, authPort: stubAuth, ...edition });
+  // Fail loudly if Hono changes the shape of its route table.
+  expect(app.routes.length).toBeGreaterThan(0);
+  for (const r of app.routes) {
+    expect(typeof r.method).toBe("string");
+    expect(typeof r.path).toBe("string");
+  }
+  return new Set(
+    app.routes
+      .filter((r) => VERBS.has(r.method) && r.path.startsWith("/v1/"))
+      .map((r) => `${r.method} ${r.path}`),
+  );
+}
+
+/**
+ * Routes registered by matrix suites: `*.int.test.ts` files that import
+ * support/authz-matrix. Read statically from the source so the inventory
+ * needs no database: a `describeEndpoint` spec with literal
+ * `method: "X", route: "/v1/..."`, or a hand-written `describe("X /v1/...")`.
+ */
+function matrixRoutes(): Map<string, string> {
+  const found = new Map<string, string>();
+  const spec =
+    /method:\s*"(GET|POST|PUT|PATCH|DELETE)",\s*route:\s*"(\/v1\/[^"]+)"/g;
+  const title = /describe\(\s*"(GET|POST|PUT|PATCH|DELETE) (\/v1\/[^\s"]+)/g;
+  for (const file of readdirSync(TEST_DIR)) {
+    if (!file.endsWith(".int.test.ts")) continue;
+    const source = readFileSync(`${TEST_DIR}${file}`, "utf8");
+    if (!source.includes("./support/authz-matrix.js")) continue;
+    for (const re of [spec, title]) {
+      for (const m of source.matchAll(re)) found.set(`${m[1]} ${m[2]}`, file);
+    }
+  }
+  return found;
+}
+
+// The Business build is checked with the edition fixture, without importing
+// ee/ here; a Community build (ee/ deleted) checks Community only.
+const editions: [string, Set<string>][] = [["community", registeredRoutes()]];
+if (hasBusinessEdition) {
+  editions.push(["business", registeredRoutes(businessEdition(["sso"]))]);
+}
+const allRoutes = new Set(editions.flatMap(([, r]) => [...r]));
+const matrix = matrixRoutes();
+
+const exemptions = new Map<string, ExemptionGroup>();
+const duplicates: string[] = [];
+for (const group of AUTHZ_EXEMPTIONS) {
+  for (const route of group.routes) {
+    if (exemptions.has(route)) duplicates.push(route);
+    exemptions.set(route, group);
+  }
+}
+
+const appliesTo = (group: ExemptionGroup, edition: string) =>
+  group.edition === undefined || group.edition === edition;
+
+describe("route inventory", () => {
+  it("finds the matrix suites", () => {
+    expect(matrix.size).toBeGreaterThan(0);
+    expect(allRoutes.has("GET /v1/me")).toBe(true);
+  });
+
+  for (const [edition, routes] of editions) {
+    it(`covers every ${edition} /v1 route with a matrix or an exemption`, () => {
+      const uncovered = [...routes].filter((route) => {
+        const group = exemptions.get(route);
+        return !matrix.has(route) && !(group && appliesTo(group, edition));
+      });
+      expect(
+        uncovered.sort(),
+        "These routes have no authorization matrix. Add a describeEndpoint " +
+          "spec (docs/guides/testing-authorization.md) or, for a public " +
+          "route, an entry with a reason in test/support/authz-exemptions.ts",
+      ).toEqual([]);
+    });
+  }
+
+  // A Business-only route can only be resolved in a Business build.
+  it.skipIf(!hasBusinessEdition)(
+    "only names registered routes in matrix specs",
+    () => {
+      const unknown = [...matrix]
+        .filter(([route]) => !allRoutes.has(route))
+        .map(([route, file]) => `${route} (${file})`);
+      expect(unknown, "matrix spec route does not match the app").toEqual([]);
+    },
+  );
+
+  it("has no stale or duplicate exemptions", () => {
+    expect(duplicates, "listed twice").toEqual([]);
+    const inMatrix = [...exemptions.keys()].filter((r) => matrix.has(r));
+    expect(inMatrix, "now covered by a matrix: delete the exemption").toEqual(
+      [],
+    );
+    const unregistered = [...exemptions].filter(([route, group]) =>
+      editions.some(
+        ([edition, routes]) => appliesTo(group, edition) && !routes.has(route),
+      ),
+    );
+    expect(
+      unregistered.map(([route]) => route),
+      "exempted route is not registered (in the edition it names)",
+    ).toEqual([]);
+    // An edition-scoped group must name an edition the route is limited to.
+    const scoped = [...exemptions]
+      .filter(([, group]) => group.edition !== undefined)
+      .filter(([route, group]) =>
+        editions.some(([e, r]) => e !== group.edition && r.has(route)),
+      );
+    expect(
+      scoped.map(([route]) => route),
+      "registered in both editions: drop `edition`",
+    ).toEqual([]);
+  });
+
+  it("gives every exemption a reason and an issue unless public", () => {
+    const bad = AUTHZ_EXEMPTIONS.filter(
+      (g) =>
+        g.reason.trim().length === 0 ||
+        g.routes.length === 0 ||
+        (!g.public &&
+          !/^https:\/\/github\.com\/miquelsolaa\/librehr\/issues\/\d+$/.test(
+            g.issue ?? "",
+          )),
+    );
+    expect(bad.map((g) => g.reason)).toEqual([]);
+  });
+});

@@ -1,0 +1,144 @@
+# Testing authorization and tenant isolation
+
+Every API route must prove that it refuses the people it should refuse and
+never shows one organization's data to another (AGENTS.md §6, PRD security
+NFR "RLS tenant isolation verified by tests", REVIEW.md). This guide covers
+the shared test helper, how known bugs are marked, and the route inventory
+that keeps new routes from skipping these tests.
+
+## The matrix helper
+
+`apps/api/test/support/authz-matrix.ts` turns one spec per route into the
+standard set of cases:
+
+| Case         | What it checks                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401          | No session gives `401`.                                                                                                                                     |
+| 403 per role | Each persona in `deny` gets `403`, and the body has no tenant B identifiers.                                                                                |
+| Success      | Each persona in `allow` gets `success.status`. `success.assert` can check the body.                                                                         |
+| Validation   | `invalidBody` gives `400` or `422`. `malformedJson: true` sends `{` and expects `400 MALFORMED_JSON`, never `500`.                                          |
+| Cross-tenant | Tenant A's caller addresses or references a tenant B row. Expects `404` by default (no existence oracle), or `200` for a list that must leave B's rows out. |
+| No leak      | Every response is searched for tenant B's org id, people, employee ids, emails and seeded rows.                                                             |
+
+`bootTwoTenantApp()` migrates a fresh database and seeds two tenants, A
+(caller) and B (victim). Each tenant has the personas `admin`, `manager`,
+`report` (the manager's direct report), `peer` (outside the manager's team)
+and `auditor`, plus one of each common resource (`seedTenantResources`). The
+app runs on the RLS-bound `librehr_app` pool, as in production. It never
+falls back to fake SQL: without Docker or `DATABASE_TEST_URL` the suite
+fails rather than passing without checking anything.
+
+```ts
+let ctx: TwoTenantContext;
+beforeAll(async () => {
+  ctx = await bootTwoTenantApp();
+});
+afterAll(async () => {
+  if (ctx) await ctx.db.close();
+});
+const get = () => ctx;
+
+describeEndpoint(get, {
+  method: "POST",
+  route: "/v1/org/departments",
+  path: () => "/v1/org/departments",
+  validBody: () => ({ name: "Sales" }),
+  invalidBody: () => ({ name: "" }),
+  malformedJson: true,
+  allow: ["admin"],
+  deny: ["manager", "report", "peer", "auditor"],
+  success: { status: 201 },
+  crossTenant: [
+    {
+      label: "parentId of tenant B",
+      request: (c) => ({
+        body: { name: "Child", parentId: c.rb.departmentId },
+      }),
+      verify: async (c) => {
+        // Read through the superuser pool (c.db.sql): B's rows are unchanged.
+      },
+    },
+  ],
+});
+```
+
+Conventions:
+
+- Name matrix suites `<area>-authz.int.test.ts` and seed both tenants once
+  in `beforeAll`.
+- Keep `method` and `route` as string literals in the spec, in that order.
+  The route inventory reads them from the source.
+- Write cases also check, in `verify`, that tenant B's rows are unchanged.
+  Read them through the superuser pool (`ctx.db.sql`).
+- Use `403` for a cross-tenant case only when the role check runs before any
+  lookup, and say so in a comment.
+- Fixtures stay synthetic: `.invalid` emails, and generated identifiers with
+  valid check digits. Never use real personal data.
+
+A route that does not fit the helper (for example one with no 403
+dimension) can use hand-written cases in a matrix suite. Put them under a
+`describe("METHOD /v1/route ...")` block so the inventory finds them.
+
+## Known failures: `knownFailing`
+
+A case that fails today because of a known bug lands as `it.fails`, never
+as `skip` or `todo`:
+
+```ts
+const FOREIGN_REFS = {
+  issue: "https://github.com/miquelsolaa/librehr/issues/269",
+  reason: "parentId of another tenant is stored",
+};
+crossTenant: [
+  { label: "parentId of tenant B", request, knownFailing: FOREIGN_REFS },
+];
+```
+
+- `it.fails` passes while the bug is there and fails once it is fixed. The
+  fix PR then has to turn the case into a plain one, so nothing is quietly
+  forgotten.
+- Each known failure links an open issue and states the wrong behaviour.
+- The helper adds a companion case that checks the request reached the
+  handler (not `401`, not `5xx`). This way a known failure cannot be
+  "failing" because of a broken fixture.
+
+## Route inventory
+
+`apps/api/test/route-inventory.test.ts` is a unit test with no database. It
+builds the app on stub dependencies and lists every `/v1` route Hono
+registers. It runs once for Community, and once more for Business through
+`test/support/business-edition.ts` when `ee/` is present. Each route must
+be one of:
+
+1. registered by a matrix suite (a `*.int.test.ts` file that imports the
+   helper), or
+2. listed in `apps/api/test/support/authz-exemptions.ts` with a reason.
+
+The test also fails when:
+
+- an exemption is stale (the route now has a matrix or is no longer
+  registered),
+- an exemption is listed twice,
+- an exemption that is not public has no issue link.
+
+So the list only shrinks.
+
+Exemption policy:
+
+- **Public routes** (`public: true`) answer without a session by design:
+  sign-in, password reset, invitation acceptance, first-run setup, SSO
+  callbacks, the OpenAPI document. They need a reason, but no issue.
+- **Backlog routes** are authenticated routes that had no matrix when the
+  inventory landed. They have older scope tests but not the full matrix.
+  Each group links the tracking issue
+  ([#289](https://github.com/miquelsolaa/librehr/issues/289)). When you add
+  a matrix for one, delete it from the list in the same PR.
+- **New routes are never added to the backlog.** A new authenticated route
+  ships with its matrix suite.
+
+To run the tests:
+
+```bash
+pnpm --filter @librehr/api exec vitest run test/route-inventory.test.ts
+pnpm --filter @librehr/api exec vitest run test/departments-authz.int.test.ts --fileParallelism=false
+```
