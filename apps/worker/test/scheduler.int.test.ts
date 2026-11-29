@@ -7,17 +7,18 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
-import { createDatabaseClient, withTenant, type Sql } from "@librehr/db";
+import { withTenant, type Sql } from "@librehr/db";
 import { SCHEDULED_JOBS } from "@librehr/core";
 import { ensureQueues } from "../src/lib/queue-setup.js";
 import { configureSchedule, dispatchDueJobs } from "../src/lib/scheduler.js";
 
-// Issue #115: the dispatcher against a production-like database (owner role,
-// RLS forced) and a real pg-boss, as the worker runs it.
+// Issue #115: the dispatcher against a production-like database (handlers as
+// librehr_worker, RLS forced) and a real pg-boss on the owner role, as the
+// worker runs it.
 describe("scheduler dispatcher (issue #115)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
-  let owner: Sql;
+  let worker: Sql;
   let boss: PgBoss;
   const orgA = "a1150000-0000-4000-8000-0000000000a1";
   const orgB = "b1150000-0000-4000-8000-0000000000b1";
@@ -29,8 +30,8 @@ describe("scheduler dispatcher (issue #115)", () => {
     base = database;
     db = await createRoleSeparatedDatabase(base);
     await runMigrations(db.ownerConnectionString);
-    // The worker's role: librehr_owner, which also owns the pg-boss schema.
-    owner = createDatabaseClient(db.ownerConnectionString, { max: 3 });
+    // Handlers run as librehr_worker; pg-boss alone uses the owner, which owns its schema.
+    worker = db.workerSql;
     boss = new PgBoss({
       connectionString: db.ownerConnectionString,
       schema: "pgboss",
@@ -51,7 +52,6 @@ describe("scheduler dispatcher (issue #115)", () => {
 
   afterAll(async () => {
     if (boss) await boss.stop({ graceful: false });
-    if (owner) await owner.end();
     if (db) await db.close();
     if (base) await base.close();
   });
@@ -66,7 +66,7 @@ describe("scheduler dispatcher (issue #115)", () => {
   const tick = (iso: string, jobId = "tick") =>
     dispatchDueJobs(
       {
-        sql: owner,
+        sql: worker,
         boss,
         logger,
         clock: { now: () => new Date(iso) },
