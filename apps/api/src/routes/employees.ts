@@ -757,22 +757,15 @@ export function createEmployeeRoutes(
           return "FORBIDDEN";
         }
 
-        await employeeRepo.setKioskPin(
-          tx,
-          employeeId,
-          pinHash,
-          null,
-          input.badgeId,
-        );
+        // TIM-010: the badge is not touched here; HR/admin assign it via
+        // PUT /people/:id/badge (employee-badge.ts).
+        await employeeRepo.setKioskPin(tx, employeeId, pinHash, null);
 
         await auditRepo.log(tx, {
           actorId: user.id,
           action: "employee.kiosk_pin_updated",
           resourceType: "employee",
           resourceId: employeeId,
-          metadata: {
-            hasBadge: Boolean(input.badgeId),
-          },
         });
 
         return { success: true };
