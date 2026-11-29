@@ -19,7 +19,8 @@
     "typecheck": "turbo run typecheck",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
-    "test": "turbo run test",
+    "test": "turbo run test && pnpm test:scripts",
+    "test:scripts": "tsx --test scripts/release/*.test.ts",
     "test:int": "turbo run test:int",
     "test:e2e": "pnpm --filter web test:e2e",
     "build": "turbo run build",
@@ -28,10 +29,11 @@
     "i18n:check": "pnpm --filter @librehr/i18n check",
     "doctor": "tsx infra/scripts/doctor.ts",
     "stubs:list": "tsx scripts/stubs-list.ts",
+    "release:prepare": "tsx scripts/release-prepare.ts",
+    "release:notes": "tsx scripts/release-notes.ts",
     "prepare": "husky"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.0",
     "@commitlint/cli": "^21.0.0",
     "@commitlint/config-conventional": "^21.0.0",
     "@eslint/js": "^10.0.0",

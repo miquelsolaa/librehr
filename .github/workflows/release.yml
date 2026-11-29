@@ -1,59 +1,138 @@
 name: Release
 
+# NFR-8 (SBOM per release): publish the GitHub Release of a version tag once
+# its container images are pushed and verified. See docs/guides/releasing.md.
+#
+#   tag vX.Y.Z -> Container Images (images.yml) succeeds -> this workflow
+#   creates the release "LibreHR vX.Y.Z" with the CHANGELOG.md section as its
+#   notes and the CycloneDX SBOM attached.
+#
+# A maintainer creates the tag; nothing here creates tags, bumps versions or
+# pushes commits.
 on:
-  push:
-    branches:
-      - main
+  # workflow_run, not a tag push: the release waits for the images, so its
+  # notes never point at images that failed to build or to start.
+  workflow_run:
+    workflows: ["Container Images"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (X.Y.Z), or "Unreleased" for a dry run of the pending notes'
+        type: string
+        required: true
+      dry_run:
+        description: "Build the notes and the SBOM only; do not create the release"
+        type: boolean
+        default: true
 
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: false
 
-# Least privilege by default; write scopes are granted per job below.
 permissions:
   contents: read
 
 jobs:
-  release:
-    name: Changesets Release
-    runs-on: ubuntu-latest
-    permissions:
-      # changesets/action pushes the version branch and tags, and opens the
-      # "Version Packages" pull request.
-      contents: write
-      pull-requests: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Create Release Pull Request or Publish
-        id: changesets
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
-        with:
-          publish-script: pnpm changeset publish
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  sbom:
-    name: Generate CycloneDX SBOM
+  plan:
+    name: Release checks
+    # Container Images runs on a push only for a v*.*.* tag (pull requests
+    # and dispatches are dry runs), and its own checks refuse a tag that does
+    # not match package.json.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
+      # Look up the Container Images runs of the tagged commit.
+      actions: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      create: ${{ steps.plan.outputs.create }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Decide what to release
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          package_version="$(node -p 'require("./package.json").version')"
+
+          if [ "${EVENT_NAME}" = "workflow_run" ]; then
+            version="${package_version}"
+            create=true
+          else
+            version="${INPUT_VERSION}"
+            create=false
+            if [ "${INPUT_DRY_RUN}" != "true" ]; then
+              if [ "${REF_TYPE}" != "tag" ] || [ "${REF_NAME}" != "v${version}" ]; then
+                echo "::error::a release must be dispatched on its tag v${version}, not ${REF_NAME}"
+                exit 1
+              fi
+              create=true
+            fi
+          fi
+          tag="v${version}"
+
+          if [ "${create}" = "true" ]; then
+            if [ "${version}" != "${package_version}" ]; then
+              echo "::error::${tag} does not match the version in package.json (${package_version})"
+              exit 1
+            fi
+            if [ "$(git rev-parse -q --verify "refs/tags/${tag}^{commit}")" != "${sha}" ]; then
+              echo "::error::tag ${tag} does not point at ${sha}"
+              exit 1
+            fi
+            # The images of this exact commit must have been pushed and
+            # verified, by the tag push or by a dispatched re-run on the tag.
+            runs="$(gh api "repos/${REPOSITORY}/actions/workflows/images.yml/runs?head_sha=${sha}&status=success" --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | length')"
+            if [ "${runs}" = "0" ]; then
+              echo "::error::no successful Container Images run for ${tag} (${sha}); the release waits for the images"
+              exit 1
+            fi
+          fi
+
+          prerelease=false
+          case "${version}" in *-*) prerelease=true ;; esac
+
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "sha=${sha}"
+            echo "create=${create}"
+            echo "prerelease=${prerelease}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Version ${version} (${sha}); create release: ${create}; pre-release: ${prerelease}"
+
+  notes:
+    name: Release notes and SBOM
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -61,11 +140,35 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: '.nvmrc'
-          cache: 'pnpm'
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Fails when CHANGELOG.md has no section with entries for the version.
+      - name: Extract the release notes
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          mkdir -p release
+          pnpm --silent release:notes "${VERSION}" > release/changelog-section.md
+          {
+            cat release/changelog-section.md
+            echo
+            echo "### Container images"
+            echo
+            echo "Community edition for \`linux/amd64\` and \`linux/arm64\`, with BuildKit provenance and SBOM attestations:"
+            echo
+            for image in api worker web; do
+              echo "- \`ghcr.io/librehr/librehr-${image}:${VERSION}\`"
+            done
+            echo
+            echo "Set \`LIBREHR_VERSION=${VERSION}\` in \`.env\` and follow \`docs/guides/upgrading.md\`. The CycloneDX SBOM of the source tree is attached to this release."
+          } > release/notes.md
+          rm release/changelog-section.md
+          cat release/notes.md
 
       # cyclonedx-npm reads the tree through `npm ls`, which reports pnpm's
       # symlinked node_modules layout as errors; --ignore-npm-errors is the
@@ -73,13 +176,51 @@ jobs:
       # Any other failure (crash, empty output) fails the job. It runs through
       # npx, not `pnpm dlx`: the tool refuses to start when pnpm launched it.
       - name: Generate SBOM
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          npx --yes @cyclonedx/cyclonedx-npm@6.0.1 --ignore-npm-errors --output-file bom.json
-          test -s bom.json
+          npx --yes @cyclonedx/cyclonedx-npm@6.0.1 --ignore-npm-errors --output-file "release/librehr-${VERSION}-sbom.cdx.json"
+          test -s "release/librehr-${VERSION}-sbom.cdx.json"
 
-      - name: Upload SBOM
+      - name: Upload notes and SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sbom-cyclonedx
-          path: bom.json
+          name: release-${{ needs.plan.outputs.version }}
+          path: release/
           if-no-files-found: error
+
+  publish:
+    name: Create the GitHub Release
+    needs: [plan, notes]
+    if: needs.plan.outputs.create == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      # gh release create on the existing tag (--verify-tag). This job runs no
+      # repository code and installs nothing.
+      contents: write
+    steps:
+      - name: Download notes and SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ needs.plan.outputs.version }}
+          path: release
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          if gh release view "${TAG}" > /dev/null 2>&1; then
+            echo "::error::release ${TAG} already exists; edit it on GitHub instead of re-running"
+            exit 1
+          fi
+          flags=(--verify-tag --title "LibreHR ${TAG}" --notes-file release/notes.md)
+          if [ "${PRERELEASE}" = "true" ]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "${TAG}" "${flags[@]}" "release/librehr-${VERSION}-sbom.cdx.json"
