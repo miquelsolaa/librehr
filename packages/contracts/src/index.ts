@@ -15,6 +15,7 @@ export * from "./time.js";
 export * from "./time-export-jobs.js";
 export * from "./time-closures.js";
 export * from "./documents.js";
+export * from "./document-upload.js";
 export * from "./notifications.js";
 export * from "./lifecycle.js";
 export * from "./reports.js";

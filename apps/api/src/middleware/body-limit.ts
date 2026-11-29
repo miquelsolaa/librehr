@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
+  BULK_PAYSLIP_MAX_REQUEST_BYTES,
   createProblemDetails,
   PAYLOAD_TOO_LARGE_CODE,
 } from "@librehr/contracts";
@@ -25,8 +26,11 @@ const JSON_ENVELOPE_SLACK_BYTES = 64 * 1024;
 export const DOCUMENT_UPLOAD_BODY_LIMIT_BYTES =
   Math.ceil((MAX_FILE_SIZE_BYTES * 4) / 3) + JSON_ENVELOPE_SLACK_BYTES;
 
-/** Month-end payslip batches; the web client splits larger sets (D5). */
-export const BULK_PAYSLIP_BODY_LIMIT_BYTES = 50 * MIB;
+/**
+ * Month-end payslip batches (D5). Shared through contracts because the web
+ * client splits larger sets into requests below this size.
+ */
+export const BULK_PAYSLIP_BODY_LIMIT_BYTES = BULK_PAYSLIP_MAX_REQUEST_BYTES;
 
 /** EMP-006 CSV import: tens of thousands of rows fit well under this. */
 export const EMPLOYEE_IMPORT_BODY_LIMIT_BYTES = 5 * MIB;
