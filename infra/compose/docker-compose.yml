@@ -12,6 +12,7 @@ services:
       # Read by infra/postgres/init/00-roles.sh on first start of the volume.
       LIBREHR_OWNER_PASSWORD: ${LIBREHR_OWNER_PASSWORD:?set LIBREHR_OWNER_PASSWORD (migration/owner role; openssl rand -hex 32)}
       LIBREHR_APP_PASSWORD: ${LIBREHR_APP_PASSWORD:?set LIBREHR_APP_PASSWORD (runtime app role; openssl rand -hex 32)}
+      LIBREHR_WORKER_PASSWORD: ${LIBREHR_WORKER_PASSWORD:?set LIBREHR_WORKER_PASSWORD (worker job-handler role; openssl rand -hex 32)}
     # Postgres 18 keeps its data in /var/lib/postgresql/18/docker and declares
     # the volume at /var/lib/postgresql: mount there, not at .../data.
     # Upgrading from the Postgres 16 volume (postgres_data) is a manual

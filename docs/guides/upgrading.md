@@ -80,6 +80,49 @@ downloading it answers "not found". Outside Docker, set `STORAGE_LOCAL_DIR`
 to the directory that already holds your files (by default `./data/storage`
 relative to where the API starts), or move them there.
 
+## Worker database role `librehr_worker` (migration 0051)
+
+This release adds `librehr_worker`, a database role for the worker's job
+handlers. Today the worker runs them as `librehr_owner`, which owns every
+table and could lift the append-only and Row-Level Security protections.
+`librehr_worker` is `NOSUPERUSER`, `NOBYPASSRLS` and `NOINHERIT`, inherits
+only `librehr_app` (without `SET ROLE` to it), and gets a few worker-only
+grants from migration 0051: `UPDATE` on `time_exports`, `INSERT` and `DELETE`
+on `time_export_files`, and `EXECUTE` on the scheduler and export dispatch
+functions. It gets no `UPDATE` or `DELETE` on `time_events`, `leave_ledger` or
+`audit_log`. The API role `librehr_app` keeps its read-only access to exports.
+
+The production compose file now requires `LIBREHR_WORKER_PASSWORD`. Fresh
+installs create the role from `infra/postgres/init/00-roles.sh`. Existing
+installs create it once as the bootstrap superuser, because migrations run as
+`librehr_owner`, which cannot create roles:
+
+1. Add `LIBREHR_WORKER_PASSWORD` to `.env` (`openssl rand -hex 32`).
+2. Recreate the Postgres container so it sees the variable, then run the
+   script inside it:
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml up -d postgres
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec -T postgres \
+     sh -s < infra/scripts/create-worker-role.sh
+   ```
+
+   Outside compose, run `infra/scripts/create-worker-role.sh` with
+   `LIBREHR_WORKER_PASSWORD` set and the libpq variables (`PGHOST`, `PGUSER`,
+   `PGDATABASE`, ...) pointing at the bootstrap superuser.
+
+The script is idempotent and works before or after migration 0051: whichever
+runs second applies the worker grants (through
+`librehr_grant_worker_privileges()`). Re-running it resets the role's
+attributes and password. `pnpm run doctor` reports a missing role as a warning
+and fails if the role is a superuser, has `BYPASSRLS`, owns objects or is a
+member of `librehr_owner`.
+
+In this release the worker still connects as `librehr_owner`; a following
+release switches its job handlers to `librehr_worker` and keeps the owner only
+for pg-boss. Creating the role now makes that upgrade a configuration change.
+Rollback: see the header of `packages/db/migrations/0051_worker_role_grants.sql`.
+
 ## Kiosk badges become unique per organization (migration 0050)
 
 Migration 0050 (TIM-010) makes the database enforce what the API now checks:
