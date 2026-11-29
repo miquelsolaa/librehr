@@ -24,6 +24,8 @@ export interface PublicHoliday {
 
 `POST /v1/calendar/seed-statutory` and `POST /v1/calendar/holidays` need `org.write` and a `locationId` of the caller's organization. An unknown location, or one of another organization, gets `404 LOCATION_NOT_FOUND` and no calendar is created. When `region` or `city` is omitted, the location's own region and city are used.
 
+`GET /v1/calendar/holidays` is read-only: it never creates a calendar. A location with no calendar for the year returns `[]`, and an unknown location, or one of another organization, gets the same `404 LOCATION_NOT_FOUND`. Submitting a leave request also only reads the location's holidays, so a location without a calendar counts every weekday as a working day until an administrator adds holidays or seeds the statutory ones.
+
 ## 4. Testing
 
 Add unit tests in `packages/core/test/calendar.test.ts` verifying working-day computations for the new calendar dates.
