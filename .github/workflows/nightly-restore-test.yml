@@ -36,14 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      DRILL_ENV_FILE: ${{ runner.temp }}/drill.env
-      DRILL_STATE: ${{ runner.temp }}/drill-state
-      DRILL_BACKUPS: ${{ runner.temp }}/drill-backups
       # *.localhost resolves to loopback and Caddy serves it with its local
       # CA, as in the compose smoke job (ci.yml).
       DRILL_DOMAIN: librehr.localhost
-      # The command backup.sh and restore.sh drive (backup-lib.sh).
-      LIBREHR_COMPOSE: docker compose -p librehr-drill --env-file ${{ runner.temp }}/drill.env -f infra/compose/docker-compose.yml
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,6 +46,15 @@ jobs:
       - name: Generate throwaway secrets
         shell: bash
         run: |
+          # The runner context is not available in job-level env.
+          {
+            echo "DRILL_ENV_FILE=${RUNNER_TEMP}/drill.env"
+            echo "DRILL_STATE=${RUNNER_TEMP}/drill-state"
+            echo "DRILL_BACKUPS=${RUNNER_TEMP}/drill-backups"
+            # The command backup.sh and restore.sh drive (backup-lib.sh).
+            echo "LIBREHR_COMPOSE=docker compose -p librehr-drill --env-file ${RUNNER_TEMP}/drill.env -f infra/compose/docker-compose.yml"
+          } >> "${GITHUB_ENV}"
+          DRILL_ENV_FILE="${RUNNER_TEMP}/drill.env"
           umask 077
           {
             echo "DOMAIN=${DRILL_DOMAIN}"
