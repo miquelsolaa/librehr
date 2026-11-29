@@ -83,14 +83,16 @@ the next tick leaves it alone.
 The tick reads the organization list through the SQL function
 `librehr_scheduler_organizations()` (migration 0035). It returns only
 `(organization_id, timezone)`, is `SECURITY DEFINER` with a pinned
-`search_path`, and only `librehr_owner`, the worker's role, may call it; the
-API's `librehr_app` role and `PUBLIC` may not. It does not by itself hide
+`search_path`, and only `librehr_worker`, the role the worker's job handlers
+use (migration 0051), and `librehr_owner` may call it; the API's
+`librehr_app` role and `PUBLIC` may not. It does not by itself hide
 tenant ids: `organizations` has no Row-Level Security and `librehr_app` can
 read it directly. It is the scheduler's one narrow read without a tenant
 context. Everything else the scheduler and the jobs read goes through
-`withTenant` and Row-Level Security. The worker must therefore connect as
-`librehr_owner` (`DATABASE_MIGRATION_URL`), as the bundled compose file does;
-otherwise every tick fails with `permission denied`.
+`withTenant` and Row-Level Security. The worker's handlers must therefore
+connect as `librehr_worker` (`WORKER_DATABASE_URL`), as the bundled compose
+file does; as `librehr_app` every tick fails with `permission denied`. pg-boss
+itself connects as `librehr_owner` (`DATABASE_MIGRATION_URL`).
 
 ## Configuration
 
@@ -116,8 +118,9 @@ They do not depend on `SCHEDULER_ENABLED`, so disabling the tick never strands
 a requested export:
 
 - `time.export.dispatch`, every minute: lists queued `time_exports` rows
-  through `librehr_queued_time_exports()` (migration 0045, owner-only like
-  `librehr_scheduler_organizations()`) and enqueues `time.export` with
+  through `librehr_queued_time_exports()` (migration 0045; like
+  `librehr_scheduler_organizations()`, only `librehr_worker` and
+  `librehr_owner` may call it) and enqueues `time.export` with
   `{ organizationId, exportId }`. A new export therefore starts within about
   a minute.
 - `time.export.cleanup`, every hour: deletes stored files older than

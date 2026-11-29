@@ -4,7 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import {
-  configureEnvelopeKey,
+  configureEnvelopeKeys,
   decryptEnvelope,
   encryptEnvelope,
 } from "@librehr/db";
@@ -27,7 +27,7 @@ describe("envelope master key from ENVELOPE_MASTER_KEY_FILE (DOC-004)", () => {
   let dir: string | undefined;
 
   afterEach(() => {
-    configureEnvelopeKey(undefined);
+    configureEnvelopeKeys(undefined);
     vi.unstubAllEnvs();
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
     dir = undefined;
@@ -44,7 +44,9 @@ describe("envelope master key from ENVELOPE_MASTER_KEY_FILE (DOC-004)", () => {
     vi.stubEnv("ENVELOPE_MASTER_KEY", "");
 
     const env = loadEnv({ ...prodEnv, ENVELOPE_MASTER_KEY_FILE: keyFile });
-    configureEnvelopeKey(env.ENVELOPE_MASTER_KEY);
+    configureEnvelopeKeys({
+      active: { id: "v1", key: env.ENVELOPE_MASTER_KEY },
+    });
 
     const encrypted = encryptEnvelope("ES9121000418450200051332");
     expect(decryptEnvelope(encrypted)).toBe("ES9121000418450200051332");
