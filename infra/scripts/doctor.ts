@@ -1,3 +1,18 @@
+type DoctorSql = {
+  (query: TemplateStringsArray): Promise<Record<string, unknown>[]>;
+  end: (opts?: unknown) => Promise<void>;
+};
+
+/** host:port/database only: never the user or password of the URL. */
+function describeDatabase(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname}:${parsed.port || "5432"}${parsed.pathname}`;
+  } catch {
+    return "(unparseable DATABASE_URL)";
+  }
+}
+
 interface DoctorCheck {
   name: string;
   status: "pass" | "warn" | "fail";
@@ -42,22 +57,17 @@ async function runDoctor(): Promise<void> {
     });
   }
 
-  // 3. Database Connectivity & RLS Policy Check
+  // 3. Database connectivity and forced row-level security
   const dbUrl =
     process.env["DATABASE_URL"] ??
     "postgres://librehr:librehr_dev_password@localhost:5432/librehr";
+  const dbLabel = describeDatabase(dbUrl);
   try {
     const postgresModule =
-      (await import("../../packages/db/node_modules/postgres/cjs/src/index.js").catch(
+      (await import("../../packages/db/node_modules/postgres/src/index.js").catch(
         () => null,
       )) as {
-        default?: (
-          url: string,
-          opts?: unknown,
-        ) => {
-          (query: TemplateStringsArray): Promise<[{ server_version: string }]>;
-          end: (opts?: unknown) => Promise<void>;
-        };
+        default?: (url: string, opts?: unknown) => DoctorSql;
       } | null;
     if (!postgresModule?.default) {
       checks.push({
@@ -76,13 +86,52 @@ async function runDoctor(): Promise<void> {
         checks.push({
           name: "PostgreSQL Connection",
           status: "pass",
-          message: `Connected to PostgreSQL (${pgVer.server_version})`,
+          message: `Connected to ${dbLabel} (PostgreSQL ${String(pgVer?.["server_version"])})`,
         });
+        // Tenant tables (with organization_id) must have RLS enabled and
+        // forced. sessions and sso_login_requests are global by design
+        // (see infra/scripts/verify-restore.sql, which checks much more).
+        const unforced = await sql`
+          SELECT c.relname AS name
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_attribute a ON a.attrelid = c.oid
+            AND a.attname = 'organization_id' AND NOT a.attisdropped
+          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+            AND c.relname NOT IN ('sessions', 'sso_login_requests')
+            AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+          ORDER BY 1`;
+        const [tenantTables] = await sql`
+          SELECT count(*)::int AS n FROM pg_attribute a
+          JOIN pg_class c ON c.oid = a.attrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+            AND a.attname = 'organization_id' AND NOT a.attisdropped`;
+        const tenantCount = Number(tenantTables?.["n"] ?? 0);
+        if (tenantCount === 0) {
+          checks.push({
+            name: "Row-Level Security",
+            status: "warn",
+            message: "No tenant tables found: run 'pnpm db:migrate' first",
+          });
+        } else if (unforced.length > 0) {
+          checks.push({
+            name: "Row-Level Security",
+            status: "fail",
+            message: `Not enabled and forced on: ${unforced.map((r) => String(r["name"])).join(", ")}`,
+          });
+        } else {
+          checks.push({
+            name: "Row-Level Security",
+            status: "pass",
+            message: `Enabled and forced on all ${tenantCount} tenant tables`,
+          });
+        }
       } catch {
         checks.push({
           name: "PostgreSQL Database",
           status: "warn",
-          message: `Database offline at ${dbUrl} (run 'pnpm infra:up' to launch local dev Postgres)`,
+          message: `Database offline at ${dbLabel} (run 'pnpm infra:up' to launch local dev Postgres)`,
         });
       } finally {
         await sql.end({ timeout: 1 }).catch(() => {});
@@ -92,7 +141,7 @@ async function runDoctor(): Promise<void> {
     checks.push({
       name: "PostgreSQL Database",
       status: "warn",
-      message: `Database offline at ${dbUrl} (run 'pnpm infra:up' to launch local dev Postgres)`,
+      message: `Database offline at ${dbLabel} (run 'pnpm infra:up' to launch local dev Postgres)`,
     });
   }
 
