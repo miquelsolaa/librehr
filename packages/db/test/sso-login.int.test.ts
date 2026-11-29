@@ -13,6 +13,7 @@ import { withTenant } from "../src/with-tenant.js";
 import { hashBearerToken } from "../src/crypto/token-hash.js";
 import {
   IdentityRepository,
+  SsoConfigurationUnavailableError,
   type SsoLoginRequestInput,
 } from "../src/repositories/identity.repository.js";
 
@@ -223,11 +224,11 @@ describe("SSO login requests and identity links (0044, 0049)", () => {
 
   it("refuses to begin with another organization's or a disabled configuration", async () => {
     await expect(begin({ ssoConfigurationId: configB })).rejects.toThrow(
-      /configuration unavailable/,
+      SsoConfigurationUnavailableError,
     );
     await db.adminSql`UPDATE sso_configurations SET enabled = false WHERE id = ${configA}`;
     try {
-      await expect(begin()).rejects.toThrow(/configuration unavailable/);
+      await expect(begin()).rejects.toThrow(SsoConfigurationUnavailableError);
     } finally {
       await db.adminSql`UPDATE sso_configurations SET enabled = true WHERE id = ${configA}`;
     }
