@@ -79,12 +79,18 @@ describe("hasOtherLeaveDecider (LEA-004 sole-approver exception)", () => {
   const member = (
     id: string,
     role: string,
-    flags: { isManager?: boolean; isDelegate?: boolean } = {},
+    flags: {
+      isManager?: boolean;
+      isDelegate?: boolean;
+      delegatorRole?: string | null;
+    } = {},
   ) => ({
     userId: `user-${id}`,
     role,
     isManager: flags.isManager ?? false,
     isDelegate: flags.isDelegate ?? false,
+    delegatorRole:
+      flags.delegatorRole === undefined ? "manager" : flags.delegatorRole,
   });
 
   it("is false for a sole admin with no manager and no delegate", () => {
@@ -131,6 +137,18 @@ describe("hasOtherLeaveDecider (LEA-004 sole-approver exception)", () => {
         member("joan", "employee", { isDelegate: true }),
       ]),
     ).toBe(true);
+  });
+
+  it("ignores a delegate whose delegating manager no longer approves for others", () => {
+    // Same rule as honouredDelegations: an employee-role manager of record,
+    // a downgraded manager, or one who can no longer sign in (null).
+    for (const delegatorRole of ["employee", "auditor", null]) {
+      expect(
+        hasOtherLeaveDecider(caller, [
+          member("joan", "employee", { isDelegate: true, delegatorRole }),
+        ]),
+      ).toBe(false);
+    }
   });
 });
 
