@@ -74,7 +74,7 @@ ROLES="$(printf "SELECT count(*) FROM pg_roles WHERE rolname IN ('librehr_owner'
 CURRENT="$(key_fingerprints | tr -d '\r')"
 for key in ENVELOPE_MASTER_KEY TIME_CHAIN_KEY; do
   current="$(printf '%s\n' "$CURRENT" | sed -n "s/^${key}=//p")"
-  [ -n "$current" ] && [ "$current" != unset ] || die "${key} is not set for the api service"
+  if [ -z "$current" ] || [ "$current" = unset ]; then die "${key} is not set for the api service"; fi
   [ "$current" = "$(manifest_value "$key")" ] ||
     die "${key} differs from the key this backup was taken with. Restoring would leave data unreadable or unverifiable: put the original ${key} in .env first."
 done
