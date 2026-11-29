@@ -364,11 +364,7 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
         const startYear = parseInt(reqData.startDate.slice(0, 4), 10);
         let holidaysSet = new Set<string>();
         if (targetEmp.locationId) {
-          await holidayRepo.ensureCalendarForLocation(
-            tx,
-            targetEmp.locationId,
-            startYear,
-          );
+          // Read only (LEA-003): a location with no calendar has no holidays.
           const holidays = await holidayRepo.getHolidaysForLocation(
             tx,
             targetEmp.locationId,
