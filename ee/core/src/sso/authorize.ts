@@ -3,7 +3,10 @@ import {
   SsoAuthorizeRequestSchema,
   createProblemDetails,
 } from "@librehr/contracts";
-import { IdentityRepository } from "@librehr/db";
+import {
+  IdentityRepository,
+  SsoConfigurationUnavailableError,
+} from "@librehr/db";
 import type { EeExtensionContext } from "../extension.js";
 import type { OidcDiscovery } from "./discovery.js";
 import {
@@ -83,8 +86,8 @@ export function registerAuthorizeRoute(
           ? config
           : null;
 
-      if (!match) {
-        return c.json(
+      const notFound = () =>
+        c.json(
           createProblemDetails({
             status: 404,
             title: "SSO Not Configured",
@@ -94,7 +97,8 @@ export function registerAuthorizeRoute(
           404,
           { "Content-Type": "application/problem+json" },
         );
-      }
+
+      if (!match) return notFound();
 
       const provider = await discovery.discover(match.issuerUrl).catch(() => {
         throw context.createError({
@@ -107,16 +111,22 @@ export function registerAuthorizeRoute(
 
       const locale = parsed.data.locale ?? "ca";
       const secrets = createLoginSecrets();
-      await identityRepo.ssoBeginLogin(context.sql, {
-        state: secrets.state,
-        organizationId: match.organizationId,
-        ssoConfigurationId: match.id,
-        issuerUrl: match.issuerUrl,
-        clientId: match.clientId,
-        nonce: secrets.nonce,
-        codeVerifier: secrets.codeVerifier,
-        locale,
-      });
+      try {
+        await identityRepo.ssoBeginLogin(context.sql, {
+          state: secrets.state,
+          organizationId: match.organizationId,
+          ssoConfigurationId: match.id,
+          issuerUrl: match.issuerUrl,
+          clientId: match.clientId,
+          nonce: secrets.nonce,
+          codeVerifier: secrets.codeVerifier,
+          locale,
+        });
+      } catch (err) {
+        // Disabled or replaced while discovery ran: same answer as no config.
+        if (err instanceof SsoConfigurationUnavailableError) return notFound();
+        throw err;
+      }
       setStateCookie(c, secrets.state, locale, redirectUri);
 
       return c.json({
