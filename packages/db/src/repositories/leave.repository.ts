@@ -84,6 +84,14 @@ export interface LeaveRequestRow {
   updatedAt: Date;
 }
 
+/**
+ * Outcome of cancelling a leave request: the cancelled row, or why it could
+ * not be cancelled (unknown in this tenant, or already rejected/cancelled).
+ */
+export type CancelLeaveRequestResult =
+  | { ok: true; request: LeaveRequestRow }
+  | { ok: false; reason: "NOT_FOUND" | "NOT_CANCELLABLE" };
+
 export interface TeamAbsenceRow {
   requestId: string;
   employeeId: string;
@@ -595,17 +603,23 @@ export class LeaveRepository {
    * effect on it. The decision reason is kept: who cancelled is in the
    * `leave.request.cancel` audit entry, and an approver's reason (for
    * example a LEA-004 self-approval) must survive cancellation.
+   *
+   * The row is locked first, so two cancellations at once cannot both
+   * append a reversal. An expected refusal is a result, not a thrown
+   * message, so callers never have to forward error text to a client.
    */
   async cancelLeaveRequest(
     tx: TenantTx,
     id: string,
     today: string,
-  ): Promise<LeaveRequestRow> {
-    const req = await this.getLeaveRequestById(tx, id);
-    if (!req) throw new Error("Leave request not found");
-    if (req.status === "cancelled" || req.status === "rejected") {
-      throw new Error("Request cannot be cancelled in current status");
+  ): Promise<CancelLeaveRequestResult> {
+    const lockedStatus = await this.lockForDecision(tx, id);
+    if (lockedStatus === null) return { ok: false, reason: "NOT_FOUND" };
+    if (lockedStatus === "cancelled" || lockedStatus === "rejected") {
+      return { ok: false, reason: "NOT_CANCELLABLE" };
     }
+    const req = await this.getLeaveRequestById(tx, id);
+    if (!req) return { ok: false, reason: "NOT_FOUND" };
 
     let reversalEntryId: string | null = null;
 
@@ -631,7 +645,7 @@ export class LeaveRepository {
     `;
 
     const updated = await this.getLeaveRequestById(tx, id);
-    return updated!;
+    return { ok: true, request: updated! };
   }
 
   async getTeamAbsences(

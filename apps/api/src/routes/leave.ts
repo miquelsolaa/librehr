@@ -363,10 +363,12 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
             halfDayEnd: reqData.halfDayEnd,
             holidays: holidaysSet,
           });
-        } catch (err: unknown) {
+        } catch {
+          // Inverted or impossible dates (e.g. 2027-02-30). The thrown text
+          // echoes input and internals, so the client gets a fixed detail.
           return {
             error: "INVALID_DATES" as const,
-            message: err instanceof Error ? err.message : "Invalid dates",
+            message: "Invalid date range",
           };
         }
 
@@ -825,32 +827,37 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           : await employeeRepo.findById(tx, req.employeeId);
         const today = await businessToday(c, tx, owner?.locationId);
 
-        try {
-          const cancelled = await leaveRepo.cancelLeaveRequest(
-            tx,
-            requestId,
-            today,
-          );
-
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "leave.request.cancel",
-            resourceType: "leave_request",
-            resourceId: requestId,
-            metadata: {
-              previousStatus: req.status,
-              reversalLedgerEntryId: cancelled.reversalLedgerEntryId,
-            },
+        // The repository locks the row and re-reads its status, so a
+        // concurrent cancel or decision is seen here. Anything unexpected
+        // (database, audit) propagates to the 500 handler, which hides it.
+        const outcome = await leaveRepo.cancelLeaveRequest(
+          tx,
+          requestId,
+          today,
+        );
+        if (!outcome.ok) {
+          if (outcome.reason === "NOT_FOUND") {
+            return { error: "NOT_FOUND" as const };
+          }
+          throw new ConflictError({
+            code: "INVALID_REQUEST_STATE",
+            detail: "This request can no longer be cancelled",
           });
-
-          return { request: cancelled };
-        } catch (err: unknown) {
-          return {
-            error: "INVALID_STATE" as const,
-            message:
-              err instanceof Error ? err.message : "Cannot cancel request",
-          };
         }
+        const cancelled = outcome.request;
+
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "leave.request.cancel",
+          resourceType: "leave_request",
+          resourceId: requestId,
+          metadata: {
+            previousStatus: req.status,
+            reversalLedgerEntryId: cancelled.reversalLedgerEntryId,
+          },
+        });
+
+        return { request: cancelled };
       },
     );
 
@@ -866,24 +873,13 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           "Content-Type": "application/problem+json",
         });
       }
-      if (result.error === "FORBIDDEN") {
-        const problem = createProblemDetails({
-          status: 403,
-          title: "Forbidden",
-          detail: "You do not have permission to cancel this request",
-          code: "FORBIDDEN",
-        });
-        return c.json(problem, 403, {
-          "Content-Type": "application/problem+json",
-        });
-      }
       const problem = createProblemDetails({
-        status: 400,
-        title: "Bad Request",
-        detail: result.message,
-        code: "INVALID_REQUEST_STATE",
+        status: 403,
+        title: "Forbidden",
+        detail: "You do not have permission to cancel this request",
+        code: "FORBIDDEN",
       });
-      return c.json(problem, 400, {
+      return c.json(problem, 403, {
         "Content-Type": "application/problem+json",
       });
     }

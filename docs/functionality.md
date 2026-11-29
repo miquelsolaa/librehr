@@ -112,6 +112,10 @@ tests.
   is no longer pending (another approver got there first, a double click, a
   stale screen) answers 409 `ALREADY_DECIDED` and changes nothing. The row is
   locked while it is decided, so two simultaneous approvals cannot both pass.
+  Cancelling a request that is already rejected or cancelled answers 409
+  `INVALID_REQUEST_STATE`; the row is locked the same way, so two cancellations
+  cannot both append a reversal. Error responses carry fixed texts, never
+  internal error messages (an invalid date range is 400 `INVALID_DATES`).
   An approver's comment is kept on approvals as well as rejections.
   `GET /v1/approvals/pending` lists the pending leave requests and time
   corrections the caller may decide, using the same checks as the decide
