@@ -49,7 +49,7 @@ describe("employees API scope", () => {
       VALUES (${a.orgId}, ${a.peer.employeeId}, 'Fixture Contact', 'sibling', '+34000000000')
     `;
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([
         a.admin,
         a.manager,

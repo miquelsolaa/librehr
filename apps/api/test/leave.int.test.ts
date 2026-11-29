@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import type { Sql } from "postgres";
 import { getTestDatabase, type TestDatabase } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
@@ -33,7 +32,7 @@ class MockAuthPort implements AuthPort {
 }
 
 describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)", () => {
-  let db: TestDatabase | null = null;
+  let db: TestDatabase;
   let authPort: MockAuthPort;
   let app: ReturnType<typeof createApp>;
 
@@ -64,15 +63,16 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
     adminToken = adminSession.token;
     staffToken = staffSession.token;
 
-    db = await getTestDatabase();
-    if (db) {
-      await runMigrations(db.connectionString);
-      // Sessions belong to an existing organization; business dates read its
-      // time zone.
-      await db.sql`INSERT INTO organizations (id, name, slug) VALUES (${orgId}, 'Leave API test', 'leave-api-test') ON CONFLICT (id) DO NOTHING`;
-      app = createApp({ sql: await db.appSql(), authPort });
-    }
-  });
+    // A fake SQL double would let these tests pass without RLS or data.
+    const database = await getTestDatabase();
+    if (!database) throw new Error("Docker is required for this suite");
+    db = database;
+    await runMigrations(db.connectionString);
+    // Sessions belong to an existing organization; business dates read its
+    // time zone.
+    await db.sql`INSERT INTO organizations (id, name, slug) VALUES (${orgId}, 'Leave API test', 'leave-api-test') ON CONFLICT (id) DO NOTHING`;
+    app = createApp({ sql: await db.appSql(), authPort });
+  }, 60000);
 
   afterAll(async () => {
     if (db) {
@@ -81,11 +81,7 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
   });
 
   it("enforces permission checks on leave type creation (only admin can create)", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/leave/types", {
+    const res = await app.request("/v1/leave/types", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -104,11 +100,7 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
   });
 
   it("validates request parameters and dates on leave request creation", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/leave/requests", {
+    const res = await app.request("/v1/leave/requests", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -127,11 +119,7 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
   });
 
   it("enforces HR-only access on direct balance adjustments (LEA-010)", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/leave/adjust", {
+    const res = await app.request("/v1/leave/adjust", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -150,19 +138,6 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
   });
 
   it("masks sensitive leave types to 'Away' on team calendar for non-privileged peers (COMPLIANCE.md)", async () => {
-    if (!db) {
-      // In containerless environment, verify that endpoint is reachable
-      const dummyApp = createApp({ sql: {} as unknown as Sql, authPort });
-      const res = await dummyApp.request("/v1/calendar/team-absences", {
-        headers: {
-          Authorization: `Bearer ${staffToken}`,
-        },
-      });
-      // Will return 200 or 500 depending on DB availability
-      expect([200, 500]).toContain(res.status);
-      return;
-    }
-
     const res = await app.request("/v1/calendar/team-absences", {
       headers: {
         Authorization: `Bearer ${staffToken}`,
@@ -181,12 +156,8 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
   });
 
   it("handles blackout periods listing and permission checks (LEA-007)", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
     // Non-admin employee cannot create blackout periods
-    const forbiddenRes = await dummyApp.request("/v1/leave/blackouts", {
+    const forbiddenRes = await app.request("/v1/leave/blackouts", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -201,7 +172,7 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
     expect(forbiddenRes.status).toBe(403);
 
     // Admin can create blackout periods
-    const createRes = await dummyApp.request("/v1/leave/blackouts", {
+    const createRes = await app.request("/v1/leave/blackouts", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -213,40 +184,36 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
         reason: "Black Friday operations peak",
       }),
     });
-    expect([201, 500]).toContain(createRes.status);
+    expect(createRes.status).toBe(201);
 
     // List blackout periods
-    const listRes = await dummyApp.request("/v1/leave/blackouts", {
+    const listRes = await app.request("/v1/leave/blackouts", {
       method: "GET",
       headers: {
         Authorization: `Bearer ${staffToken}`,
       },
     });
-    expect([200, 500]).toContain(listRes.status);
+    expect(listRes.status).toBe(200);
   });
 
   it("handles approval delegations listing and creation (LEA-008)", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
     // Unauthenticated is rejected
-    const unauthRes = await dummyApp.request("/v1/leave/delegations", {
+    const unauthRes = await app.request("/v1/leave/delegations", {
       method: "GET",
     });
     expect(unauthRes.status).toBe(401);
 
     // Authenticated list
-    const listRes = await dummyApp.request("/v1/leave/delegations", {
+    const listRes = await app.request("/v1/leave/delegations", {
       method: "GET",
       headers: {
         Authorization: `Bearer ${staffToken}`,
       },
     });
-    expect([200, 500]).toContain(listRes.status);
+    expect(listRes.status).toBe(200);
 
     // An employee-role user cannot delegate approvals (LEA-008)
-    const createRes = await dummyApp.request("/v1/leave/delegations", {
+    const createRes = await app.request("/v1/leave/delegations", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -259,7 +226,6 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
         reason: "Summer holiday delegation",
       }),
     });
-    // Without a database the dummy app fails before the policy check.
-    expect(db ? [403] : [403, 500]).toContain(createRes.status);
+    expect(createRes.status).toBe(403);
   });
 });
