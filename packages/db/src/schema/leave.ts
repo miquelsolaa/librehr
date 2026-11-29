@@ -174,7 +174,8 @@ export const holidayCalendars = pgTable(
     ...timestamps,
   },
   (table) => [
-    index("holiday_calendars_org_loc_year_idx").on(
+    // Migration 0048: one calendar per organization, location and year.
+    uniqueIndex("holiday_calendars_org_loc_year_uidx").on(
       table.organizationId,
       table.locationId,
       table.year,

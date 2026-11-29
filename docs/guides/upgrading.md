@@ -323,6 +323,25 @@ re-run the broad `GRANT ... ON ALL TABLES` of that section, also run
 `REVOKE ALL ON sso_login_requests FROM librehr_app;`. Rollback: see the
 header of `packages/db/migrations/0049_sso_login_requests_rls.sql`.
 
+## One holiday calendar per location and year (migration 0048)
+
+Earlier releases could create two holiday calendars for the same location
+and year when two requests arrived at the same time, and a holiday added to
+one copy was missing from the other. Migration 0048 merges each set of
+duplicates into its oldest calendar (LEA-003): the holidays of the newer
+copies move to it, a day that appears more than once (same date, name and
+scope) is kept once, and the empty copies are deleted. It then adds the
+unique index `holiday_calendars_org_loc_year_uidx` on
+`(organization_id, location_id, year)` and drops the plain index it
+replaces.
+
+The migration only rewrites rows of locations that had duplicates, holds a
+short lock on `holiday_calendars` while the index is built, and is safe on a
+populated database. Rollback: recreate the plain index
+`holiday_calendars_org_loc_year_idx` on the same columns and drop
+`holiday_calendars_org_loc_year_uidx`, together with the previous API
+release; merged calendars are not split again.
+
 ## Enabling 2FA revokes personal access tokens (migration 0039)
 
 From this release, enabling two-factor authentication ends the account's
