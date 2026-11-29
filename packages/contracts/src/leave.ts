@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { optionalFilter } from "./common.js";
+import { endOnOrAfterStart, optionalFilter } from "./common.js";
 
 export const LeaveTypeSchema = z.object({
   id: z.guid(),
@@ -374,11 +374,7 @@ export const CreateBlackoutPeriodSchema = z
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
     reason: z.string().min(3, "Reason is mandatory"),
   })
-  // YYYY-MM-DD strings order like the dates they spell.
-  .refine((b) => b.endDate >= b.startDate, {
-    message: "endDate must be on or after startDate",
-    path: ["endDate"],
-  });
+  .refine(...endOnOrAfterStart);
 export type CreateBlackoutPeriod = z.infer<typeof CreateBlackoutPeriodSchema>;
 
 // LEA-008: Approval Delegations
@@ -395,12 +391,14 @@ export const ApprovalDelegationSchema = z.object({
 });
 export type ApprovalDelegation = z.infer<typeof ApprovalDelegationSchema>;
 
-export const CreateApprovalDelegationSchema = z.object({
-  delegateEmployeeId: z.guid(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  reason: z.string().optional(),
-});
+export const CreateApprovalDelegationSchema = z
+  .object({
+    delegateEmployeeId: z.guid(),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    reason: z.string().optional(),
+  })
+  .refine(...endOnOrAfterStart);
 export type CreateApprovalDelegation = z.infer<
   typeof CreateApprovalDelegationSchema
 >;

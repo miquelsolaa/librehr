@@ -1654,6 +1654,45 @@ registry.registerPath({
   },
 });
 
+// LEA-008: approval delegations
+registry.registerPath({
+  method: "post",
+  path: "/v1/leave/delegations",
+  summary:
+    "Delegate the caller's leave approvals (approvers only; never to yourself; audited)",
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: CreateApprovalDelegationSchema },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Delegation created",
+      content: { "application/json": { schema: ApprovalDelegationSchema } },
+    },
+    400: {
+      description: "Invalid body, including an end date before the start date",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description:
+        "Caller's role does not approve leave for others (leave.request.approve beyond self)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description:
+        "Delegate not found in the organization (DELEGATE_NOT_FOUND), or the caller has no employee profile (EMPLOYEE_NOT_FOUND)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    422: {
+      description: "The delegate is the caller (SELF_DELEGATION)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Calendar (M2)
 registry.registerPath({
   method: "get",

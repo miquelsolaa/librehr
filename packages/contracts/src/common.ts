@@ -36,3 +36,19 @@ export function storableText<T extends z.ZodTypeAny>(schema: T) {
     { message: "Text must be well-formed Unicode without NUL characters" },
   );
 }
+
+/**
+ * Refinement for bodies with a `startDate`/`endDate` pair: the end may not be
+ * before the start. YYYY-MM-DD strings order like the dates they spell.
+ *
+ * @example
+ * z.object({ startDate: IsoDateSchema, endDate: IsoDateSchema })
+ *   .refine(...endOnOrAfterStart);
+ */
+export const endOnOrAfterStart: [
+  (b: { startDate: string; endDate: string }) => boolean,
+  { message: string; path: string[] },
+] = [
+  (b) => b.endDate >= b.startDate,
+  { message: "endDate must be on or after startDate", path: ["endDate"] },
+];
