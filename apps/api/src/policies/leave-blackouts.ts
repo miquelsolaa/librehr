@@ -1,22 +1,11 @@
-import { can, permissionScope, type PolicyUserContext } from "./can.js";
+import { approvesForOthers } from "./approvals.js";
+import { can, type PolicyUserContext } from "./can.js";
 
 /** The department fields the blackout policy needs. */
 export interface BlackoutDepartment {
   id: string;
   organizationId: string;
   leadEmployeeId: string | null;
-}
-
-/**
- * Whether the caller holds `leave.request.approve` beyond their own records,
- * which is what lets a department lead manage that department's blackouts.
- */
-function approvesForOthers(ctx: Pick<PolicyUserContext, "role">): boolean {
-  const scope = permissionScope(
-    { ...ctx, userId: "", organizationId: "" },
-    "leave.request.approve",
-  );
-  return scope !== null && scope !== "self";
 }
 
 /**
@@ -27,7 +16,7 @@ export function mayManageBlackouts(
   ctx: Pick<PolicyUserContext, "role">,
 ): boolean {
   const role = { ...ctx, userId: "", organizationId: "" };
-  return can(role, "org.write") || approvesForOthers(ctx);
+  return can(role, "org.write") || approvesForOthers(ctx.role);
 }
 
 /**
@@ -49,7 +38,7 @@ export function canManageBlackout(
   if (department.organizationId !== ctx.organizationId) return false;
   if (can(ctx, "org.write")) return true;
   return (
-    approvesForOthers(ctx) &&
+    approvesForOthers(ctx.role) &&
     Boolean(ctx.employeeId) &&
     department.leadEmployeeId === ctx.employeeId
   );
