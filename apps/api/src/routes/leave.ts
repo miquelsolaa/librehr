@@ -38,7 +38,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../errors/index.js";
-import { can } from "../policies/can.js";
+import { can, permissionScope, roleContext } from "../policies/can.js";
 import {
   assertNotSelfApproval,
   canDecideLeave,
@@ -278,14 +278,16 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         const currentEmp = await employeeRepo.findByUserId(tx, user.id);
-        const isAdmin = user.role === "admin";
-        const isManager = user.role === "manager";
+        // Organization scope lists everyone; reports scope the caller and
+        // their direct reports; anything narrower only the caller's own.
+        const scope = permissionScope(roleContext(user), "leave.request.read");
+        const orgWide = scope === "organization";
+        const reports = scope === "reports";
 
-        if (!isAdmin && !currentEmp) return [];
+        if (!orgWide && !currentEmp) return [];
         return leaveRepo.getLeaveRequests(tx, {
-          employeeId:
-            isAdmin || isManager ? requestedEmployeeId : currentEmp?.id,
-          managerEmployeeId: isManager ? currentEmp?.id : undefined,
+          employeeId: orgWide || reports ? requestedEmployeeId : currentEmp?.id,
+          managerEmployeeId: reports ? currentEmp?.id : undefined,
           status,
           year,
         });
@@ -833,9 +835,11 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
 
         const currentEmp = await employeeRepo.findByUserId(tx, user.id);
         const isSelf = currentEmp && currentEmp.id === req.employeeId;
-        const isAdmin = user.role === "admin";
+        // Cancelling someone else's request is an organization-wide
+        // approver action, never a reports-scoped one.
+        const approvesAll = can(roleContext(user), "leave.request.approve");
 
-        if (!isSelf && !isAdmin) {
+        if (!isSelf && !approvesAll) {
           return { error: "FORBIDDEN" as const };
         }
 

@@ -31,6 +31,7 @@ import {
   checklistInstanceReadScope,
   mayAssignChecklists,
 } from "../policies/checklists.js";
+import { can, roleContext } from "../policies/can.js";
 import { resolvePolicyContext } from "../policies/context.js";
 
 export function createChecklistRoutes(sql: Sql) {
@@ -61,11 +62,11 @@ export function createChecklistRoutes(sql: Sql) {
     );
   });
 
-  // 2. POST /checklists/templates - Create template (admin/manager)
+  // 2. POST /checklists/templates - Create template (org.write)
   router.post("/checklists/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin") {
+    if (!can(roleContext(user), "org.write")) {
       return c.json(
         createProblemDetails({
           status: 403,

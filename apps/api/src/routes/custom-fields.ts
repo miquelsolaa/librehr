@@ -15,6 +15,7 @@ import {
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
+import { can, roleContext } from "../policies/can.js";
 import { resolvePolicyContext } from "../policies/context.js";
 import {
   canSeeCustomField,
@@ -43,14 +44,14 @@ export function createCustomFieldRoutes(sql: Sql) {
     return c.json(defs);
   });
 
-  // Create custom field definition (Admin / HR)
+  // Create custom field definition (org.write)
   router.post("/custom-fields", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "hr") {
+    if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
-        detail: "Only administrators and HR can manage custom fields",
+        detail: "Only administrators can manage custom fields",
         code: "FORBIDDEN",
       });
       return c.json(problem, 403, {
@@ -83,14 +84,14 @@ export function createCustomFieldRoutes(sql: Sql) {
     return c.json(def, 201);
   });
 
-  // Delete custom field definition (Admin / HR)
+  // Delete custom field definition (org.write)
   router.delete("/custom-fields/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "hr") {
+    if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
-        detail: "Only administrators and HR can manage custom fields",
+        detail: "Only administrators can manage custom fields",
         code: "FORBIDDEN",
       });
       return c.json(problem, 403, {
