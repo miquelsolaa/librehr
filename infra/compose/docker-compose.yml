@@ -79,10 +79,12 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      # The worker connects as the owner role because it creates and owns
-      # pg-boss's schema. The owner has no BYPASSRLS: any tenant data a job
-      # touches still goes through withTenant and RLS.
+      # pg-boss alone connects as the owner role: it creates and owns its
+      # schema. Job handlers run as librehr_worker (NOBYPASSRLS, no UPDATE or
+      # DELETE on the append-only tables); the worker refuses to start
+      # without WORKER_DATABASE_URL or with an owner one.
       DATABASE_MIGRATION_URL: postgres://librehr_owner:${LIBREHR_OWNER_PASSWORD:?set LIBREHR_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-librehr}
+      WORKER_DATABASE_URL: postgres://librehr_worker:${LIBREHR_WORKER_PASSWORD:?set LIBREHR_WORKER_PASSWORD}@postgres:5432/${POSTGRES_DB:-librehr}
       # Same key as the api: audit.verify-chain recomputes the time-event
       # HMACs (TIM-002). The worker does not decrypt fields, so it gets no
       # ENVELOPE_MASTER_KEY.

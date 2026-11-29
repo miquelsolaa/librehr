@@ -11,6 +11,7 @@
     "./schema": "./src/schema/index.ts",
     "./with-tenant": "./src/with-tenant.ts",
     "./migrate": "./src/migrate.ts",
+    "./db-roles": "./src/db-roles.ts",
     "./crypto/*": "./src/crypto/*.ts",
     "./repositories/*": "./src/repositories/*.ts"
   },

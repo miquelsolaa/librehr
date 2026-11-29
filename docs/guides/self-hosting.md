@@ -105,7 +105,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    | Variable                  | Required | Purpose                                                                                                                           |
    | ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
    | `POSTGRES_PASSWORD`       | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
-   | `LIBREHR_OWNER_PASSWORD`  | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker (hex)                                                       |
+   | `LIBREHR_OWNER_PASSWORD`  | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker's pg-boss queue (hex)                                       |
    | `LIBREHR_APP_PASSWORD`    | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
    | `LIBREHR_WORKER_PASSWORD` | yes      | `librehr_worker` role: runtime role for worker job handlers; inherits `librehr_app` plus a few export grants, bound by RLS (hex)  |
    | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
@@ -131,10 +131,12 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
 
    Compose derives the database URLs from these passwords: the API serves
    requests as `librehr_app` (`DATABASE_URL`) and runs migrations as
-   `librehr_owner` (`DATABASE_MIGRATION_URL`); the worker also uses
-   `librehr_owner` because it owns the `pgboss` schema. Neither role is a
-   superuser or has `BYPASSRLS`; the bootstrap superuser is only used by the
-   init script. Upgrading an older install: see [upgrading.md](upgrading.md).
+   `librehr_owner` (`DATABASE_MIGRATION_URL`). The worker runs its job
+   handlers as `librehr_worker` (`WORKER_DATABASE_URL`) and uses
+   `librehr_owner` only for pg-boss, which owns the `pgboss` schema; in
+   production it refuses to start without `WORKER_DATABASE_URL` or with one
+   that connects as the owner. No role is a superuser or has `BYPASSRLS`; the
+   bootstrap superuser is only used by the init script. Upgrading an older install: see [upgrading.md](upgrading.md).
 
    `TRUST_PROXY` (optional, default `0`) is the number of reverse proxies in
    front of the API that append to `X-Forwarded-For`. The bundled compose file

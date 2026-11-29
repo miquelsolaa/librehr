@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { connectsAsNonRuntimeUser, databaseUser } from "@librehr/db/db-roles";
 
 function tryLoadEnv(): void {
   if (typeof process.loadEnvFile === "function") {
@@ -56,26 +57,6 @@ const PROD_HINT = "generate one with `openssl rand -base64 32`";
 const DEV_BETTER_AUTH_URL = "http://localhost:3001";
 const DEV_APP_URL = "http://localhost:3000";
 const DEV_STORAGE_LOCAL_DIR = "./data/storage";
-
-/**
- * Roles that must never serve requests: the migration/owner role and the
- * usual name of the bootstrap superuser. The API runs as librehr_app so RLS
- * applies to every request.
- */
-const NON_RUNTIME_DB_USERS = ["librehr_owner", "postgres"];
-
-/** The URL's user name, or null when it does not parse as a Postgres URL. */
-function databaseUser(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-      return null;
-    }
-    return decodeURIComponent(parsed.username);
-  } catch {
-    return null;
-  }
-}
 
 function isLocalhostUrl(url: string): boolean {
   try {
@@ -255,12 +236,12 @@ const RawEnvSchema = z
         });
       }
     }
-    const runtimeUser = databaseUser(env.DATABASE_URL);
-    const forbiddenUsers = new Set(NON_RUNTIME_DB_USERS);
-    if (env.POSTGRES_USER) forbiddenUsers.add(env.POSTGRES_USER);
-    const migrationUser = databaseUser(env.DATABASE_MIGRATION_URL);
-    if (migrationUser) forbiddenUsers.add(migrationUser);
-    if (runtimeUser !== null && forbiddenUsers.has(runtimeUser)) {
+    if (
+      connectsAsNonRuntimeUser(env.DATABASE_URL, {
+        privilegedUrls: [env.DATABASE_MIGRATION_URL],
+        postgresUser: env.POSTGRES_USER,
+      })
+    ) {
       // Never echo the user name: name the variable and the expected role.
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
