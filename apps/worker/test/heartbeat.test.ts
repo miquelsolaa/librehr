@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeClock } from "@librehr/testing";
 import {
   HEARTBEAT_MAX_AGE_MS,
+  clearHeartbeatFile,
   createHeartbeat,
   isHeartbeatFresh,
   trackQueueRunning,
@@ -212,6 +213,17 @@ describe("healthcheck.mjs", () => {
   it("uses the same maximum age as the worker", () => {
     writeAged(HEARTBEAT_MAX_AGE_MS - 5_000);
     expect(probe().status).toBe(0);
+  });
+
+  it("reports unhealthy after start-up clears a fresh file left by a previous run", async () => {
+    // /tmp survives a container restart: a heartbeat from the crashed process
+    // must not make the new one look healthy before its queues are registered.
+    writeAged(1_000);
+    await clearHeartbeatFile(file);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(probe().status).toBe(1);
+    // Clearing again (no file) is not an error.
+    await expect(clearHeartbeatFile(file)).resolves.toBeUndefined();
   });
 
   it("exits 1 when the heartbeat file is missing", () => {
