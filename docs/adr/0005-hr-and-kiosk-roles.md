@@ -152,6 +152,18 @@ Every check in the inventory above becomes a `can(ctx, permission)` call:
 No route should compare `user.role` with a literal string after this change.
 A lint rule could enforce that.
 
+**Progress (2026-11-29, sec-authz).** Custom-field definitions (`org.write`)
+and document templates (organization-wide `document.write`) now use `can()`,
+as do shift templates and patterns, checklist templates (`org.write`), bulk
+payslips (organization-wide `document.write`), rostering (`time.record.correct`
+beyond self), the leave request list (`leave.request.read` scope) and
+cancelling another employee's leave (organization-wide
+`leave.request.approve`). The outcome for the four built-in roles is
+unchanged. `apps/api/test/no-role-name-checks.test.ts` fails when a route adds
+a role-name comparison; its allowlist still names the SSO configuration and
+kiosk PIN checks above, which are converted separately because they touch
+authentication.
+
 This step must land before, or together with, adding the `hr_admin` role.
 Otherwise the existing `"hr_admin"` checks would start granting an
 `hr_admin` member SSO configuration and document templates as a side effect.

@@ -40,7 +40,7 @@ import {
   requireLocationInTenant,
 } from "../lib/tenant-refs.js";
 import { requireAuth } from "../middleware/auth.js";
-import { can, permissionScope } from "../policies/can.js";
+import { can, permissionScope, roleContext } from "../policies/can.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import {
   canListDocument,
@@ -426,12 +426,13 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   router.post("/documents/payslips/bulk", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin") {
+    if (!can(roleContext(user), "document.write")) {
       return c.json(
         createProblemDetails({
           status: 403,
           title: "Forbidden",
-          detail: "Bulk payslip upload requires admin role",
+          detail:
+            "Bulk payslip upload requires organization-wide document access",
           code: "FORBIDDEN",
         }),
         403,
@@ -637,7 +638,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   router.post("/documents/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin" && user.role !== "hr_admin") {
+    if (!can(roleContext(user), "document.write")) {
       return c.json(
         createProblemDetails({
           status: 403,
@@ -849,7 +850,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   router.delete("/documents/templates/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin" && user.role !== "hr_admin") {
+    if (!can(roleContext(user), "document.write")) {
       return c.json(
         createProblemDetails({
           status: 403,
