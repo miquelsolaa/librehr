@@ -31,7 +31,7 @@ type Limits = {
   webhookTestRateLimit?: { windowMs: number; max: number };
 };
 
-// Report exports (RPT-002, RPT-005), the data-subject export (ADM-004) and
+// Report exports (RPT-001, RPT-002), the data-subject export (ADM-004) and
 // the webhook test (ADM-006) are capped per user: each reads a whole data
 // set or makes an outbound request.
 describe("export and webhook test rate limits", () => {
