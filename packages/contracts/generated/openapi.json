@@ -4891,8 +4891,7 @@
           },
           "fileDataBase64": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 20971520
+            "minLength": 1
           }
         },
         "required": [
@@ -18249,8 +18248,7 @@
                   },
                   "fileDataBase64": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 20971520
+                    "minLength": 1
                   }
                 },
                 "required": [
