@@ -113,7 +113,10 @@ describe("Stored SSO configuration without a licence (LIC-003)", () => {
     organizationId: org,
   });
   const adminA = user("a1", "admin", orgA);
+  // ADM-001: only roles holding org.write may see SSO settings. 'hr_admin'
+  // is not a built-in role, so it grants nothing.
   const hrA = user("a2", "hr_admin", orgA);
+  const managerA = user("a4", "manager", orgA);
   const employeeA = user("a3", "employee", orgA);
   const adminB = user("b1", "admin", orgB);
   const authPort = new MockAuthPort();
@@ -139,7 +142,7 @@ describe("Stored SSO configuration without a licence (LIC-003)", () => {
     await runMigrations(db.ownerConnectionString);
     await db.adminSql`INSERT INTO organizations (id, name, slug) VALUES
       (${orgA}, 'Stored A', 'stored-a'), (${orgB}, 'Stored B', 'stored-b')`;
-    for (const person of [adminA, hrA, employeeA, adminB]) {
+    for (const person of [adminA, hrA, employeeA, managerA, adminB]) {
       await db.adminSql`INSERT INTO users (id, email, name)
         VALUES (${person.id}, ${person.email}, ${person.name})`;
       await authPort.createSession(person);
@@ -176,15 +179,26 @@ describe("Stored SSO configuration without a licence (LIC-003)", () => {
     const res = await call("POST", "/v1/sso/config/disable", employeeA);
     expect(res.status).toBe(403);
     expect(((await res.json()) as ProblemDetails).code).toBe("FORBIDDEN");
-    // HR may read but only an admin may switch it off.
-    expect((await call("POST", "/v1/sso/config/disable", hrA)).status).toBe(
-      403,
-    );
+    expect(await storedA()).toEqual({ enabled: true, enforce_sso: true });
+  });
+
+  it.each([
+    ["a manager", managerA],
+    ["an unknown role name", hrA],
+  ])("forbids %s from reading or disabling it", async (_, who) => {
+    for (const [method, path] of [
+      ["GET", "/v1/sso/config"],
+      ["POST", "/v1/sso/config/disable"],
+    ] as const) {
+      const res = await call(method, path, who);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as ProblemDetails).code).toBe("FORBIDDEN");
+    }
     expect(await storedA()).toEqual({ enabled: true, enforce_sso: true });
   });
 
   it("shows the stored configuration to administrators, never the secret", async () => {
-    const res = await call("GET", "/v1/sso/config", hrA);
+    const res = await call("GET", "/v1/sso/config", adminA);
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).not.toContain("stored-secret-value");
@@ -448,6 +462,26 @@ describe.skipIf(!hasBusinessEdition)(
         const body = (await res.json()) as ProblemDetails;
         expect(body.errors?.map((e) => e.field)).toContain("enforceSso");
         expect(await storedEnforce()).toBe(false);
+      });
+
+      it("forbids roles without org.write from reading it (403)", async () => {
+        const hrAdmin: AuthUser = {
+          ...employee,
+          id: "e1000000-0000-0000-0000-0000000000e2",
+          email: "sso-hr@example.invalid",
+          // Not a built-in role: it grants nothing (ADM-001).
+          role: "hr_admin",
+        };
+        await db.adminSql`INSERT INTO users (id, email, name)
+          VALUES (${hrAdmin.id}, ${hrAdmin.email}, 'SSO HR')`;
+        await authPort.createSession(hrAdmin);
+        for (const who of [employee, hrAdmin]) {
+          const res = await app.request("/v1/sso/config", {
+            headers: { Authorization: `Bearer token_${who.id}` },
+          });
+          expect(res.status).toBe(403);
+          expect(((await res.json()) as ProblemDetails).code).toBe("FORBIDDEN");
+        }
       });
 
       it("forbids non-admins from changing it (403)", async () => {

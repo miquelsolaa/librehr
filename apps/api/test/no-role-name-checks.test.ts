@@ -26,11 +26,6 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
     reason: "compares the invitation's role, not the caller's",
   },
   "reports.ts": { count: 2, reason: "owned by the reports-docs area" },
-  // Auth-sensitive checks converted in the next sec-authz PR (ask-first).
-  "sso-stored-config.ts": { count: 3, reason: "pending: SSO config authz" },
-  "employees.ts": { count: 2, reason: "pending: kiosk PIN authz" },
-  "employee-import.ts": { count: 1, reason: "pending: employee import" },
-  "dsr.ts": { count: 1, reason: "pending: DSR export (ADM-004)" },
 };
 
 function routeFiles(dir: string): string[] {
@@ -66,11 +61,6 @@ describe("route authorization uses permissions, not role names", () => {
     const offenders = routeFiles(ROUTES_DIR).filter((file) =>
       /["'](hr|hr_admin)["']/.test(readFileSync(file, "utf8")),
     );
-    const pending = new Set(["sso-stored-config.ts", "employees.ts"]);
-    expect(
-      offenders
-        .map((f) => f.slice(ROUTES_DIR.length + 1))
-        .filter((f) => !pending.has(f)),
-    ).toEqual([]);
+    expect(offenders.map((f) => f.slice(ROUTES_DIR.length + 1))).toEqual([]);
   });
 });

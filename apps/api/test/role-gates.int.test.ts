@@ -21,6 +21,7 @@ describe("role gates use permissions", () => {
   let db: TestDatabase;
   let app: ReturnType<typeof createApp>;
   let a: ScopedOrgFixture;
+  let b: ScopedOrgFixture;
   let leaveTypeId = "";
 
   const send = (
@@ -57,6 +58,7 @@ describe("role gates use permissions", () => {
     db = database;
     await runMigrations(db.connectionString);
     a = await seedScopedOrg(db.sql, "role-gates");
+    b = await seedScopedOrg(db.sql, "role-gates-b");
     leaveTypeId = await withTenant(
       db.sql,
       { organizationId: a.orgId },
@@ -133,6 +135,7 @@ describe("role gates use permissions", () => {
     ],
     ["DELETE", `/documents/templates/${unknownId}`, undefined],
     ["POST", "/documents/payslips/bulk", {}],
+    ["POST", "/employees/import", { csvContent: "x", dryRun: true }],
   ];
 
   describe.each(adminOnly)("%s %s", (method, path, body) => {
@@ -222,6 +225,31 @@ describe("role gates use permissions", () => {
     it("lets the admin cancel anyone's request", async () => {
       const id = await seedLeave(a.peer.employeeId);
       expect((await cancel(a.admin, id)).status).toBe(200);
+    });
+  });
+
+  // TIM-010: the kiosk PIN is a credential, so only the employee or someone
+  // who may edit the employee's record (employee.write) sets it.
+  describe("PATCH /v1/people/:id/pin", () => {
+    const setPin = (who: FixturePerson, employeeId: string) =>
+      send(who, "PATCH", `/people/${employeeId}/pin`, { pin: "4821" });
+
+    it("lets the employee set their own PIN", async () => {
+      expect((await setPin(a.report, a.report.employeeId)).status).toBe(200);
+    });
+    it("lets the admin set anyone's PIN", async () => {
+      expect((await setPin(a.admin, a.report.employeeId)).status).toBe(200);
+    });
+    it.each(["manager", "peer", "auditor"] as const)(
+      "forbids the %s on someone else's PIN",
+      async (who) => {
+        const res = await setPin(a[who], a.report.employeeId);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
+      },
+    );
+    it("returns 404 for another tenant's employee", async () => {
+      expect((await setPin(a.admin, b.report.employeeId)).status).toBe(404);
     });
   });
 });
