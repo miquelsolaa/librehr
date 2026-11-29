@@ -401,4 +401,33 @@ describe("approval delegation create and use (LEA-008)", () => {
         WHERE organization_id = ${c.orgId} AND user_id = ${c.manager.id}`;
     }
   });
+
+  it("stops honouring a delegation once the delegating manager is terminated or their access expires", async () => {
+    const id = await seedLeave(c.report.employeeId);
+    expect(await pendingLeaveIds(c.peer)).toContain(id);
+
+    await db.sql`UPDATE employees
+      SET status = 'terminated', termination_date = ${day(-1)}::date
+      WHERE id = ${c.manager.employeeId}`;
+    try {
+      expect(await pendingLeaveIds(c.peer)).not.toContain(id);
+      expect((await decide(id, c.peer)).status).toBe(403);
+    } finally {
+      await db.sql`UPDATE employees SET status = 'active', termination_date = NULL
+        WHERE id = ${c.manager.employeeId}`;
+    }
+
+    await db.sql`UPDATE memberships SET access_expires_at = now() - interval '1 hour'
+      WHERE organization_id = ${c.orgId} AND user_id = ${c.manager.id}`;
+    try {
+      expect(await pendingLeaveIds(c.peer)).not.toContain(id);
+      expect((await decide(id, c.peer)).status).toBe(403);
+    } finally {
+      await db.sql`UPDATE memberships SET access_expires_at = NULL
+        WHERE organization_id = ${c.orgId} AND user_id = ${c.manager.id}`;
+    }
+
+    // Live again: the delegation counts once more.
+    expect(await pendingLeaveIds(c.peer)).toContain(id);
+  });
 });
