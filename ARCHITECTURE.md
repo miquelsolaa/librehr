@@ -50,7 +50,7 @@ Only Postgres is stateful besides object storage. No Redis, no message broker, n
 ### 3.2 apps/api (Hono)
 
 - Routes grouped by module: `/v1/auth`, `/v1/org`, `/v1/employees`, `/v1/leave`, `/v1/time`, `/v1/documents`, `/v1/onboarding`, `/v1/admin`, `/v1/reports`.
-- Request pipeline: request-id -> logger -> security headers -> rate limit -> session/token auth -> tenant context -> permission+scope policy -> validation (Zod) -> handler -> response schema -> problem+json error mapper.
+- Request pipeline: request-id -> logger -> security headers -> body size limit -> rate limit -> session/token auth -> tenant context -> permission+scope policy -> validation (Zod) -> handler -> response schema -> problem+json error mapper.
 - Handlers are thin: parse, authorize, call a **service** (use case) that orchestrates `core` + `db`, return DTO.
 - OpenAPI generated from route contracts; served at `/v1/openapi.json` and rendered in docs.
 - Auth library: Better Auth (self-hosted, DB-backed sessions, organizations, 2FA, OIDC) behind our own `AuthPort` interface so it can be swapped.

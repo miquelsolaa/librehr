@@ -11,6 +11,7 @@ import { LocalStorageAdapter } from "./adapters/storage-local.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import { loggerMiddleware } from "./middleware/logger.js";
 import { securityHeadersMiddleware } from "./middleware/security-headers.js";
+import { createBodyLimitMiddleware } from "./middleware/body-limit.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
 import { createCsrfMiddleware } from "./middleware/csrf.js";
 import { tenantContextMiddleware } from "./middleware/tenant-context.js";
@@ -244,6 +245,8 @@ export function createApp(deps: AppDependencies) {
   app.use("*", requestIdMiddleware);
   app.use("*", loggerMiddleware);
   app.use("*", securityHeadersMiddleware);
+  // Before auth: an oversized body is refused before the session lookup.
+  app.use("*", createBodyLimitMiddleware());
   app.use("*", createAuthMiddleware(deps.authPort, deps.sql));
   app.use(
     "*",

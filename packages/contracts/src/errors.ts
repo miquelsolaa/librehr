@@ -18,6 +18,9 @@ export const ProblemDetailsSchema = z.object({
 
 export type ProblemDetails = z.infer<typeof ProblemDetailsSchema>;
 
+/** 413 problem code: the request body is larger than the endpoint allows. */
+export const PAYLOAD_TOO_LARGE_CODE = "PAYLOAD_TOO_LARGE";
+
 export function createProblemDetails(params: {
   status: number;
   title: string;

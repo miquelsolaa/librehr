@@ -12,7 +12,7 @@ import type { StoragePort } from "../src/ports/storage.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
 
 class MemoryStorage implements StoragePort {
-  private files = new Map<string, Buffer>();
+  readonly files = new Map<string, Buffer>();
   async put(key: string, data: Buffer) {
     this.files.set(key, data);
     return key;
@@ -304,6 +304,70 @@ describe("documents API scope", () => {
 
     it("returns 404 for another tenant's employee", async () => {
       expect((await render(b.report.employeeId, a.admin)).status).toBe(404);
+    });
+  });
+
+  // sec-edge: the body limit refuses an oversized upload before auth or
+  // decoding, so nothing reaches storage, the documents table or the audit.
+  describe("POST /v1/documents body size", () => {
+    const counts = async () => {
+      const [row] = await db.sql<{ docs: number; audits: number }[]>`
+        SELECT (SELECT count(*)::int FROM documents) AS docs,
+               (SELECT count(*)::int FROM audit_log) AS audits`;
+      return { ...row, files: storage.files.size };
+    };
+    const uploadOfSize = (who: FixturePerson | null, base64Bytes: number) => {
+      const body = JSON.stringify({
+        employeeId: a.report.employeeId,
+        title: "Scan",
+        category: "contracts",
+        filename: "scan.pdf",
+        mimeType: "application/pdf",
+        fileDataBase64: "A".repeat(base64Bytes),
+      });
+      return app.request("/v1/documents", {
+        method: "POST",
+        headers: {
+          ...(who ? as(who, true) : { "Content-Type": "application/json" }),
+          "Content-Length": String(body.length),
+        },
+        body,
+      });
+    };
+
+    it("returns 413 problem+json and writes nothing", async () => {
+      const before = await counts();
+      const res = await uploadOfSize(a.admin, 22 * 1024 * 1024);
+      expect(res.status).toBe(413);
+      expect(res.headers.get("Content-Type")).toContain(
+        "application/problem+json",
+      );
+      expect(await res.json()).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+      expect(await counts()).toEqual(before);
+    });
+
+    it("refuses an oversized body before authentication", async () => {
+      expect((await uploadOfSize(null, 22 * 1024 * 1024)).status).toBe(413);
+    });
+
+    it("accepts a file above the 1 MB default under the upload limit", async () => {
+      const pdf = Buffer.concat([
+        Buffer.from("%PDF-1.4\n"),
+        Buffer.alloc(2 * 1024 * 1024, 0x20),
+      ]);
+      const res = await app.request("/v1/documents", {
+        method: "POST",
+        headers: as(a.admin, true),
+        body: JSON.stringify({
+          employeeId: a.report.employeeId,
+          title: "Large scan",
+          category: "contracts",
+          filename: "large.pdf",
+          mimeType: "application/pdf",
+          fileDataBase64: pdf.toString("base64"),
+        }),
+      });
+      expect(res.status).toBe(201);
     });
   });
 });

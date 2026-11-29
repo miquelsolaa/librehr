@@ -238,6 +238,19 @@ your `.env`. When you configure a provider:
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets.
 - [ ] If the API host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
 
+### Request body size
+
+The API refuses an oversized request body with `413 Payload Too Large` (an `application/problem+json` body with the code `PAYLOAD_TOO_LARGE`) before it checks the session or reads the body. The limits are fixed in code (`apps/api/src/middleware/body-limit.ts`):
+
+| Request                            | Limit                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `POST /v1/documents`               | 20 MiB + 64 KiB: a 15 MiB file encoded as base64 (4 bytes per 3) plus room for the JSON |
+| `POST /v1/documents/payslips/bulk` | 50 MiB                                                                                  |
+| `POST /v1/employees/import`        | 5 MiB                                                                                   |
+| Every other request                | 1 MiB                                                                                   |
+
+The upload limit is derived from the 15 MiB document limit, so the two cannot drift apart. A body sent without `Content-Length` (chunked) is counted while it arrives and refused as soon as it passes the limit. The bundled `infra/compose/Caddyfile.example` also caps `/v1/*` bodies at the proxy (`request_body { max_size 60MB }`), so oversized bodies stop before they reach the API. If you use another proxy, you may set a similar limit; it must not be smaller than 50 MiB, or bulk payslip uploads fail at the proxy.
+
 ### Request logs
 
 The API writes one JSON line per request to stdout (pino; set the level with `LOG_LEVEL`). Each line carries the request id, method, status, duration and the **route template** the request matched, for example `/v1/invitations/:token`, never the raw path: path parameters can be bearer credentials (the invitation token) or record ids. A request that matched no route is logged with the path `unmatched`. Unexpected 500 errors are logged the same way, with only the error class and driver code. As a second safeguard the logger censors any field named `authorization`, `cookie`, `token` or `password` (top level or one level down) as `[redacted]`.
