@@ -152,6 +152,28 @@ Every check in the inventory above becomes a `can(ctx, permission)` call:
 No route should compare `user.role` with a literal string after this change.
 A lint rule could enforce that.
 
+**Progress (2026-11-29, sec-authz).** Custom-field definitions (`org.write`)
+and document templates (organization-wide `document.write`) now use `can()`,
+as do shift templates and patterns, checklist templates (`org.write`), bulk
+payslips (organization-wide `document.write`), rostering (`time.record.correct`
+beyond self), the leave request list (`leave.request.read` scope) and
+cancelling another employee's leave (organization-wide
+`leave.request.approve`). The outcome for the four built-in roles is
+unchanged. `apps/api/test/no-role-name-checks.test.ts` fails when a route adds
+a role-name comparison.
+
+The authentication-related checks followed in a separate change: SSO and
+stored SSO configuration (`org.write`; the Business routes read
+`ROLE_PERMISSIONS` directly because `ee/` cannot import the API), the kiosk
+PIN (self, or `employee.write` on that employee), employee import
+(organization-wide `employee.write`) and the data-subject export (self, or
+`employee.read_sensitive` on that employee; an unknown or other-tenant id is
+now 404 for every caller instead of 403 for non-admins). No route names
+`hr` or `hr_admin` any more, so a user holding either name gets no
+permissions until the role is defined in `ROLE_PERMISSIONS`. The guard
+test's allowlist keeps only the edition display, the auditor time branch,
+the invitation payload and `reports.ts` (reports area).
+
 This step must land before, or together with, adding the `hr_admin` role.
 Otherwise the existing `"hr_admin"` checks would start granting an
 `hr_admin` member SSO configuration and document templates as a side effect.

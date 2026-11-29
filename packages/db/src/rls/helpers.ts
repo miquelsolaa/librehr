@@ -16,6 +16,7 @@ export const TENANT_TABLES = [
   "leave_requests",
   "notifications",
   "time_events",
+  "time_event_chain_heads",
   "schedules",
   "schedule_rules",
   "employee_schedules",
@@ -38,6 +39,7 @@ export const TENANT_TABLES = [
   "approval_delegations",
   "sso_configurations",
   "sso_identities",
+  "sso_login_requests",
   "document_templates",
   "webhooks",
   "shift_templates",
@@ -58,3 +60,14 @@ export type TenantTable = (typeof TENANT_TABLES)[number];
 export function isTenantTable(tableName: string): boolean {
   return (TENANT_TABLES as readonly string[]).includes(tableName);
 }
+
+/**
+ * Public tables that have an organization_id column but are deliberately not
+ * in TENANT_TABLES, each with the reason. rls-catalog.int.test.ts fails when a
+ * table with organization_id is in neither list, so a new tenant table cannot
+ * ship without forced RLS by accident. Keep this list empty where possible.
+ */
+export const RLS_EXEMPT: Readonly<Record<string, string>> = {
+  sessions:
+    "Global, user-scoped table (0019): organization_id only records which organization the session signed into. Sessions are read by bearer-token hash before any tenant context exists, through librehr_auth_session* functions.",
+};

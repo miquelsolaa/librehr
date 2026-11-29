@@ -9,6 +9,7 @@ import {
 } from "@librehr/db";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
+import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 
 export function createDsrRoutes(sql: Sql) {
   const router = new Hono();
@@ -27,12 +28,16 @@ export function createDsrRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const currentEmp = await empRepo.findByUserId(tx, user.id);
+        // Unknown and other-tenant ids are 404 for everyone: RLS hides them.
+        const subject = await empRepo.findById(tx, employeeId);
+        if (!subject) return null;
 
-        // Must be either an admin or the employee themselves requesting their own DSR dump
+        // ADM-004: the data subject themselves, or a role that may read the
+        // employee's sensitive data (ADM-001).
+        const ctx = await resolvePolicyContext(c, tx);
         if (
-          user.role !== "admin" &&
-          (!currentEmp || currentEmp.id !== employeeId)
+          ctx.employeeId !== subject.id &&
+          !canOnEmployee(ctx, "employee.read_sensitive", subject)
         ) {
           return "FORBIDDEN";
         }
