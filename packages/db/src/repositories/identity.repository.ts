@@ -13,6 +13,7 @@ import {
 
 export {
   SSO_LOGIN_REQUEST_TTL_SECONDS,
+  SsoConfigurationUnavailableError,
   type SsoConsumeResult,
   type SsoLocale,
   type SsoLoginRequestInput,
