@@ -44,5 +44,5 @@ The stack shipped through milestones M0 to M3, so this record is accepted. Where
 
 - **Auth:** `AuthPort` exists (`apps/api/src/ports/auth.ts`). Its implementation, `apps/api/src/adapters/better-auth.ts`, is session auth written in this repository on Postgres tables. No source file imports the `better-auth` package, although `apps/api/package.json` still lists it. `BETTER_AUTH_SECRET` is validated at startup but not used (see `docs/guides/self-hosting.md`).
 - **Storage:** `StoragePort` has only the local filesystem driver. `STORAGE_DRIVER` accepts only `local` (`apps/api/src/env.ts`). An S3-compatible driver is still planned (PRD §10, v1.0). The MinIO service in `infra/compose/docker-compose.dev.yml` is unused until then.
-- **Observability:** pino logging only. There is no OpenTelemetry SDK and no Prometheus `/metrics` endpoint. Metrics were deferred by the maintainer on 2026-11-28.
+- **Observability:** pino logging only. There is no OpenTelemetry SDK and no Prometheus `/metrics` endpoint yet.
 - **Web/PWA:** the web app ships a web manifest but no service worker, so there is no offline support yet.

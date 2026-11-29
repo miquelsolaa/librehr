@@ -19,7 +19,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    ```bash
    git clone https://github.com/miquelsolaa/librehr.git
    cd librehr
-   git checkout v0.1.0   # the release you run: compose file, Caddyfile, scripts
+   # Once releases are published, check out the tag you run, for example:
+   # git checkout v0.1.0
    ```
 
    The checkout provides the compose file, the Caddyfile, the Postgres init
@@ -379,7 +380,7 @@ the database and its backups on encrypted storage.
 > This applies to installs deployed from `main` before 2026-11-26 (commit
 > `ad9f145`, "run Postgres 18 everywhere"), which ran Postgres 16. LibreHR now
 > runs Postgres 18 and stores its data in a **new volume** (`postgres18_data`).
-> Every tagged release already runs Postgres 18. Postgres does not
+> Any future tagged release runs Postgres 18. Postgres does not
 > read the data of an older major version, so your data does not move by
 > itself. If you only pull and run `up -d`, LibreHR starts on an **empty
 > database** and the API creates a new, empty schema in it. Your old data
@@ -420,13 +421,14 @@ COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml"
    $COMPOSE down
    ```
 
-3. **Update the checkout** to a version that runs Postgres 18: a release tag
-   (see [upgrading.md](upgrading.md), step 3) or the current `main`. It
+3. **Update the checkout** to a version that runs Postgres 18: the current
+   `main`, or the release tag you are upgrading to once releases are published
+   (see [upgrading.md](upgrading.md), step 3). It
    changes the image to `postgres:18-alpine` and mounts the new volume at
    `/var/lib/postgresql`.
 
    ```bash
-   git fetch --tags && git checkout v0.1.0   # or: git pull origin main
+   git pull origin main
    ```
 
 4. **Start only Postgres.** On the empty volume, the init script creates the
