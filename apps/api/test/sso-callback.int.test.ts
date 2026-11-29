@@ -381,6 +381,30 @@ describe.skipIf(!hasBusinessEdition)("SSO sign-in callback (AUTH-004)", () => {
     expect(cookie(res, "librehr_sso_state")).toBeUndefined();
   });
 
+  it("answers 404 when the configuration is disabled during discovery", async () => {
+    // The admin switches SSO off between the lookup and the stored request.
+    const racing = build({
+      oidcHttp: async (request) => {
+        await db.adminSql`UPDATE sso_configurations SET enabled = false
+          WHERE organization_id = ${orgA}`;
+        return idp.http(request);
+      },
+    });
+    try {
+      const res = await racing.request("/v1/sso/authorize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "member@a.example.test" }),
+      });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ code: "SSO_NOT_FOUND" });
+      expect(cookie(res, "librehr_sso_state")).toBeUndefined();
+    } finally {
+      await db.adminSql`UPDATE sso_configurations SET enabled = true
+        WHERE organization_id = ${orgA}`;
+    }
+  });
+
   it("rate-limits authorize", async () => {
     const limited = build();
     let status = 0;

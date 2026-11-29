@@ -6,7 +6,7 @@ import {
   type RoleSeparatedDatabase,
   type TestDatabase,
 } from "@librehr/testing";
-import { decryptEnvelope, SsoRepository, withTenant } from "@librehr/db";
+import { SsoRepository, withTenant } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
 import type { AuthUser, ProblemDetails } from "@librehr/contracts";
 import { createApp } from "../src/app.js";
@@ -311,6 +311,10 @@ describe.skipIf(!hasBusinessEdition)(
           ...body,
         }),
       });
+    const readSecret = () =>
+      withTenant(db.appSql, { organizationId: orgId }, (tx) =>
+        new SsoRepository().getClientSecret(tx),
+      );
     const storedSecret = async () => {
       const [row] = await db.adminSql<{ client_secret: string }[]>`
       SELECT client_secret FROM sso_configurations WHERE organization_id = ${orgId}`;
@@ -383,8 +387,10 @@ describe.skipIf(!hasBusinessEdition)(
 
       const stored = await storedSecret();
       expect(stored).not.toContain(clientSecret);
+      // Version 2: bound to this organization's configuration (EMP-004).
+      expect(JSON.parse(stored)).toMatchObject({ v: 2 });
       expect(JSON.parse(stored)).toHaveProperty("encryptedDek");
-      expect(decryptEnvelope(stored)).toBe(clientSecret);
+      expect(await readSecret()).toBe(clientSecret);
 
       const read = await app.request("/v1/sso/config", {
         headers: { Authorization: `Bearer token_${admin.id}` },
@@ -420,17 +426,13 @@ describe.skipIf(!hasBusinessEdition)(
     it("re-encrypts a legacy plaintext secret on the next save", async () => {
       await db.adminSql`UPDATE sso_configurations SET client_secret = 'legacy-plain'
       WHERE organization_id = ${orgId}`;
-      const legacy = await withTenant(
-        db.appSql,
-        { organizationId: orgId },
-        (tx) => new SsoRepository().getClientSecret(tx),
-      );
-      expect(legacy).toBe("legacy-plain");
+      expect(await readSecret()).toBe("legacy-plain");
 
       expect((await saveConfig({})).status).toBe(200);
       const stored = await storedSecret();
       expect(stored).not.toContain("legacy-plain");
-      expect(decryptEnvelope(stored)).toBe("legacy-plain");
+      expect(JSON.parse(stored)).toMatchObject({ v: 2 });
+      expect(await readSecret()).toBe("legacy-plain");
     });
 
     describe("Require SSO (AUTH-004)", () => {
