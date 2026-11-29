@@ -85,6 +85,7 @@ Zod schemas for all requests/responses/events, error codes, and permission names
 - Worker jobs carry `orgId` in their payload and use the same `withTenant`. Cross-org maintenance jobs iterate organizations explicitly.
 - Instance super-admin operates on a separate `platform` schema (organizations list, plans, health) and has no policy access to tenant tables.
 - Tests: for every table, a generated test asserts that org A cannot select/insert/update/delete org B rows.
+- Every tenant table is listed in `TENANT_TABLES` (`packages/db/src/rls/helpers.ts`), and `rls-isolation.int.test.ts` checks that each one has RLS enabled and forced. `rls-catalog.int.test.ts` fails when a public table with an `organization_id` column is neither in `TENANT_TABLES` nor in `RLS_EXEMPT` (which needs a written reason), so a new table cannot ship without RLS unnoticed.
 
 ## 5. Authentication and authorization
 
