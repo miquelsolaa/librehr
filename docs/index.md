@@ -38,6 +38,7 @@ Welcome to the LibreHR documentation repository.
 - [Self-Hosting Guide](guides/self-hosting.md)
 - [Backup and Restore Guide](guides/backup-restore.md)
 - [Upgrading Guide](guides/upgrading.md)
+- [Releasing Guide (maintainers)](guides/releasing.md)
 - [Local Development Guide](guides/development.md)
 - [Translation Guide](guides/translations.md)
 - [Adding Holiday Calendars](guides/adding-a-holiday-calendar.md)

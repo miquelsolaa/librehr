@@ -12,8 +12,8 @@ Older versions stored some passwords without hashing. Those credentials are
 rejected by the current sign-in implementation. An authorized instance
 operator can assign a new password from an interactive terminal after verifying
 the account owner's identity. Back up the database first, protect and expire
-the backup according to your retention policy, and rebuild/redeploy the API
-image with the current code. Then run:
+the backup according to your retention policy, and upgrade the API to the
+current release (or rebuild it from source with the build override). Then run:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/recover-account.ts
@@ -76,7 +76,12 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    ```bash
    git clone https://github.com/miquelsolaa/librehr.git
    cd librehr
+   git checkout v0.1.0   # the release you run: compose file, Caddyfile, scripts
    ```
+
+   The checkout provides the compose file, the Caddyfile, the Postgres init
+   script and the backup scripts. The application itself runs from published
+   images (see [Container images](#container-images)).
 
 2. **Configure environment:**
 
@@ -102,23 +107,24 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    start with an unparseable database URL (the error names the variable, never
    its value).
 
-   | Variable                 | Required | Purpose                                                                                                                           |
-   | ------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
-   | `POSTGRES_PASSWORD`      | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
-   | `LIBREHR_OWNER_PASSWORD` | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker (hex)                                                       |
-   | `LIBREHR_APP_PASSWORD`   | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
-   | `BETTER_AUTH_SECRET`     | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
-   | `SESSION_SECRET`         | yes      | Signs two-factor sign-in challenges; the first-run setup token is derived from it                                                 |
-   | `SETUP_TOKEN`            | no       | Your own first-run setup token (32+ characters) instead of the derived one; see [First-run setup token](#first-run-setup-token)   |
-   | `ENVELOPE_MASTER_KEY`    | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
-   | `TIME_CHAIN_KEY`         | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
-   | `BETTER_AUTH_URL`        | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
-   | `APP_URL`                | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
-   | `DOMAIN`                 | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                               |
-   | `PUBLIC_API_URL`         | no       | Browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
-   | `SMTP_HOST`              | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                 |
-   | `SCHEDULER_*`            | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                              |
-   | `STORAGE_LOCAL_DIR`      | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up            |
+   | Variable                 | Required | Purpose                                                                                                                                                |
+   | ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | `LIBREHR_VERSION`        | yes      | Release whose images to run, e.g. `0.1.0` (no `latest`); see [Container images](#container-images)                                                     |
+   | `POSTGRES_PASSWORD`      | yes      | Bootstrap superuser of the Postgres container (hex)                                                                                                    |
+   | `LIBREHR_OWNER_PASSWORD` | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker (hex)                                                                            |
+   | `LIBREHR_APP_PASSWORD`   | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                                             |
+   | `BETTER_AUTH_SECRET`     | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                                      |
+   | `SESSION_SECRET`         | yes      | Signs two-factor sign-in challenges; the first-run setup token is derived from it                                                                      |
+   | `SETUP_TOKEN`            | no       | Your own first-run setup token (32+ characters) instead of the derived one; see [First-run setup token](#first-run-setup-token)                        |
+   | `ENVELOPE_MASTER_KEY`    | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                                           |
+   | `TIME_CHAIN_KEY`         | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**                          |
+   | `BETTER_AUTH_URL`        | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)                             |
+   | `APP_URL`                | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                                      |
+   | `DOMAIN`                 | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                                                    |
+   | `PUBLIC_API_URL`         | no       | Build override only: browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
+   | `SMTP_HOST`              | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                                      |
+   | `SCHEDULER_*`            | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                                                   |
+   | `STORAGE_LOCAL_DIR`      | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up                                 |
 
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser
@@ -148,7 +154,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    when the Postgres data volume is created for the first time. To change them
    later, use `ALTER ROLE ... PASSWORD` in `psql` and update `.env`.
 
-3. **Start the stack:**
+3. **Start the stack** (pulls the images of `LIBREHR_VERSION`):
 
    ```bash
    docker compose --env-file .env -f infra/compose/docker-compose.yml up -d
@@ -165,11 +171,58 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    `docker compose -f infra/compose/docker-compose.yml ps` should show
    `postgres`, `api`, `worker` and `web` as `healthy`. CI starts this same
    compose file with freshly built images on every change to the images
-   (the "Compose smoke test" job in `.github/workflows/ci.yml`).
+   (the "Compose smoke test" job in `.github/workflows/ci.yml`), and every
+   release starts it with the published images
+   (`.github/workflows/images.yml`).
 
 5. **Run the setup wizard:** print the setup token (below), open
    `APP_URL/setup` and enter it with your organization and administrator
    details.
+
+### Container images
+
+Each release publishes three Community edition images to the GitHub
+Container Registry, for `linux/amd64` and `linux/arm64`:
+
+> [!NOTE]
+> Images are published from the first release tag (`v0.1.0`) on. Until then,
+> build them from source with the build override below.
+
+| Image                            | Runs                               |
+| -------------------------------- | ---------------------------------- |
+| `ghcr.io/librehr/librehr-api`    | REST API; runs migrations at start |
+| `ghcr.io/librehr/librehr-worker` | Background jobs (pg-boss)          |
+| `ghcr.io/librehr/librehr-web`    | Next.js web app                    |
+
+- Tags are the release version (`0.1.0`) and its minor line (`0.1`, which
+  moves to the latest patch release). There is no `latest`: the compose file
+  requires `LIBREHR_VERSION`, so an upgrade, which migrates the database when
+  the new API starts, only happens when you change it
+  ([upgrading.md](upgrading.md)).
+- Each image carries a build provenance attestation and an SBOM (SPDX)
+  generated by BuildKit: `docker buildx imagetools inspect
+ghcr.io/librehr/librehr-api:0.1.0 --format '{{ json .SBOM }}'`.
+- `LIBREHR_IMAGE_PREFIX` (default `ghcr.io/librehr/librehr`) points the
+  compose file at a mirror, for example your own registry; the images are
+  named `<prefix>-api`, `<prefix>-worker` and `<prefix>-web`.
+- The published web image calls the API on its own origin (empty
+  `PUBLIC_API_URL`), as the bundled Caddyfile needs.
+
+**Building from source.** Add the build override to every compose command
+to build the images from your checkout instead. You need it for the Business
+edition (`LIBREHR_EDITION=business`, which adds `ee/` under `ee/LICENSE`;
+see [editions](../editions.md)), for a `PUBLIC_API_URL` other than the web
+app's own origin, and for unreleased code:
+
+```bash
+COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml"
+$COMPOSE up -d --build
+```
+
+`LIBREHR_VERSION` is still required; it only tags the local images, which
+are named `localhost/librehr-{api,worker,web}` and are never pulled. For the
+backup scripts, set `LIBREHR_COMPOSE` to the same command
+([backup-restore.md](backup-restore.md)).
 
 ### First-run setup token
 
@@ -240,8 +293,10 @@ web app's own origin, which the session cookie requires (it is `httpOnly`,
   `http://api:3001` only works between containers; a browser cannot reach it.
 - `NEXT_PUBLIC_API_URL` (fed from `PUBLIC_API_URL`) is **inlined into the
   browser bundle when the web image is built**. Setting it on the running
-  container has no effect. If you change it, rebuild the image:
-  `docker compose --env-file .env -f infra/compose/docker-compose.yml build web`.
+  container has no effect, and the published web image is built with it
+  empty. If you need another value, build the web image from source with the
+  [build override](#container-images) and rebuild it after each change:
+  `docker compose --env-file .env -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml build web`.
   Only set it if you serve the API from a different origin; that also needs
   the API's CORS configuration and cookie settings to allow it, which the
   bundled setup does not cover.

@@ -1,0 +1,42 @@
+# Build api, worker and web from this checkout instead of pulling the
+# published images. Use it on top of the production compose file:
+#
+#   docker compose --env-file .env -f infra/compose/docker-compose.yml \
+#     -f infra/compose/docker-compose.build.yml up -d --build
+#
+# Needed for a Business edition build (LIBREHR_EDITION=business, adds ee/
+# under ee/LICENSE), for a PUBLIC_API_URL other than the web app's own origin,
+# and for running unreleased code. LIBREHR_VERSION is still required: it only
+# tags the local images. They are named localhost/librehr-* and never pulled
+# (pull_policy: never), so `pull` cannot replace them with a published image
+# or fetch a look-alike from a public registry. `up` builds a missing image;
+# pass --build to rebuild after changing the code.
+services:
+  api:
+    image: localhost/librehr-api:${LIBREHR_VERSION:?set LIBREHR_VERSION}
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: infra/docker/api.Dockerfile
+      args:
+        # community (default, AGPL) or business (adds ee/; docs/editions.md).
+        EDITION: ${LIBREHR_EDITION:-community}
+
+  worker:
+    image: localhost/librehr-worker:${LIBREHR_VERSION:?set LIBREHR_VERSION}
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: infra/docker/worker.Dockerfile
+
+  web:
+    image: localhost/librehr-web:${LIBREHR_VERSION:?set LIBREHR_VERSION}
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        # Browser-facing API base URL, baked in at build time. Empty = same
+        # origin as the web app (Caddy routes /v1/* to the API), which the
+        # httpOnly session cookie needs. Changing it requires a rebuild.
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-}

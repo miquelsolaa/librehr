@@ -1,0 +1,268 @@
+name: Container Images
+
+# NFR-8 (single-node Docker; reproducible builds, SBOM per release): build the
+# Community api, worker and web images for linux/amd64 and linux/arm64 and,
+# for a release tag, push them to GHCR with buildx SBOM and provenance
+# attestations, then start the published images with the production compose
+# file. See docs/guides/releasing.md.
+#
+#   tag vX.Y.Z -> ghcr.io/librehr/librehr-{api,worker,web}:X.Y.Z and :X.Y
+#
+# There is no `latest` tag: the production compose file requires
+# LIBREHR_VERSION, so an operator upgrades (and migrates) only on purpose.
+# Business edition images are not published; build them from source with
+# infra/compose/docker-compose.build.yml.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      push:
+        description: "Push the images (only when run on a v*.*.* tag; otherwise a dry-run build)"
+        type: boolean
+        default: false
+  # A dry-run build whenever this workflow changes, so a broken release
+  # pipeline shows up in review rather than on the release tag.
+  pull_request:
+    paths:
+      - ".github/workflows/images.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a release half-way through its pushes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # The namespace operators pull from (infra/compose/docker-compose.yml).
+  # GITHUB_TOKEN can only create packages for the repository's owner, so the
+  # repository must belong to the `librehr` organization before the first
+  # tag; the check below refuses to push from anywhere else.
+  IMAGE_PREFIX: ghcr.io/librehr/librehr
+  IMAGE_NAMESPACE_OWNER: librehr
+
+jobs:
+  plan:
+    name: Release checks
+    runs-on: ubuntu-latest
+    outputs:
+      push: ${{ steps.plan.outputs.push }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Decide whether to push, and check the version
+        id: plan
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_PUSH: ${{ inputs.push }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          push=false
+          if [ "${REF_TYPE}" = "tag" ] && [[ "${REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            if [ "${EVENT_NAME}" = "push" ] || [ "${INPUT_PUSH}" = "true" ]; then
+              push=true
+            fi
+          elif [ "${INPUT_PUSH}" = "true" ]; then
+            echo "::error::push is only allowed on a v*.*.* tag, not ${REF}"
+            exit 1
+          fi
+
+          version="$(node -p 'require("./package.json").version')"
+          if [ "${REF_TYPE}" = "tag" ] && [ "${REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${REF_NAME} does not match the version in package.json (${version})"
+            exit 1
+          fi
+
+          if [ "${push}" = "true" ]; then
+            owner="$(printf '%s' "${REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+            if [ "${owner}" != "${IMAGE_NAMESPACE_OWNER}" ]; then
+              echo "::error::images go to ${IMAGE_PREFIX}-*, but this repository belongs to '${owner}'. Move it to the '${IMAGE_NAMESPACE_OWNER}' organization first (docs/guides/releasing.md)."
+              exit 1
+            fi
+          fi
+
+          echo "push=${push}" >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "Version ${version}; push: ${push}"
+
+  build:
+    name: Build ${{ matrix.image }} (amd64 + arm64)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Push to GHCR (only used when needs.plan.outputs.push is true).
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [api, worker, web]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        if: needs.plan.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
+          flavor: |
+            latest=false
+          # X.Y.Z and X.Y on a release tag (X.Y is skipped for pre-releases);
+          # a sha tag for dry runs, which are never pushed.
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,enable=${{ github.ref_type != 'tag' }}
+          labels: |
+            org.opencontainers.image.title=librehr-${{ matrix.image }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          # Community edition only (api.Dockerfile's default EDITION), and a
+          # web image that calls the API on its own origin.
+          build-args: |
+            NEXT_PUBLIC_API_URL=
+          push: ${{ needs.plan.outputs.push == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=image-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.image }}
+
+  verify-published:
+    # Start the images just pushed, exactly as an operator does (no build
+    # override), and require every service to become healthy.
+    name: Smoke test the published images
+    needs: [plan, build]
+    if: needs.plan.outputs.push == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SMOKE_DOMAIN: librehr.localhost
+      LIBREHR_VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # New GHCR packages are private until the maintainer makes them public
+      # (docs/guides/releasing.md); logging in lets this check run either way.
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate throwaway secrets
+        shell: bash
+        run: |
+          echo "SMOKE_ENV_FILE=${RUNNER_TEMP}/smoke.env" >> "${GITHUB_ENV}"
+          SMOKE_ENV_FILE="${RUNNER_TEMP}/smoke.env"
+          umask 077
+          {
+            echo "LIBREHR_VERSION=${LIBREHR_VERSION}"
+            echo "DOMAIN=${SMOKE_DOMAIN}"
+            echo "APP_URL=https://${SMOKE_DOMAIN}"
+            echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
+            echo "SMTP_HOST=localhost"
+          } > "${SMOKE_ENV_FILE}"
+          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
+          done
+          for name in BETTER_AUTH_SECRET ENVELOPE_MASTER_KEY SESSION_SECRET TIME_CHAIN_KEY; do
+            value="$(openssl rand -base64 32)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
+          done
+
+      - name: Pull the published images and start the stack
+        shell: bash
+        run: |
+          compose() {
+            docker compose -p librehr-release --env-file "${SMOKE_ENV_FILE}" \
+              -f infra/compose/docker-compose.yml "$@"
+          }
+          compose pull
+          compose up -d --wait --wait-timeout 300
+
+      - name: Check health and readiness
+        shell: bash
+        run: |
+          compose() {
+            docker compose -p librehr-release --env-file "${SMOKE_ENV_FILE}" \
+              -f infra/compose/docker-compose.yml "$@"
+          }
+          compose ps -a
+          compose exec -T api wget -qO- http://localhost:3001/readyz
+          echo
+          curl -fsSk --resolve "${SMOKE_DOMAIN}:443:127.0.0.1" "https://${SMOKE_DOMAIN}/readyz"
+          echo
+          curl -fsSk --resolve "${SMOKE_DOMAIN}:443:127.0.0.1" -o /dev/null "https://${SMOKE_DOMAIN}/en/sign-in"
+          status=0
+          for service in postgres api worker web; do
+            health="$(compose ps --format '{{.Health}}' "${service}")"
+            if [ "${health}" != "healthy" ]; then
+              echo "::error::${service} is '${health:-not running}', expected healthy"
+              status=1
+            fi
+          done
+          exit "${status}"
+
+      - name: Dump container logs (secrets removed)
+        if: failure()
+        shell: bash
+        run: |
+          docker compose -p librehr-release --env-file "${SMOKE_ENV_FILE}" \
+            -f infra/compose/docker-compose.yml logs --no-color --timestamps \
+            | python3 -c '
+          import sys
+          pairs = [line.strip().split("=", 1) for line in open(sys.argv[1]) if "=" in line]
+          secrets = [v for k, v in pairs if k.endswith(("PASSWORD", "SECRET", "KEY")) and v]
+          for line in sys.stdin:
+              for s in secrets:
+                  line = line.replace(s, "[REDACTED]")
+              sys.stdout.write(line)
+          ' "${SMOKE_ENV_FILE}"
+
+      - name: Tear down
+        if: always()
+        shell: bash
+        run: >-
+          docker compose -p librehr-release --env-file "${SMOKE_ENV_FILE}"
+          -f infra/compose/docker-compose.yml down -v --remove-orphans

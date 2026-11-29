@@ -10,7 +10,12 @@ production compose stack. They run from the repository root, where `.env`
 lives, and drive `docker compose --env-file .env -f infra/compose/docker-compose.yml`.
 Postgres needs no published port: the scripts run `pg_dump`, `pg_restore`
 and `psql` inside the `postgres` container. To use another env file or
-compose file, set `LIBREHR_COMPOSE` to the full compose command.
+compose file, set `LIBREHR_COMPOSE` to the full compose command; if you build
+the images from source, include the build override:
+`LIBREHR_COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml"`.
+Restore with the release that took the backup: set `LIBREHR_VERSION` in
+`.env` to the `appVersion` in the backup's `manifest.json` before you start
+the stack, and upgrade afterwards.
 
 ## 1. What a backup contains
 
@@ -161,7 +166,8 @@ A backup is only proven by restoring it. At least every quarter:
 The project runs the same drill automatically
 (`.github/workflows/nightly-restore-test.yml`): every night, on demand, and on
 pull requests to `main` that change `infra/scripts/`, `infra/postgres/` or the
-migrations. It builds the production images, starts the compose stack with
+migrations. It builds the production images from the checkout (the build
+override, `infra/compose/docker-compose.build.yml`), starts the compose stack with
 throwaway secrets and seeds it through the public API
 (`infra/scripts/ci/seed-via-api.sh`: the setup wizard with its token, an
 employee with an encrypted national id, a clock-in, an uploaded document and a
@@ -185,6 +191,7 @@ fresh stack under its own compose project, then run, from the repository root:
 
 ```bash
 export LIBREHR_COMPOSE="docker compose -p librehr-drill --env-file drill.env -f infra/compose/docker-compose.yml"
+# Building from source? Append: -f infra/compose/docker-compose.build.yml
 ./infra/scripts/ci/seed-via-api.sh ./drill-state
 ./infra/scripts/backup.sh ./drill-backups
 $LIBREHR_COMPOSE down -v && $LIBREHR_COMPOSE up -d --wait postgres
