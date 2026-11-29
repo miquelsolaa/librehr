@@ -8,6 +8,8 @@ import {
   BulkPayslipUploadRequestSchema,
   CreateDocumentTemplateSchema,
   RenderDocumentTemplateRequestSchema,
+  ListDocumentsQuerySchema,
+  ListDocumentTemplatesQuerySchema,
 } from "@librehr/contracts";
 import {
   validateDocumentFile,
@@ -26,7 +28,12 @@ import {
 } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
-import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
+import {
+  IdParamSchema,
+  parseJsonBody,
+  parseParams,
+  parseQuery,
+} from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can, permissionScope } from "../policies/can.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
@@ -47,13 +54,10 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   // 1. GET /documents - List accessible documents
   router.get("/documents", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.query("employeeId");
-    const category = c.req.query("category");
-    const isCompanyWideParam = c.req.query("isCompanyWide");
-    const isCompanyWide =
-      isCompanyWideParam !== undefined
-        ? isCompanyWideParam === "true"
-        : undefined;
+    const { employeeId, category, isCompanyWide } = parseQuery(
+      c,
+      ListDocumentsQuerySchema,
+    );
 
     const docs = await withTenant(
       sql,
@@ -598,7 +602,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   // DOC-007: Document Templates & Merge Generation
   router.get("/documents/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const category = c.req.query("category");
+    const { category } = parseQuery(c, ListDocumentTemplatesQuerySchema);
 
     const templates = await withTenant(
       sql,
@@ -845,7 +849,10 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       );
     }
 
-    const templateId = c.req.param("id");
+    const { id: templateId } = parseParams(c, IdParamSchema, {
+      detail: "Template not found",
+      code: "TEMPLATE_NOT_FOUND",
+    });
 
     await withTenant(
       sql,

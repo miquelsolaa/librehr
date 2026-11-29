@@ -240,7 +240,9 @@ export function createEmployeeRoutes(
 
   router.patch("/employees/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
     const allowed = can(
       {
@@ -338,7 +340,9 @@ export function createEmployeeRoutes(
 
   router.post("/employees/:id/terminate", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
     const allowed = can(
       {
@@ -412,7 +416,9 @@ export function createEmployeeRoutes(
 
   router.post("/employees/:id/reveal", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
     const allowed = can(
       {
@@ -630,7 +636,9 @@ export function createEmployeeRoutes(
   // Self-Service Profile Update (EMP-005)
   router.patch("/people/:id/self-service", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.param("id");
+    const { id: employeeId } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
     const input = await parseJsonBody(c, SelfServiceUpdateSchema, {
       code: "VALIDATION_FAILED",
@@ -703,7 +711,9 @@ export function createEmployeeRoutes(
   // TIM-010: Set or update employee Kiosk PIN
   router.patch("/people/:id/pin", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.param("id");
+    const { id: employeeId } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
     const input = await parseJsonBody(c, SetEmployeePinSchema, {
       code: "VALIDATION_FAILED",
     });

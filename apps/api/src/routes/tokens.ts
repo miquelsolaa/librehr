@@ -7,7 +7,7 @@ import {
   parsePatScopes,
 } from "@librehr/contracts";
 import { withTenant, TokenRepository, AuditRepository } from "@librehr/db";
-import { parseJsonBody } from "../lib/validate.js";
+import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 
 export function createTokenRoutes(sql: Sql) {
@@ -96,7 +96,9 @@ export function createTokenRoutes(sql: Sql) {
   // 3. DELETE /tokens/:id - Revoke a PAT
   router.delete("/tokens/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Token not found or not owned by user",
+    });
 
     const deleted = await withTenant(
       sql,

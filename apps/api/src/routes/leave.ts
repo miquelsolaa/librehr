@@ -10,6 +10,10 @@ import {
   AdjustBalanceRequestSchema,
   CreateBlackoutPeriodSchema,
   CreateApprovalDelegationSchema,
+  LeaveBalanceQuerySchema,
+  ListLeaveRequestsQuerySchema,
+  ListBlackoutPeriodsQuerySchema,
+  ListDelegationsQuerySchema,
 } from "@librehr/contracts";
 import {
   validateLeaveRequest,
@@ -38,6 +42,7 @@ import {
 import { toLeaveRequestResponse } from "../lib/approval-items.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import { businessToday } from "../lib/business-date.js";
+import { IdParamSchema, parseParams, parseQuery } from "../lib/validate.js";
 import { checkLeaveCoverage } from "../lib/leave-coverage.js";
 import type { MailPort } from "../ports/mail.js";
 
@@ -121,7 +126,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 3. GET /leave/balance - Get employee's leave balance summary & ledger timeline
   router.get("/leave/balance", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestedEmployeeId = c.req.query("employeeId");
+    const { employeeId: requestedEmployeeId } = parseQuery(
+      c,
+      LeaveBalanceQuerySchema,
+    );
 
     const summary = await withTenant(
       sql,
@@ -235,10 +243,11 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 4. GET /leave/requests - List requests (filtered by scope)
   router.get("/leave/requests", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestedEmployeeId = c.req.query("employeeId");
-    const status = c.req.query("status");
-    const yearStr = c.req.query("year");
-    const year = yearStr ? parseInt(yearStr, 10) : undefined;
+    const {
+      employeeId: requestedEmployeeId,
+      status,
+      year,
+    } = parseQuery(c, ListLeaveRequestsQuerySchema);
 
     const result = await withTenant(
       sql,
@@ -590,7 +599,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 6. POST /leave/requests/:id/decide - Approve or Reject request
   router.post("/leave/requests/:id/decide", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestId = c.req.param("id");
+    const { id: requestId } = parseParams(c, IdParamSchema, {
+      detail: "Leave request not found",
+      code: "REQUEST_NOT_FOUND",
+    });
     const body = await c.req.json().catch(() => null);
     const parsed = DecideLeaveRequestSchema.safeParse(body);
 
@@ -787,7 +799,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 7. POST /leave/requests/:id/cancel - Cancel request (appends compensating reversal if approved)
   router.post("/leave/requests/:id/cancel", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestId = c.req.param("id");
+    const { id: requestId } = parseParams(c, IdParamSchema, {
+      detail: "Leave request not found",
+      code: "REQUEST_NOT_FOUND",
+    });
 
     const result = await withTenant(
       sql,
@@ -1019,7 +1034,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 10. GET /leave/blackouts - List blackout periods (LEA-007)
   router.get("/leave/blackouts", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const deptId = c.req.query("departmentId");
+    const { departmentId: deptId } = parseQuery(
+      c,
+      ListBlackoutPeriodsQuerySchema,
+    );
 
     const result = await withTenant(
       sql,
@@ -1099,25 +1117,8 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 12. GET /leave/delegations - List approval delegations (LEA-008)
   router.get("/leave/delegations", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const empId = c.req.query("employeeId");
     // A malformed id must not reach the uuid cast (500).
-    if (
-      empId !== undefined &&
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        empId,
-      )
-    ) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: "employeeId must be a UUID",
-          code: "VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const { employeeId: empId } = parseQuery(c, ListDelegationsQuerySchema);
 
     const result = await withTenant(
       sql,

@@ -4,6 +4,16 @@ export const IdSchema = z.guid();
 export const IsoDateTimeSchema = z.string().datetime();
 export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+/**
+ * Wraps an optional query-string filter. Empty values (`?status=`) have always
+ * meant "no filter", so they parse as undefined instead of failing.
+ *
+ * @example
+ * optionalFilter(z.guid()).parse(""); // undefined
+ */
+export const optionalFilter = <S extends z.ZodTypeAny>(schema: S) =>
+  z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
+
 // A UTF-16 surrogate without its partner.
 const LONE_SURROGATE =
   /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;

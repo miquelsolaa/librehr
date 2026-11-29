@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { storableText } from "./common.js";
+import { TimeCorrectionStatusSchema } from "./time-queries.js";
 import { TimesheetClosureInfoSchema } from "./time-closures.js";
 
 export const TimeEventTypeSchema = z.enum([
@@ -177,7 +178,7 @@ export const TimeCorrectionItemSchema = z.object({
   proposedEventType: TimeEventTypeSchema,
   proposedOccurredAt: z.string().datetime(),
   reason: z.string(),
-  status: z.enum(["pending", "approved", "rejected"]),
+  status: TimeCorrectionStatusSchema,
   approverId: z.guid().nullable().optional(),
   approverName: z.string().nullable().optional(),
   decidedAt: z.string().datetime().nullable().optional(),
