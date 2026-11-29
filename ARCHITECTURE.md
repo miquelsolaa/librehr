@@ -50,7 +50,8 @@ Only Postgres is stateful besides object storage. No Redis, no message broker, n
 ### 3.2 apps/api (Hono)
 
 - Routes grouped by module: `/v1/auth`, `/v1/org`, `/v1/employees`, `/v1/leave`, `/v1/time`, `/v1/documents`, `/v1/onboarding`, `/v1/admin`, `/v1/reports`.
-- Request pipeline: request-id -> logger -> security headers -> body size limit -> rate limit -> session/token auth -> tenant context -> permission+scope policy -> validation (Zod) -> handler -> response schema -> problem+json error mapper.
+- Request pipeline: request-id -> logger -> security headers -> body size limit -> session/token auth -> API-wide rate limit -> tenant context -> permission+scope policy -> validation (Zod) -> handler -> response schema -> problem+json error mapper.
+- Rate limiting has two layers. The API-wide ceiling (`middleware/global-rate-limit.ts`) runs right after session/token auth so it can count a signed-in request against its user, from any address, and an anonymous one against its client address; it is an in-process fixed window per replica (no database write, so it and the exempt `/healthz` and `/readyz` keep working when Postgres is down), configured by `API_RATE_LIMIT_USER_PER_MIN` and `API_RATE_LIMIT_IP_PER_MIN` (0 = off). Per-route limiters on sensitive or expensive routes (sign-in, invitations, uploads, exports) use the shared Postgres `rate_limit_buckets` store, so every replica draws on one budget. Both answer `429` problem+json with code `RATE_LIMIT_EXCEEDED` and `Retry-After`.
 - Handlers are thin: parse, authorize, call a **service** (use case) that orchestrates `core` + `db`, return DTO.
 - OpenAPI generated from route contracts; served at `/v1/openapi.json` and rendered in docs.
 - Auth library: Better Auth (self-hosted, DB-backed sessions, organizations, 2FA, OIDC) behind our own `AuthPort` interface so it can be swapped.

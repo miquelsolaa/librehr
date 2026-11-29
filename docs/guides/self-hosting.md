@@ -227,6 +227,17 @@ your `.env`. When you configure a provider:
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets.
 - [ ] If the API host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
 
+### API-wide request ceiling
+
+Besides the per-route limits below, every API request counts against a coarse ceiling that stops a runaway script or a flood from one client. A signed-in request (session or personal access token) is counted against its user, from any address; a request without a valid session is counted against its client address (IPv6 per /64, behind `TRUST_PROXY` hops). Over the ceiling the API answers `429 Too Many Requests` (`application/problem+json`, code `RATE_LIMIT_EXCEEDED`) with a `Retry-After` header. `/healthz` and `/readyz` are never limited.
+
+| Variable                      | Default | Meaning                                          |
+| ----------------------------- | ------- | ------------------------------------------------ |
+| `API_RATE_LIMIT_USER_PER_MIN` | `600`   | Requests per minute per signed-in user           |
+| `API_RATE_LIMIT_IP_PER_MIN`   | `300`   | Requests per minute per anonymous client address |
+
+`0` turns that ceiling off. The counters live in each API process's memory and reset every minute, so they cost no database write and keep working while Postgres is down; with several replicas behind a load balancer each replica counts on its own, so a client can make up to that many times the limit. Anonymous traffic from behind one office NAT address (or one IPv6 /64) shares one budget: people opening the sign-in or invitation pages at the same moment from one office may see a retry if they exceed it together, which is unlikely at the default. Signed-in users never share a budget. Set `TRUST_PROXY` correctly, or every client behind your reverse proxy counts as the proxy's address.
+
 ### Invitation rate limits
 
 Invitations (`AUTH-005`) are rate-limited like the other auth endpoints (`AUTH-001`). The limits are fixed in code (`apps/api/src/routes/invitation-rate-limits.ts`); a refused request gets `429 Too Many Requests` (`application/problem+json`, code `RATE_LIMIT_EXCEEDED`) with a `Retry-After` header.

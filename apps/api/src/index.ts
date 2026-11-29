@@ -97,6 +97,10 @@ async function bootstrap() {
     timeChainKey: env.TIME_CHAIN_KEY,
     nodeEnv: env.NODE_ENV,
     trustProxy: env.TRUST_PROXY,
+    globalRateLimit: {
+      userPerMinute: env.API_RATE_LIMIT_USER_PER_MIN,
+      ipPerMinute: env.API_RATE_LIMIT_IP_PER_MIN,
+    },
     config: {
       nodeEnv: env.NODE_ENV,
       appUrl: env.APP_URL,
