@@ -356,6 +356,21 @@ describe.skipIf(!hasBusinessEdition)(
       if (base) await base.close();
     });
 
+    it("answers a malformed JSON body with 400 MALFORMED_JSON", async () => {
+      const res = await app.request("/v1/sso/config", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer token_${admin.id}`,
+        },
+        body: "{bad",
+      });
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { code: string; detail: string };
+      expect(body.code).toBe("MALFORMED_JSON");
+      expect(body.detail).toBe("Request body must be valid JSON");
+    });
+
     it("requires a client secret for the first configuration", async () => {
       const res = await saveConfig({});
       expect(res.status).toBe(400);

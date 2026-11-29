@@ -129,6 +129,8 @@ describe("typed route errors against Postgres", () => {
     ["POST", "/v1/documents/payslips/bulk"],
     ["POST", "/v1/documents/templates"],
     ["POST", `/v1/documents/templates/${unknownId}/render`],
+    ["PATCH", "/v1/settings/security"],
+    ["POST", "/v1/org/setup-wizard"],
   ];
 
   it.each(malformedJsonRoutes)(

@@ -15,6 +15,7 @@ import {
   type SsoConfigRow,
 } from "@librehr/db";
 import type { EeApiExtension, EeExtensionContext } from "../extension.js";
+import { readJsonBody } from "../json-body.js";
 import { registerAuthorizeRoute } from "./authorize.js";
 import { registerCallbackRoute } from "./callback.js";
 import { createOidcDiscovery, type OidcDiscovery } from "./discovery.js";
@@ -111,8 +112,9 @@ function registerSsoRoutes(router: Hono, context: EeExtensionContext): void {
       );
     }
 
-    const body = await c.req.json();
-    const parsed = SaveSsoConfigRequestSchema.safeParse(body);
+    const parsed = SaveSsoConfigRequestSchema.safeParse(
+      await readJsonBody(c, createError),
+    );
 
     if (!parsed.success) {
       return c.json(
