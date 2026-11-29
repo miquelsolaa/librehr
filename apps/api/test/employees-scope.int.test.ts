@@ -6,6 +6,7 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
+import { sealColumn } from "@librehr/db";
 import { createApp } from "../src/app.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
 
@@ -166,6 +167,44 @@ describe("employees API scope", () => {
           AND resource_id = ${a.auditor.employeeId}
         ORDER BY created_at DESC LIMIT 1`;
       expect(entry?.metadata.ip).toBe("198.51.100.20");
+    });
+
+    it("answers a generic 500 when a national id was copied from another employee's row (EMP-004)", async () => {
+      const reveal = (employeeId: string) =>
+        app.request(`/v1/employees/${employeeId}/reveal`, {
+          method: "POST",
+          headers: as(a.admin, true),
+          body: JSON.stringify({ field: "nationalId" }),
+        });
+      const sealed = sealColumn("12345678Z", {
+        table: "employees",
+        column: "national_id_encrypted",
+        organizationId: a.orgId,
+        rowId: a.manager.employeeId,
+      });
+      await db.sql`UPDATE employees SET national_id_encrypted = ${sealed}
+        WHERE id IN (${a.manager.employeeId}, ${a.peer.employeeId})`;
+
+      const own = await reveal(a.manager.employeeId);
+      expect(own.status).toBe(200);
+      expect(await own.json()).toEqual({
+        field: "nationalId",
+        value: "12345678Z",
+      });
+
+      const copied = await reveal(a.peer.employeeId);
+      expect(copied.status).toBe(500);
+      const body = await copied.text();
+      expect(JSON.parse(body)).toMatchObject({
+        code: "INTERNAL_ERROR",
+        detail: "An unexpected internal server error occurred",
+      });
+      expect(body).not.toContain("12345678Z");
+      expect(body).not.toContain("national_id");
+      expect(body).not.toContain("ENVELOPE");
+
+      await db.sql`UPDATE employees SET national_id_encrypted = 'v1:ciphertext'
+        WHERE id IN (${a.manager.employeeId}, ${a.peer.employeeId})`;
     });
 
     it("forbids an employee reading a colleague's profile", async () => {
