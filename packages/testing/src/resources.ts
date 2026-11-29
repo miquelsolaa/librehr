@@ -28,6 +28,25 @@ export interface TenantResources {
   tokenId: string;
 }
 
+/**
+ * Tenant-unique labels that {@link seedTenantResources} gives its rows. The
+ * authorization matrices treat them as leak markers, so a cross-tenant
+ * response that carries only names (no ids) is still caught.
+ *
+ * @example
+ * tenantResourceLabels(org.orgId).department; // "Fixture dept 1a2b3c4d"
+ */
+export function tenantResourceLabels(orgId: string) {
+  const tag = orgId.slice(0, 8);
+  return {
+    department: `Fixture dept ${tag}`,
+    location: `Fixture office ${tag}`,
+    leaveTypeCode: `fixture-${tag}`,
+    customFieldCode: `fixture_${tag}`,
+    shiftCode: `FX${tag}`,
+  };
+}
+
 async function insertId(query: Promise<{ id: string }[]>): Promise<string> {
   const [row] = await query;
   if (!row) throw new Error("fixture insert returned no row");
@@ -48,14 +67,14 @@ export async function seedTenantResources(
   org: ScopedOrgFixture,
 ): Promise<TenantResources> {
   const o = org.orgId;
-  const tag = o.slice(0, 8);
+  const labels = tenantResourceLabels(o);
   const departmentId = await insertId(sql`
     INSERT INTO departments (organization_id, name, lead_employee_id)
-    VALUES (${o}, ${`Fixture dept ${tag}`}, ${org.manager.employeeId})
+    VALUES (${o}, ${labels.department}, ${org.manager.employeeId})
     RETURNING id`);
   const locationId = await insertId(sql`
     INSERT INTO locations (organization_id, name, region, city)
-    VALUES (${o}, ${`Fixture office ${tag}`}, 'CT', 'Girona') RETURNING id`);
+    VALUES (${o}, ${labels.location}, 'CT', 'Girona') RETURNING id`);
   const holidayCalendarId = await insertId(sql`
     INSERT INTO holiday_calendars (organization_id, location_id, year)
     VALUES (${o}, ${locationId}, 2030) RETURNING id`);
@@ -65,7 +84,7 @@ export async function seedTenantResources(
     RETURNING id`);
   const leaveTypeId = await insertId(sql`
     INSERT INTO leave_types (organization_id, name, code)
-    VALUES (${o}, 'Fixture leave', ${`fixture-${tag}`}) RETURNING id`);
+    VALUES (${o}, 'Fixture leave', ${labels.leaveTypeCode}) RETURNING id`);
   const leaveRequestId = await insertId(sql`
     INSERT INTO leave_requests
       (organization_id, employee_id, leave_type_id, start_date, end_date, working_days)
@@ -83,10 +102,10 @@ export async function seedTenantResources(
     VALUES (${o}, ${checklistTemplateId}, 'Fixture task')`;
   const customFieldId = await insertId(sql`
     INSERT INTO custom_field_definitions (organization_id, name, code, field_type)
-    VALUES (${o}, 'Fixture field', ${`fixture_${tag}`}, 'text') RETURNING id`);
+    VALUES (${o}, 'Fixture field', ${labels.customFieldCode}, 'text') RETURNING id`);
   const documentId = await insertId(sql`
     INSERT INTO documents (organization_id, employee_id, title, category, created_by_id)
-    VALUES (${o}, ${org.report.employeeId}, 'Fixture document', 'contract', ${org.admin.id})
+    VALUES (${o}, ${org.report.employeeId}, 'Fixture document', 'contracts', ${org.admin.id})
     RETURNING id`);
   await sql`
     INSERT INTO document_versions
@@ -95,14 +114,14 @@ export async function seedTenantResources(
             'application/pdf', 4, ${"0".repeat(64)}, ${org.admin.id})`;
   const documentTemplateId = await insertId(sql`
     INSERT INTO document_templates (organization_id, name, category, content, created_by_id)
-    VALUES (${o}, 'Fixture template', 'contract', 'Hello {{firstName}}', ${org.admin.id})
+    VALUES (${o}, 'Fixture template', 'contracts', 'Hello {{firstName}}', ${org.admin.id})
     RETURNING id`);
   const scheduleId = await insertId(sql`
     INSERT INTO schedules (organization_id, name)
     VALUES (${o}, 'Fixture schedule') RETURNING id`);
   const shiftTemplateId = await insertId(sql`
     INSERT INTO shift_templates (organization_id, name, code, start_time, end_time)
-    VALUES (${o}, 'Fixture shift', ${`FX${tag}`}, '08:00', '16:00') RETURNING id`);
+    VALUES (${o}, 'Fixture shift', ${labels.shiftCode}, '08:00', '16:00') RETURNING id`);
   const shiftPatternId = await insertId(sql`
     INSERT INTO shift_patterns (organization_id, name, cycle_days)
     VALUES (${o}, 'Fixture pattern', 1) RETURNING id`);
