@@ -3,6 +3,7 @@ import {
   getTestDatabase,
   seedScopedOrg,
   seedTenantResources,
+  tenantResourceLabels,
   type FixturePerson,
   type ScopedOrgFixture,
   type TenantResources,
@@ -101,7 +102,13 @@ export interface EndpointSpec<C extends MatrixContext> {
   crossTenant: readonly CrossTenantCase<C>[];
 }
 
-/** Strings that identify tenant B: org, people, employees, emails, rows. */
+/**
+ * Strings that identify tenant B: org id, name and slug, people, employees,
+ * emails, row ids and the tenant-unique row labels. Person display names are
+ * not markers: both tenants share "Fixture report" etc. on purpose (the bulk
+ * payslip matrix relies on it), so a names-only person leak is caught by the
+ * email and id markers that every person payload carries.
+ */
 export function tenantMarkers(
   tenant: ScopedOrgFixture,
   resources?: TenantResources,
@@ -109,7 +116,10 @@ export function tenantMarkers(
   const people = PERSONAS.map((p) => tenant[p]);
   return [
     tenant.orgId,
+    tenant.orgName,
+    tenant.orgSlug,
     ...people.flatMap((p) => [p.id, p.employeeId, p.email]),
+    ...Object.values(tenantResourceLabels(tenant.orgId)),
     ...(resources ? Object.values(resources) : []),
   ];
 }

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import type {
-  FixturePerson,
-  FixtureRole,
-  ScopedOrgFixture,
+import {
+  tenantResourceLabels,
+  type FixturePerson,
+  type FixtureRole,
+  type ScopedOrgFixture,
 } from "@librehr/testing";
 import {
   describeEndpoint,
@@ -30,6 +31,8 @@ function fakeOrg(label: string): ScopedOrgFixture {
   });
   return {
     orgId,
+    orgName: `Fixture ${label}`,
+    orgSlug: `${label}-${orgId.slice(0, 8)}`,
     admin: person("admin", "admin"),
     manager: person("manager", "manager"),
     report: person("report", "employee"),
@@ -73,7 +76,10 @@ describe("expectNoLeak", () => {
     expect(markers).toContain(b.orgId);
     expect(markers).toContain(b.report.employeeId);
     expect(markers).toContain(b.peer.email);
-    expect(markers).toHaveLength(1 + PERSONAS.length * 3);
+    expect(markers).toContain(b.orgName);
+    expect(markers).toContain(b.orgSlug);
+    expect(markers).toContain(tenantResourceLabels(b.orgId).department);
+    expect(markers).toHaveLength(3 + PERSONAS.length * 3 + 5);
   });
 
   it("fails when a response contains another tenant's identifier", () => {

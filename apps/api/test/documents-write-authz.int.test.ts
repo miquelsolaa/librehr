@@ -234,6 +234,7 @@ describe("document write authorization matrix", () => {
       route: "/v1/documents/templates",
       path: () => "/v1/documents/templates",
       // Pinned: any member may list templates (no permission check today).
+      // Role rule tracked in https://github.com/miquelsolaa/librehr/issues/295
       allow: PERSONAS,
       deny: [],
       success: {
