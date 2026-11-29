@@ -751,9 +751,17 @@ export function createEmployeeRoutes(
         const emp = await employeeRepo.findById(tx, employeeId);
         if (!emp) return null;
 
+        // TIM-010: the PIN is a clock-in credential, so besides the employee
+        // only someone who may edit their record sets it (ADM-001).
         const isSelf = emp.userId === user.id;
-        const isAdminOrHr = user.role === "admin" || user.role === "hr";
-        if (!isSelf && !isAdminOrHr) {
+        if (
+          !isSelf &&
+          !canOnEmployee(
+            await resolvePolicyContext(c, tx),
+            "employee.write",
+            emp,
+          )
+        ) {
           return "FORBIDDEN";
         }
 
