@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import { createProblemDetails, type ProblemDetails } from "@librehr/contracts";
 import { EncryptedColumnError } from "@librehr/db";
 import { AppError } from "../errors/index.js";
+import { logPath } from "../lib/log-path.js";
 import { logger } from "./logger.js";
 
 function problemResponse(problem: ProblemDetails) {
@@ -108,7 +109,7 @@ export const errorHandler: ErrorHandler = (err, c) => {
   logger.error({
     requestId: traceId,
     method: c.req.method,
-    path: c.req.path,
+    path: logPath(c),
     errorName: err.name,
     errorCode: typeof code === "string" ? code : undefined,
   });
