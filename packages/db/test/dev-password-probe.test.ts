@@ -32,10 +32,11 @@ describe("development password probe", () => {
       throw pgError("28P01");
     });
     const probes = await probeDevPasswordLogins(DATABASE_URL, login);
-    expect(login).toHaveBeenCalledTimes(2);
+    expect(login).toHaveBeenCalledTimes(3);
     expect(probes).toEqual([
       { role: "librehr_app", outcome: "accepted" },
       { role: "librehr_owner", outcome: "rejected" },
+      { role: "librehr_worker", outcome: "rejected" },
     ]);
     const check = devPasswordCheck(probes);
     expect(check.status).toBe("fail");
@@ -60,8 +61,22 @@ describe("development password probe", () => {
         code: "ECONNREFUSED",
       });
     });
-    expect(probes.map((p) => p.outcome)).toEqual(["unknown", "unknown"]);
+    expect(probes.map((p) => p.outcome)).toEqual([
+      "unknown",
+      "unknown",
+      "unknown",
+    ]);
     expect(devPasswordCheck(probes).status).toBe("warn");
+  });
+
+  it("flags a worker role that still accepts the dev password", async () => {
+    const probes = await probeDevPasswordLogins(DATABASE_URL, async (url) => {
+      if (new URL(url).username === "librehr_worker") return;
+      throw pgError("28P01");
+    });
+    const check = devPasswordCheck(probes);
+    expect(check.status).toBe("fail");
+    expect(check.message).toContain("librehr_worker");
   });
 
   it("fails even if another role could not be checked", () => {

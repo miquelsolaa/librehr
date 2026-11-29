@@ -12,8 +12,15 @@
 /** The password of the development compose file and of migration 0015. */
 export const DEV_PASSWORD = "librehr_dev_password";
 
-/** Roles that may have been created with {@link DEV_PASSWORD}. */
-export const DEV_PASSWORD_ROLES = ["librehr_app", "librehr_owner"] as const;
+/**
+ * Roles that may have been created with {@link DEV_PASSWORD}: the example env
+ * files set it for every login role, including the worker's.
+ */
+export const DEV_PASSWORD_ROLES = [
+  "librehr_app",
+  "librehr_owner",
+  "librehr_worker",
+] as const;
 
 export type LoginOutcome = "accepted" | "rejected" | "unknown";
 

@@ -49,8 +49,8 @@ It is superseded as follows:
   puts every restricted table back to the privileges the migrations before it
   intended.
 - `pnpm run doctor`, with `NODE_ENV=production`, tries to sign in as
-  `librehr_app` and `librehr_owner` with the development password and fails
-  if the server accepts it (`packages/db/src/dev-password-probe.ts`). A
+  `librehr_app`, `librehr_owner` and `librehr_worker` with the development
+  password and fails if the server accepts it (`packages/db/src/dev-password-probe.ts`). A
   migration cannot do this check: reading or changing passwords needs
   superuser rights.
 

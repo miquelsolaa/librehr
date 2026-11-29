@@ -104,9 +104,11 @@ takes no lock on tenant rows.
 A migration cannot read or change passwords, so check the roles yourself:
 
 1. Run `pnpm run doctor` with the production `DATABASE_URL` and
-   `NODE_ENV=production`. It tries to sign in as `librehr_app` and
-   `librehr_owner` with the development password on the configured server and
-   fails if either login works (or the server trusts every login).
+   `NODE_ENV=production`. It tries to sign in as `librehr_app`,
+   `librehr_owner` and `librehr_worker` with the development password on the
+   configured server and fails if any of those logins works (or the server
+   trusts every login). An install that copied `.env.example` created
+   `librehr_worker` with `LIBREHR_WORKER_PASSWORD=librehr_dev_password`.
 2. If it fails, choose a new password (`openssl rand -hex 32`) and set it as
    the bootstrap superuser with psql's `\password` command, which asks for it
    twice and sends it hashed, so it never reaches the server log or your shell
@@ -120,9 +122,13 @@ A migration cannot read or change passwords, so check the roles yourself:
    ```
 
    Outside compose, connect `psql` as the bootstrap superuser instead. Do the
-   same for `librehr_owner` if doctor names it. Then put the new password in
-   `LIBREHR_APP_PASSWORD` (or `LIBREHR_OWNER_PASSWORD`) and in the database
-   URLs that use it, restart `api` and `worker`, and run doctor again.
+   same for every other role doctor names (`\password librehr_owner`,
+   `\password librehr_worker`; avoid `ALTER ROLE librehr_worker PASSWORD '...'`,
+   which sends the password in clear text to the server log). Then put the new
+   password in `LIBREHR_APP_PASSWORD` (or `LIBREHR_OWNER_PASSWORD`,
+   `LIBREHR_WORKER_PASSWORD`) and in the database URLs that use it
+   (`WORKER_DATABASE_URL` for `librehr_worker`), restart `api` and `worker`,
+   and run doctor again.
 
 From this release a unit test rejects any new migration that sets a role
 password from a literal or swallows every error with `WHEN OTHERS THEN NULL`
