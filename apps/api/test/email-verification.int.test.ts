@@ -10,6 +10,7 @@ import { TokenRepository, hashBearerToken, withTenant } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
 import type { MeResponse, ProblemDetails } from "@librehr/contracts";
 import { createApp } from "../src/app.js";
+import { deriveSetupToken } from "../src/lib/setup-token.js";
 import { BetterAuthAdapter } from "../src/adapters/better-auth.js";
 import { hashPassword } from "../src/lib/password.js";
 import type { MailMessage, MailPort } from "../src/ports/mail.js";
@@ -142,20 +143,28 @@ describe("email verification (AUTH-001)", () => {
 
     // The first run: the wizard creates org A and its admin.
     const before = sent.length;
-    const wizard = await post("/v1/org/setup-wizard", {
-      orgName: "Verify A",
-      orgSlug: "verify-a",
-      adminName: "Setup Admin",
-      adminEmail,
-      adminPassword: password,
-      defaultLocale: "es",
-      timezone: "Europe/Madrid",
-      legalEntityName: "Verify A SL",
-      legalEntityCif: "B00000000",
-      locationName: "HQ",
-      locationCity: "Barcelona",
-      locationRegion: "Catalonia",
-    });
+    const wizard = await post(
+      "/v1/org/setup-wizard",
+      {
+        orgName: "Verify A",
+        orgSlug: "verify-a",
+        adminName: "Setup Admin",
+        adminEmail,
+        adminPassword: password,
+        defaultLocale: "es",
+        timezone: "Europe/Madrid",
+        legalEntityName: "Verify A SL",
+        legalEntityCif: "B00000000",
+        locationName: "HQ",
+        locationCity: "Barcelona",
+        locationRegion: "Catalonia",
+      },
+      {
+        "X-Setup-Token": deriveSetupToken(
+          "a-secure-test-secret-with-at-least-32-characters",
+        ),
+      },
+    );
     expect(wizard.status).toBe(200);
     orgA = ((await wizard.json()) as { organizationId: string }).organizationId;
     const link = await linkSentTo(adminEmail, before);

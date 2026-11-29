@@ -14,6 +14,11 @@ import { SmtpMailAdapter } from "./adapters/mail-smtp.js";
 import { logger } from "./middleware/logger.js";
 import { isSsoEnforcementActive } from "./lib/sso-enforcement.js";
 
+const SETUP_INSTRUCTIONS =
+  "Instance not set up: open /setup in the web app and enter the setup token. " +
+  "Print it with `docker compose exec api node --import tsx apps/api/src/cli/setup-token.ts` " +
+  "(or `pnpm --filter @librehr/api setup-token` from a source checkout).";
+
 async function bootstrap() {
   const env = loadEnv();
   // loadEnv resolves ENVELOPE_MASTER_KEY_FILE into env only; hand the key to
@@ -94,6 +99,7 @@ async function bootstrap() {
     mailPort,
     storagePort,
     sessionSecret: env.SESSION_SECRET,
+    setupToken: env.SETUP_TOKEN,
     timeChainKey: env.TIME_CHAIN_KEY,
     nodeEnv: env.NODE_ENV,
     trustProxy: env.TRUST_PROXY,
@@ -105,6 +111,22 @@ async function bootstrap() {
       webhooksAllowPrivate: env.WEBHOOKS_ALLOW_PRIVATE,
     },
   });
+
+  // ORG-001: until the wizard has run, tell the operator how to read the
+  // setup token. The token itself is a secret and is never logged.
+  try {
+    const [row] = await sql<{ exists: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM organizations) AS "exists"
+    `;
+    if (row?.exists !== true) {
+      logger.warn({ msg: SETUP_INSTRUCTIONS });
+    }
+  } catch (err) {
+    logger.warn({
+      msg: "Could not check whether the instance is set up",
+      err: String(err),
+    });
+  }
 
   // 5. Start HTTP server
   serve(

@@ -36,7 +36,8 @@
     "lint": "eslint src test",
     "test": "vitest run --exclude '**/*.int.test.ts'",
     "test:int": "vitest run int.test.ts --fileParallelism=false",
-    "start": "node --import tsx src/index.ts"
+    "start": "node --import tsx src/index.ts",
+    "setup-token": "tsx src/cli/setup-token.ts"
   },
   "optionalDependencies": {
     "@librehr/ee": "workspace:*"

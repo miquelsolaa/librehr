@@ -4,6 +4,7 @@ import { hashBearerToken, withTenant } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
+import { TEST_SETUP_TOKEN, setupTokenHeaders } from "./support/setup-token.js";
 import { BetterAuthAdapter } from "../src/adapters/better-auth.js";
 import { hashPassword, verifyPassword } from "../src/lib/password.js";
 
@@ -14,7 +15,7 @@ describe("password creation and invitation acceptance", () => {
   const post = (path: string, body: unknown) =>
     app.request(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...setupTokenHeaders },
       body: JSON.stringify(body),
     });
   beforeAll(async () => {
@@ -28,6 +29,7 @@ describe("password creation and invitation acceptance", () => {
     app = createApp({
       sql: await db.appSql(),
       rateLimitStore: isolatedRateLimitStore(await db.appSql()),
+      setupToken: TEST_SETUP_TOKEN,
       authPort: new BetterAuthAdapter(await db.appSql()),
     });
   }, 30000);

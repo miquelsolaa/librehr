@@ -96,6 +96,12 @@ export type CreateLegalEntityRequest = z.infer<
   typeof CreateLegalEntityRequestSchema
 >;
 
+/**
+ * Request header that carries the one-time setup token of the first-run
+ * wizard (ORG-001). The token is not part of the request body.
+ */
+export const SETUP_TOKEN_HEADER = "X-Setup-Token";
+
 export const SetupWizardRequestSchema = z.object({
   orgName: z
     .string()

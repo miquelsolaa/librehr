@@ -1181,7 +1181,12 @@ registry.registerPath({
   method: "post",
   path: "/v1/org/setup-wizard",
   summary: "Bootstrap initial organization and admin (First-run wizard)",
+  description:
+    "Requires the operator's one-time setup token in the `X-Setup-Token` header (ORG-001). The token is checked before the body: a missing or wrong token gets 403 `SETUP_TOKEN_INVALID` and counts against the per-client rate limit. Operators print it with the `setup-token` CLI; see docs/guides/self-hosting.md.",
   request: {
+    headers: z.object({
+      "X-Setup-Token": z.string(),
+    }),
     body: {
       content: { "application/json": { schema: SetupWizardRequestSchema } },
     },
@@ -1197,6 +1202,23 @@ registry.registerPath({
           }),
         },
       },
+    },
+    400: {
+      description: "Invalid request body",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Missing or wrong setup token (`SETUP_TOKEN_INVALID`)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description:
+        "The instance already has an organization (`SETUP_ALREADY_COMPLETED`)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    429: {
+      description: "Too many attempts from this client",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });
@@ -3057,9 +3079,11 @@ export class LibreHrApiClient {
     });
   }
 
-  async runSetupWizard(data: SetupWizardRequest): Promise<{ success: boolean; organizationId: string }> {
+  // ORG-001: the operator's setup token travels in a header, not the body.
+  async runSetupWizard(data: SetupWizardRequest, setupToken: string): Promise<{ success: boolean; organizationId: string }> {
     return this.request<{ success: boolean; organizationId: string }>('/v1/org/setup-wizard', {
       method: 'POST',
+      headers: { 'X-Setup-Token': setupToken },
       body: JSON.stringify(data),
     });
   }

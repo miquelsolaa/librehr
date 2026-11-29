@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
-import { Hono } from "hono";
+import { Hono, type Context, type MiddlewareHandler, type Next } from "hono";
 import type { Sql } from "postgres";
 import {
   createProblemDetails,
+  SETUP_TOKEN_HEADER,
   SetupWizardRequestSchema,
 } from "@librehr/contracts";
 import {
@@ -11,9 +12,14 @@ import {
   AuditRepository,
   type TenantTx,
 } from "@librehr/db";
-import { ConflictError, UnauthorizedError } from "../errors/index.js";
+import {
+  ConflictError,
+  ForbiddenError,
+  UnauthorizedError,
+} from "../errors/index.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
+import { setupTokenMatches } from "../lib/setup-token.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import type { MailPort } from "../ports/mail.js";
 import {
@@ -45,6 +51,11 @@ export function createSetupRoutes(
   sql: Sql,
   options: {
     rateLimitStore: RateLimitStore;
+    /**
+     * The operator's setup token (lib/setup-token.ts). Null keeps the wizard
+     * closed: every request is refused.
+     */
+    setupToken: string | null;
     trustProxy?: number | undefined;
     /** Sends the admin's email verification link (AUTH-001). */
     mailPort?: MailPort | undefined;
@@ -64,7 +75,24 @@ export function createSetupRoutes(
     trustProxy: options.trustProxy,
   });
 
-  router.post("/org/setup-wizard", setupRateLimiter, async (c) => {
+  // After the rate limiter, so every wrong token uses up the client's budget,
+  // and before the body is read, so a caller without the token learns
+  // nothing about validation or the instance's state.
+  const requireSetupToken = async (c: Context, next: Next): Promise<void> => {
+    if (
+      !setupTokenMatches(c.req.header(SETUP_TOKEN_HEADER), options.setupToken)
+    )
+      throw new ForbiddenError({
+        code: "SETUP_TOKEN_INVALID",
+        detail: "A valid setup token is required to run the setup wizard",
+      });
+    await next();
+  };
+
+  const setupGate: MiddlewareHandler = (c, next) =>
+    setupRateLimiter(c, () => requireSetupToken(c, next));
+
+  router.post("/org/setup-wizard", setupGate, async (c) => {
     const body = await c.req.json();
     const parse = SetupWizardRequestSchema.safeParse(body);
     if (!parse.success) {
@@ -218,6 +246,8 @@ export function createSetupRoutes(
           slug: data.orgSlug,
           location: data.locationName,
           employeeId: emp.id,
+          // The token itself is never stored or logged.
+          setupTokenVerified: true,
         },
       });
       return userId;
