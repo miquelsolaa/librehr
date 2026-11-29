@@ -88,7 +88,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
 
    Generate each secret separately (never reuse one value for two variables).
    Database role passwords (`POSTGRES_PASSWORD`, `LIBREHR_OWNER_PASSWORD`,
-   `LIBREHR_APP_PASSWORD`) are placed inside `postgres://user:password@host`
+   `LIBREHR_APP_PASSWORD`, `LIBREHR_WORKER_PASSWORD`) are placed inside `postgres://user:password@host`
    URLs, so generate them as hex, which is URL-safe:
 
    ```bash
@@ -102,22 +102,23 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    start with an unparseable database URL (the error names the variable, never
    its value).
 
-   | Variable                 | Required | Purpose                                                                                                                           |
-   | ------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
-   | `POSTGRES_PASSWORD`      | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
-   | `LIBREHR_OWNER_PASSWORD` | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker (hex)                                                       |
-   | `LIBREHR_APP_PASSWORD`   | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
-   | `BETTER_AUTH_SECRET`     | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
-   | `SESSION_SECRET`         | yes      | Signs two-factor sign-in challenges                                                                                               |
-   | `ENVELOPE_MASTER_KEY`    | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
-   | `TIME_CHAIN_KEY`         | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
-   | `BETTER_AUTH_URL`        | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
-   | `APP_URL`                | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
-   | `DOMAIN`                 | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                               |
-   | `PUBLIC_API_URL`         | no       | Browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
-   | `SMTP_HOST`              | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                 |
-   | `SCHEDULER_*`            | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                              |
-   | `STORAGE_LOCAL_DIR`      | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up            |
+   | Variable                  | Required | Purpose                                                                                                                           |
+   | ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+   | `POSTGRES_PASSWORD`       | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
+   | `LIBREHR_OWNER_PASSWORD`  | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker (hex)                                                       |
+   | `LIBREHR_APP_PASSWORD`    | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
+   | `LIBREHR_WORKER_PASSWORD` | yes      | `librehr_worker` role: runtime role for worker job handlers; inherits `librehr_app` plus a few export grants, bound by RLS (hex)  |
+   | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
+   | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges                                                                                               |
+   | `ENVELOPE_MASTER_KEY`     | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
+   | `TIME_CHAIN_KEY`          | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
+   | `BETTER_AUTH_URL`         | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
+   | `APP_URL`                 | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
+   | `DOMAIN`                  | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                               |
+   | `PUBLIC_API_URL`          | no       | Browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
+   | `SMTP_HOST`               | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                 |
+   | `SCHEDULER_*`             | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                              |
+   | `STORAGE_LOCAL_DIR`       | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up            |
 
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser

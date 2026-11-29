@@ -4,6 +4,58 @@ interface DoctorCheck {
   message: string;
 }
 
+interface WorkerRoleRow {
+  superuser: boolean;
+  bypassrls: boolean;
+  member_of_app: boolean;
+  member_of_owner: boolean;
+  owned_objects: number;
+}
+
+const WORKER_ROLE_CHECK = "Worker database role";
+
+/**
+ * librehr_worker (sec-db finding 1, migration 0051) must exist and be a plain
+ * RLS-bound role: no superuser, no BYPASSRLS, not the owner of any object or
+ * database and not a member of librehr_owner, or worker job handlers could
+ * lift the append-only and RLS protections.
+ */
+function checkWorkerRole(row: WorkerRoleRow | undefined): DoctorCheck {
+  if (!row) {
+    return {
+      name: WORKER_ROLE_CHECK,
+      status: "warn",
+      message:
+        "librehr_worker does not exist; run infra/scripts/create-worker-role.sh as the bootstrap superuser (docs/guides/upgrading.md)",
+    };
+  }
+  const problems: string[] = [];
+  if (row.superuser) problems.push("is a superuser");
+  if (row.bypassrls) problems.push("has BYPASSRLS");
+  if (row.owned_objects > 0) problems.push("owns database objects");
+  if (row.member_of_owner) problems.push("is a member of librehr_owner");
+  if (problems.length > 0) {
+    return {
+      name: WORKER_ROLE_CHECK,
+      status: "fail",
+      message: `librehr_worker ${problems.join(", ")}; re-run infra/scripts/create-worker-role.sh`,
+    };
+  }
+  if (!row.member_of_app) {
+    return {
+      name: WORKER_ROLE_CHECK,
+      status: "fail",
+      message:
+        "librehr_worker does not inherit librehr_app; run infra/scripts/create-worker-role.sh",
+    };
+  }
+  return {
+    name: WORKER_ROLE_CHECK,
+    status: "pass",
+    message: "librehr_worker exists, is bound by RLS and owns nothing",
+  };
+}
+
 async function runDoctor(): Promise<void> {
   process.stdout.write("Running LibreHR Environment & Health Doctor...\n\n");
   const checks: DoctorCheck[] = [];
@@ -48,14 +100,14 @@ async function runDoctor(): Promise<void> {
     "postgres://librehr:librehr_dev_password@localhost:5432/librehr";
   try {
     const postgresModule =
-      (await import("../../packages/db/node_modules/postgres/cjs/src/index.js").catch(
+      (await import("../../packages/db/node_modules/postgres/src/index.js").catch(
         () => null,
       )) as {
         default?: (
           url: string,
           opts?: unknown,
         ) => {
-          (query: TemplateStringsArray): Promise<[{ server_version: string }]>;
+          <Row>(query: TemplateStringsArray): Promise<Row[]>;
           end: (opts?: unknown) => Promise<void>;
         };
       } | null;
@@ -72,12 +124,28 @@ async function runDoctor(): Promise<void> {
         idle_timeout: 1,
       });
       try {
-        const [pgVer] = await sql`SHOW server_version;`;
+        const [pgVer] = await sql<{
+          server_version: string;
+        }>`SHOW server_version;`;
         checks.push({
           name: "PostgreSQL Connection",
           status: "pass",
-          message: `Connected to PostgreSQL (${pgVer.server_version})`,
+          message: `Connected to PostgreSQL (${pgVer?.server_version ?? "unknown"})`,
         });
+        // pg_roles, pg_class, pg_proc and pg_database are readable by any role.
+        const [workerRole] = await sql<WorkerRoleRow>`
+          SELECT r.rolsuper AS superuser,
+                 r.rolbypassrls AS bypassrls,
+                 CASE WHEN EXISTS (SELECT FROM pg_roles WHERE rolname = 'librehr_app')
+                   THEN pg_has_role(r.oid, 'librehr_app', 'USAGE') ELSE false END AS member_of_app,
+                 CASE WHEN EXISTS (SELECT FROM pg_roles WHERE rolname = 'librehr_owner')
+                   THEN pg_has_role(r.oid, 'librehr_owner', 'MEMBER') ELSE false END AS member_of_owner,
+                 ((SELECT count(*) FROM pg_class WHERE relowner = r.oid)
+                   + (SELECT count(*) FROM pg_proc WHERE proowner = r.oid)
+                   + (SELECT count(*) FROM pg_namespace WHERE nspowner = r.oid)
+                   + (SELECT count(*) FROM pg_database WHERE datdba = r.oid))::int AS owned_objects
+          FROM pg_roles r WHERE r.rolname = 'librehr_worker'`;
+        checks.push(checkWorkerRole(workerRole));
       } catch {
         checks.push({
           name: "PostgreSQL Database",
