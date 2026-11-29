@@ -158,6 +158,46 @@ A backup is only proven by restoring it. At least every quarter:
    application shows the data.
 3. Record the date, the backup used, how long it took and any problem.
 
+The project runs the same drill automatically
+(`.github/workflows/nightly-restore-test.yml`): every night, on demand, and on
+pull requests to `main` that change `infra/scripts/`, `infra/postgres/` or the
+migrations. It builds the production images, starts the compose stack with
+throwaway secrets and seeds it through the public API
+(`infra/scripts/ci/seed-via-api.sh`: the setup wizard with its token, an
+employee with an encrypted national id, a clock-in, an uploaded document and a
+leave request). It then runs `backup.sh`, destroys the stack and its volumes
+(`down -v`), starts an empty Postgres with the same `.env`, runs `restore.sh`
+and starts the stack again. `infra/scripts/ci/verify-drill.sh` then requires
+that:
+
+- every table in `public` holds the same rows as before the backup;
+- `verify-restore.sql` passes;
+- `/readyz` answers through Caddy and the administrator can sign in;
+- the document downloads byte for byte;
+- the national id decrypts;
+- an `audit.verify-chain` run reports the time chain as `verified`.
+
+The job summary shows row counts only, and the container logs it prints on
+failure have the generated secrets removed.
+
+You can run the same scripts against a throwaway stack of your own. Start a
+fresh stack under its own compose project, then run, from the repository root:
+
+```bash
+export LIBREHR_COMPOSE="docker compose -p librehr-drill --env-file drill.env -f infra/compose/docker-compose.yml"
+./infra/scripts/ci/seed-via-api.sh ./drill-state
+./infra/scripts/backup.sh ./drill-backups
+$LIBREHR_COMPOSE down -v && $LIBREHR_COMPOSE up -d --wait postgres
+./infra/scripts/restore.sh ./drill-backups/librehr_backup_*.tar
+$LIBREHR_COMPOSE up -d --wait
+./infra/scripts/ci/verify-drill.sh ./drill-state
+```
+
+The seed script needs a stack with no organization yet. It reaches the stack
+at `https://librehr.localhost` (set `DRILL_DOMAIN` to change it), so set
+`DOMAIN` in `drill.env` to the same name. Never point these scripts at a
+production stack: `down -v` deletes its volumes.
+
 `pnpm run doctor` (from a source checkout) also connects to `DATABASE_URL`
 and fails if a tenant table lacks enabled and forced row-level security. It
 prints the host and database, never the password.
