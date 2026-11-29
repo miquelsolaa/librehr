@@ -1037,7 +1037,7 @@
     "acknowledge": "Confirmar recepción",
     "documentTitlePlaceholder": "p. ej., Contrato de trabajo 2026",
     "audienceScope": "Destinatarios",
-    "fileHint": "Máximo 15 MB. Formatos admitidos: PDF, PNG, JPEG, TIFF, DOCX, XLSX.",
+    "fileHint": "Máx. 15 MB. Formatos admitidos: PDF, PNG, JPEG, WebP, DOCX.",
     "bulkFilesSelected": "{count, plural, one {# archivo seleccionado} other {# archivos seleccionados}}. Los nombres de archivo pueden incluir el DNI/NIE (p. ej., 12345678Z-2026-03.pdf) o el nombre de la persona empleada.",
     "bulkDryRun": "Probar asignación (simulación)",
     "bulkTotalFiles": "Total de archivos",
@@ -1049,7 +1049,15 @@
     "sampleTemplateContent": "# Certificado de empresa\n\nPor la presente se certifica que **{name}**, con DNI/NIE **{dni}**, trabaja en **{org}** como **{jobTitle}** en el departamento de **{department}** desde el **{hireDate}**.\n\nFecha de emisión: {currentDate}",
     "templateNamePlaceholder": "p. ej., Carta de prórroga de contrato",
     "markdownHint": "Admite Markdown y campos de combinación",
-    "templateContentPlaceholder": "# Título de la carta\n\nEstimado/a {name}:\n\nPor la presente confirmamos tu relación laboral con {org}…"
+    "templateContentPlaceholder": "# Título de la carta\n\nEstimado/a {name}:\n\nPor la presente confirmamos tu relación laboral con {org}…",
+    "uploadErrorTooLarge": "El archivo supera los 15 MB. Elige un archivo más pequeño.",
+    "uploadErrorUnsupportedType": "Este tipo de archivo no se admite o su contenido no coincide con su nombre. Usa PDF, PNG, JPEG, WebP o DOCX.",
+    "uploadErrorEmpty": "El archivo está vacío. Elige otro archivo.",
+    "uploadErrorInvalidFile": "No se ha podido aceptar el archivo. Revisa el nombre y el tamaño e inténtalo de nuevo.",
+    "uploadErrorRateLimited": "Demasiadas subidas en poco tiempo. Espera un minuto e inténtalo de nuevo.",
+    "bulkPartialError": "{count, plural, one {Se ha publicado # nómina} other {Se han publicado # nóminas}} antes de que se detuviera la subida. Revisa la lista antes de volver a intentar los archivos restantes.",
+    "rejected": "Rechazado",
+    "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB o no es un PDF válido."
   },
   "onboarding": {
     "signInRequired": "Inicia sesión para ver las listas.",

@@ -1037,7 +1037,7 @@
     "acknowledge": "Confirmar recepció",
     "documentTitlePlaceholder": "p. ex., Contracte de treball 2026",
     "audienceScope": "Destinataris",
-    "fileHint": "Màxim 15 MB. Formats admesos: PDF, PNG, JPEG, TIFF, DOCX, XLSX.",
+    "fileHint": "Màx. 15 MB. Formats admesos: PDF, PNG, JPEG, WebP, DOCX.",
     "bulkFilesSelected": "{count, plural, one {# fitxer seleccionat} other {# fitxers seleccionats}}. Els noms de fitxer poden incloure el DNI/NIE (p. ex., 12345678Z-2026-03.pdf) o el nom de la persona empleada.",
     "bulkDryRun": "Provar assignació (simulació)",
     "bulkTotalFiles": "Total de fitxers",
@@ -1049,7 +1049,15 @@
     "sampleTemplateContent": "# Certificat d'empresa\n\nPer la present es certifica que **{name}**, amb DNI/NIE **{dni}**, treballa a **{org}** com a **{jobTitle}** al departament de **{department}** des del **{hireDate}**.\n\nData d'emissió: {currentDate}",
     "templateNamePlaceholder": "p. ex., Carta de pròrroga de contracte",
     "markdownHint": "Admet Markdown i camps de fusió",
-    "templateContentPlaceholder": "# Títol de la carta\n\nBenvolgut/da {name},\n\nPer la present confirmem la teva relació laboral amb {org}…"
+    "templateContentPlaceholder": "# Títol de la carta\n\nBenvolgut/da {name},\n\nPer la present confirmem la teva relació laboral amb {org}…",
+    "uploadErrorTooLarge": "El fitxer supera els 15 MB. Tria un fitxer més petit.",
+    "uploadErrorUnsupportedType": "Aquest tipus de fitxer no s'admet o el contingut no coincideix amb el nom. Fes servir PDF, PNG, JPEG, WebP o DOCX.",
+    "uploadErrorEmpty": "El fitxer és buit. Tria un altre fitxer.",
+    "uploadErrorInvalidFile": "No s'ha pogut acceptar el fitxer. Revisa'n el nom i la mida i torna-ho a provar.",
+    "uploadErrorRateLimited": "Massa pujades en poc temps. Espera un minut i torna-ho a provar.",
+    "bulkPartialError": "{count, plural, one {S'ha publicat # nòmina} other {S'han publicat # nòmines}} abans que s'aturés la pujada. Revisa la llista abans de tornar a provar els fitxers restants.",
+    "rejected": "Rebutjat",
+    "rejectedHint": "No s'ha desat: el fitxer és buit, supera els 15 MB o no és un PDF vàlid."
   },
   "onboarding": {
     "signInRequired": "Inicia la sessió per veure les llistes.",

@@ -1037,7 +1037,7 @@
     "acknowledge": "Acknowledge",
     "documentTitlePlaceholder": "e.g. Employment contract 2026",
     "audienceScope": "Audience",
-    "fileHint": "Max 15MB. Supported: PDF, PNG, JPEG, TIFF, DOCX, XLSX.",
+    "fileHint": "Max 15 MB. Supported: PDF, PNG, JPEG, WebP, DOCX.",
     "bulkFilesSelected": "{count, plural, one {# file selected} other {# files selected}}. File names can include the DNI/NIE (e.g. 12345678Z-2026-03.pdf) or the employee's name.",
     "bulkDryRun": "Test matching (dry run)",
     "bulkTotalFiles": "Total files",
@@ -1049,7 +1049,15 @@
     "sampleTemplateContent": "# Employment certificate\n\nThis is to certify that **{name}**, holder of DNI/NIE **{dni}**, works at **{org}** as **{jobTitle}** in the **{department}** department since **{hireDate}**.\n\nDate of issue: {currentDate}",
     "templateNamePlaceholder": "e.g. Contract extension letter",
     "markdownHint": "Supports Markdown and merge fields",
-    "templateContentPlaceholder": "# Letter title\n\nDear {name},\n\nWe hereby confirm your employment at {org}…"
+    "templateContentPlaceholder": "# Letter title\n\nDear {name},\n\nWe hereby confirm your employment at {org}…",
+    "uploadErrorTooLarge": "The file is larger than 15 MB. Choose a smaller file.",
+    "uploadErrorUnsupportedType": "This file type is not supported, or its content does not match its name. Use PDF, PNG, JPEG, WebP or DOCX.",
+    "uploadErrorEmpty": "The file is empty. Choose another file.",
+    "uploadErrorInvalidFile": "The file could not be accepted. Check its name and size and try again.",
+    "uploadErrorRateLimited": "Too many uploads in a short time. Wait a minute and try again.",
+    "bulkPartialError": "{count, plural, one {# payslip was published} other {# payslips were published}} before the upload stopped. Check the list before trying the remaining files again.",
+    "rejected": "Rejected",
+    "rejectedHint": "Not stored: the file is empty, larger than 15 MB, or not a valid PDF."
   },
   "onboarding": {
     "signInRequired": "Sign in to view checklists.",
