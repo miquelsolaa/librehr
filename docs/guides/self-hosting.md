@@ -111,6 +111,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
    | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges                                                                                               |
    | `ENVELOPE_MASTER_KEY`     | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
+   | `ENVELOPE_KEY_ID`         | no       | Id of the active `ENVELOPE_MASTER_KEY`, stored with each encrypted value (default `v1`); change it only to rotate                 |
+   | `ENVELOPE_PREVIOUS_KEYS`  | no       | Rotated-out keys as `id:key,id:key`; they only decrypt. See [key rotation](#rotating-the-encryption-key)                          |
    | `TIME_CHAIN_KEY`          | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
    | `BETTER_AUTH_URL`         | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
    | `APP_URL`                 | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
@@ -124,8 +126,14 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    `librehr_owner`, as the migration role, or as the bootstrap superuser
    (`postgres` or `POSTGRES_USER`): requests must run as `librehr_app`.
 
-   The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`)
-   for the four application secrets, to use Docker secrets instead of plain
+   In production `ENVELOPE_MASTER_KEY` must be base64 of exactly 32 bytes
+   (`openssl rand -base64 32`). An install that already encrypted data under a
+   key of another shape sets `ENVELOPE_LEGACY_DERIVED_KEY=true` to keep
+   reading it, then rotates (see [upgrading.md](upgrading.md)).
+
+   The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
+   or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets and the
+   previous-key list, to use Docker secrets instead of plain
    environment variables. The bundled compose file passes plain variables;
    adapt it if you switch to `_FILE`.
 
@@ -237,6 +245,23 @@ Webhook deliveries only go to public `https://` addresses. The API resolves the 
 By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a proxy would resolve the hostname again and could reach an address that was never checked. If your network only allows egress through a proxy, open direct outbound HTTPS (port 443) from the API container to your webhook receivers, or webhook deliveries will fail.
 
 `WEBHOOKS_ALLOW_PRIVATE=true` (development only, refused in production) also allows `http://` and private addresses; the connection is still pinned to the address resolved before sending.
+
+### Rotating the encryption key
+
+Every encrypted value names the id of the key that wrapped it, so you can
+replace `ENVELOPE_MASTER_KEY` without losing data:
+
+1. Generate a new key (`openssl rand -base64 32`) and back it up with the old one.
+2. Move the old key to `ENVELOPE_PREVIOUS_KEYS` under its current id, for
+   example `ENVELOPE_PREVIOUS_KEYS=v1:<old key>`.
+3. Set `ENVELOPE_MASTER_KEY` to the new key and `ENVELOPE_KEY_ID` to a new id
+   (for example `v2`), then restart the API.
+
+New values are encrypted under the new key; values under a previous key keep
+decrypting. Keep every previous key until all values have been re-encrypted
+under the active key; until then, removing it makes those values unreadable.
+A key id is 1-32 letters, digits, `.`, `_` or `-`, and a key in the list must
+not contain a comma.
 
 ## 2a. Editions and licence key
 
