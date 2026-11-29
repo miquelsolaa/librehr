@@ -85,9 +85,13 @@ export const KioskClockResponseSchema = z.object({
 });
 export type KioskClockResponse = z.infer<typeof KioskClockResponseSchema>;
 
+/**
+ * TIM-010: the PIN only. Badges are assigned by HR/admin through
+ * `PUT /v1/people/:id/badge`; a `badgeId` sent here by older clients is
+ * stripped and ignored, so a PIN reset never touches the badge.
+ */
 export const SetEmployeePinSchema = z.object({
   pin: z.string().regex(/^\d{4,8}$/, "PIN must be 4 to 8 numeric digits"),
-  badgeId: z.string().optional(),
 });
 export type SetEmployeePin = z.infer<typeof SetEmployeePinSchema>;
 
