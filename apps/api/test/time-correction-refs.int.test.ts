@@ -50,14 +50,18 @@ describe("time correction references (TIM-003)", () => {
     );
 
   // Stored directly, as a row created before the create-time check would be.
-  const seedPending = (refEventId: string | null, type = "clock_in") =>
+  const seedPending = (
+    refEventId: string | null,
+    type = "clock_in",
+    employeeId = a.report.employeeId,
+  ) =>
     withTenant(
       db.sql,
       { organizationId: a.orgId },
       async (tx) =>
         (
           await new TimeCorrectionRepository().create(tx, {
-            employeeId: a.report.employeeId,
+            employeeId,
             refEventId,
             proposedEventType: type,
             proposedOccurredAt: new Date("2026-03-02T08:05:00Z"),
@@ -78,12 +82,22 @@ describe("time correction references (TIM-003)", () => {
       }),
     });
 
-  const decide = (id: string, decision: "approve" | "reject") =>
+  const decide = (
+    id: string,
+    decision: "approve" | "reject",
+    person: ScopedOrgFixture["manager"] = a.manager,
+  ) =>
     app.request(`/v1/time/corrections/${id}/decide`, {
       method: "POST",
-      headers: as(a.manager, true),
+      headers: as(person, true),
       body: JSON.stringify({ decision, reason: "Checked" }),
     });
+
+  const statusOf = async (id: string) =>
+    (
+      await db.sql<{ status: string }[]>`
+        SELECT status FROM time_corrections WHERE id = ${id}`
+    )[0]?.status;
 
   beforeAll(async () => {
     const database = await getTestDatabase();
@@ -95,8 +109,9 @@ describe("time correction references (TIM-003)", () => {
     events["own"] = await punch(a, a.report.employeeId);
     events["colleague"] = await punch(a, a.peer.employeeId);
     events["otherTenant"] = await punch(b, b.report.employeeId);
+    // The RLS-enforcing role, so the cross-tenant cases exercise tenancy.
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin, a.manager, a.report, a.peer]),
     });
   }, 60000);
@@ -135,6 +150,20 @@ describe("time correction references (TIM-003)", () => {
       expect(await strip(foreign)).toEqual(await strip(unknown));
     });
 
+    it("requires authentication", async () => {
+      const res = await app.request("/v1/time/corrections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          refEventId: events["own"],
+          proposedEventType: "clock_in",
+          proposedOccurredAt: "2026-03-02T08:05:00Z",
+          reason: "Clocked in late",
+        }),
+      });
+      expect(res.status).toBe(401);
+    });
+
     it("requires a reference for a 'correction' event", async () => {
       const res = await propose(a.report, { proposedEventType: "correction" });
       expect(res.status).toBe(400);
@@ -158,6 +187,28 @@ describe("time correction references (TIM-003)", () => {
       const reject = await decide(id, "reject");
       expect(reject.status).toBe(200);
       expect(await reject.json()).toMatchObject({ status: "rejected" });
+    });
+
+    it("requires authentication", async () => {
+      const id = await seedPending(events["own"]!);
+      const res = await app.request(`/v1/time/corrections/${id}/decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "approve", reason: "Checked" }),
+      });
+      expect(res.status).toBe(401);
+      expect(await statusOf(id)).toBe("pending");
+    });
+
+    it("forbids a manager deciding a correction of someone outside their reports", async () => {
+      const id = await seedPending(
+        events["colleague"]!,
+        "clock_in",
+        a.peer.employeeId,
+      );
+      const res = await decide(id, "approve");
+      expect(res.status).toBe(403);
+      expect(await statusOf(id)).toBe("pending");
     });
 
     it("refuses to approve a stored 'correction' without a reference", async () => {

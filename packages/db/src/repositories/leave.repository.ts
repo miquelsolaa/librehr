@@ -117,6 +117,12 @@ export interface LeaveDeciderCandidate {
   isManager: boolean;
   /** Linked to an active LEA-008 delegate of the requester's manager. */
   isDelegate: boolean;
+  /**
+   * Current role of the requester's manager while that manager can still
+   * sign in (null when expired, terminated or without a membership). A
+   * delegation counts only when this role approves for others.
+   */
+  delegatorRole: string | null;
 }
 
 export class LeaveRepository {
@@ -928,9 +934,13 @@ export class LeaveRepository {
 
   /**
    * LEA-008: delegations naming `delegateEmployeeId` that are active on
-   * `onDate`, with the delegating employee's current membership role (null
-   * without a linked user or membership). The role is read at decision time
-   * so callers can ignore a delegation whose manager no longer approves.
+   * `onDate`, with the delegating employee's current membership role. The
+   * role is null without a linked user or membership, and also when the
+   * delegator can no longer sign in (membership expired, TIM-008, or
+   * termination effective in the organization's time zone, EMP-007: the
+   * same liveness rule as `listOtherLeaveDeciderCandidates`). It is read at
+   * decision time so callers can ignore a delegation whose manager no
+   * longer approves.
    */
   async getActiveDelegationsForDelegate(
     tx: TenantTx,
@@ -939,8 +949,17 @@ export class LeaveRepository {
   ): Promise<{ managerEmployeeId: string; managerRole: string | null }[]> {
     return tx<{ managerEmployeeId: string; managerRole: string | null }[]>`
       SELECT ad.manager_employee_id as "managerEmployeeId",
-             ms.role as "managerRole"
+             CASE
+               WHEN ms.access_expires_at IS NOT NULL
+                    AND ms.access_expires_at <= now() THEN NULL
+               WHEN m.status = 'terminated'
+                    AND (m.termination_date IS NULL
+                         OR m.termination_date
+                            <= (now() AT TIME ZONE o.timezone)::date) THEN NULL
+               ELSE ms.role
+             END as "managerRole"
       FROM approval_delegations ad
+      JOIN organizations o ON o.id = ad.organization_id
       LEFT JOIN employees m ON m.id = ad.manager_employee_id
       LEFT JOIN memberships ms
         ON ms.user_id = m.user_id
@@ -956,7 +975,8 @@ export class LeaveRepository {
    * right now (membership not expired, TIM-008; termination not yet
    * effective, EMP-007: the conditions of `librehr_auth_membership`), with
    * whether each one is the requester's manager or an active delegate of
-   * that manager on `onDate`. Roles and flags only, no personal data.
+   * that manager on `onDate`, and that manager's role while they can still
+   * sign in (`delegatorRole`). Roles and flags only, no personal data.
    */
   async listOtherLeaveDeciderCandidates(
     tx: TenantTx,
@@ -981,7 +1001,22 @@ export class LeaveRepository {
                  AND d.user_id = m.user_id
                  AND ad.start_date <= ${input.onDate}
                  AND ad.end_date >= ${input.onDate}
-             ) AS "isDelegate"
+             ) AS "isDelegate",
+             (
+               SELECT dm.role FROM employees de
+               JOIN memberships dm
+                 ON dm.user_id = de.user_id
+                AND dm.organization_id = de.organization_id
+               WHERE de.id = ${managerId}::uuid
+                 AND (dm.access_expires_at IS NULL OR dm.access_expires_at > now())
+                 AND NOT (
+                   de.status = 'terminated'
+                   AND (
+                     de.termination_date IS NULL
+                     OR de.termination_date <= (now() AT TIME ZONE o.timezone)::date
+                   )
+                 )
+             ) AS "delegatorRole"
       FROM memberships m
       JOIN organizations o ON o.id = m.organization_id
       WHERE m.organization_id = ${orgId}
