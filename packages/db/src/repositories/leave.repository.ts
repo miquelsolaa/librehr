@@ -926,17 +926,28 @@ export class LeaveRepository {
     `;
   }
 
+  /**
+   * LEA-008: delegations naming `delegateEmployeeId` that are active on
+   * `onDate`, with the delegating employee's current membership role (null
+   * without a linked user or membership). The role is read at decision time
+   * so callers can ignore a delegation whose manager no longer approves.
+   */
   async getActiveDelegationsForDelegate(
     tx: TenantTx,
     delegateEmployeeId: string,
     onDate: string,
-  ): Promise<{ managerEmployeeId: string }[]> {
-    return tx<{ managerEmployeeId: string }[]>`
-      SELECT manager_employee_id as "managerEmployeeId"
-      FROM approval_delegations
-      WHERE delegate_employee_id = ${delegateEmployeeId}
-        AND start_date <= ${onDate}
-        AND end_date >= ${onDate}
+  ): Promise<{ managerEmployeeId: string; managerRole: string | null }[]> {
+    return tx<{ managerEmployeeId: string; managerRole: string | null }[]>`
+      SELECT ad.manager_employee_id as "managerEmployeeId",
+             ms.role as "managerRole"
+      FROM approval_delegations ad
+      LEFT JOIN employees m ON m.id = ad.manager_employee_id
+      LEFT JOIN memberships ms
+        ON ms.user_id = m.user_id
+       AND ms.organization_id = ad.organization_id
+      WHERE ad.delegate_employee_id = ${delegateEmployeeId}
+        AND ad.start_date <= ${onDate}
+        AND ad.end_date >= ${onDate}
     `;
   }
 

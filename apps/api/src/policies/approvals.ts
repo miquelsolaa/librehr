@@ -102,6 +102,57 @@ function approveScope(role: string): Scope | null {
 }
 
 /**
+ * LEA-008: whether a role approves leave for anyone but itself, which is what
+ * a delegation hands over. Without it there is nothing to delegate.
+ *
+ * @example
+ * approvesForOthers("manager"); // true
+ * approvesForOthers("employee"); // false
+ */
+export function approvesForOthers(role: string | null): boolean {
+  const scope = role === null ? null : approveScope(role);
+  return scope !== null && scope !== "self";
+}
+
+/**
+ * LEA-008: the delegating managers whose delegations still count. A delegate
+ * gains only what the delegator holds right now, so a delegation from a
+ * role without approve scope beyond self (including rows stored before the
+ * create-time check, or after a role downgrade) is ignored.
+ *
+ * @example
+ * honouredDelegations([{ managerEmployeeId: "m1", managerRole: "manager" }]); // ["m1"]
+ */
+export function honouredDelegations(
+  delegations: readonly {
+    managerEmployeeId: string;
+    managerRole: string | null;
+  }[],
+): string[] {
+  return delegations
+    .filter((d) => approvesForOthers(d.managerRole))
+    .map((d) => d.managerEmployeeId);
+}
+
+/**
+ * LEA-008: employee ids of the managers whose active delegations on `today`
+ * let `delegateEmployeeId` decide leave for their reports.
+ */
+export async function loadDelegatedManagerIds(
+  tx: TenantTx,
+  delegateEmployeeId: string,
+  today: string,
+): Promise<string[]> {
+  return honouredDelegations(
+    await new LeaveRepository().getActiveDelegationsForDelegate(
+      tx,
+      delegateEmployeeId,
+      today,
+    ),
+  );
+}
+
+/**
  * LEA-004 / LEA-008: whether anyone other than the caller could decide a
  * leave request of the caller's own employee: another live member whose role
  * allows `leave.request.approve` organization-wide, the requester's manager

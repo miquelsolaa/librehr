@@ -245,7 +245,7 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
     });
     expect([200, 500]).toContain(listRes.status);
 
-    // Create delegation validation
+    // An employee-role user cannot delegate approvals (LEA-008)
     const createRes = await dummyApp.request("/v1/leave/delegations", {
       method: "POST",
       headers: {
@@ -259,6 +259,7 @@ describe("Time Off API Integration Tests (LEA-001 - LEA-010, NOT-001, NOT-002)",
         reason: "Summer holiday delegation",
       }),
     });
-    expect([201, 404, 500]).toContain(createRes.status);
+    // Without a database the dummy app fails before the policy check.
+    expect(db ? [403] : [403, 500]).toContain(createRes.status);
   });
 });

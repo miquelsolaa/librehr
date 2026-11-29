@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { PolicyUserContext } from "../src/policies/can.js";
 import type { ScopedEmployee } from "../src/policies/context.js";
 import {
+  approvesForOthers,
   canDecideCorrection,
   canDecideLeave,
   hasOtherLeaveDecider,
+  honouredDelegations,
 } from "../src/policies/approvals.js";
 
 describe("approval predicates (LEA-004, LEA-008, TIM-003)", () => {
@@ -129,5 +131,30 @@ describe("hasOtherLeaveDecider (LEA-004 sole-approver exception)", () => {
         member("joan", "employee", { isDelegate: true }),
       ]),
     ).toBe(true);
+  });
+});
+
+describe("delegation policy (LEA-008)", () => {
+  it("lets only roles that approve for others delegate", () => {
+    expect(approvesForOthers("admin")).toBe(true);
+    expect(approvesForOthers("manager")).toBe(true);
+    expect(approvesForOthers("employee")).toBe(false);
+    expect(approvesForOthers("auditor")).toBe(false);
+    expect(approvesForOthers("unknown-role")).toBe(false);
+    expect(approvesForOthers(null)).toBe(false);
+  });
+
+  it("honours a delegation only while the delegator still approves for others", () => {
+    expect(
+      honouredDelegations([
+        { managerEmployeeId: "pere", managerRole: "manager" },
+        { managerEmployeeId: "marta", managerRole: "admin" },
+        // An employee-role user with reports, or a downgraded manager.
+        { managerEmployeeId: "laia", managerRole: "employee" },
+        { managerEmployeeId: "anna", managerRole: "auditor" },
+        // No linked user or membership left.
+        { managerEmployeeId: "gone", managerRole: null },
+      ]),
+    ).toEqual(["pere", "marta"]);
   });
 });

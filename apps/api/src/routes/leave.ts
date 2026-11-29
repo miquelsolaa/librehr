@@ -42,9 +42,12 @@ import { can } from "../policies/can.js";
 import {
   assertNotSelfApproval,
   canDecideLeave,
+  approvesForOthers,
   canSelfApproveLeave,
   isOwnRequest,
+  loadDelegatedManagerIds,
 } from "../policies/approvals.js";
+import { requireEmployeeInTenant } from "../lib/tenant-refs.js";
 import { toLeaveRequestResponse } from "../lib/approval-items.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import { businessToday } from "../lib/business-date.js";
@@ -689,13 +692,11 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           targetEmp.managerId
         ) {
           const today = await businessToday(c, tx);
-          delegatedManagerIds = (
-            await leaveRepo.getActiveDelegationsForDelegate(
-              tx,
-              ctx.employeeId,
-              today,
-            )
-          ).map((d) => d.managerEmployeeId);
+          delegatedManagerIds = await loadDelegatedManagerIds(
+            tx,
+            ctx.employeeId,
+            today,
+          );
         }
 
         if (
@@ -1184,13 +1185,14 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
         // everyone else only those they take part in. A user without a
         // linked employee takes part in none, so the list is empty rather
         // than unfiltered (delegation reasons may be sensitive).
-        if (user.role === "admin") {
+        const ctx = await resolvePolicyContext(c, tx);
+        if (can(ctx, "leave.request.read")) {
           return leaveRepo.listApprovalDelegations(tx, {
             kind: "organization",
             employeeId: empId,
           });
         }
-        const { employeeId } = await resolvePolicyContext(c, tx);
+        const { employeeId } = ctx;
         if (!employeeId) return [];
         return leaveRepo.listApprovalDelegations(tx, {
           kind: "participant",
@@ -1229,8 +1231,32 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        // A delegation hands over approve power, so only a role that
+        // approves for others may create one; otherwise the delegate would
+        // gain a power the delegator never had.
+        const ctx = await resolvePolicyContext(c, tx);
+        if (!approvesForOthers(ctx.role)) {
+          throw new ForbiddenError({
+            detail: "Only approvers can delegate leave approvals",
+          });
+        }
         const currentEmp = await employeeRepo.findByUserId(tx, user.id);
         if (!currentEmp) return null;
+        if (parsed.data.delegateEmployeeId === currentEmp.id) {
+          throw new ValidationError({
+            status: 422,
+            code: "SELF_DELEGATION",
+            detail: "You cannot delegate approvals to yourself",
+            issues: [
+              { field: "delegateEmployeeId", message: "Must be someone else" },
+            ],
+          });
+        }
+        // Same 404 for another tenant's employee as for an unknown id.
+        await requireEmployeeInTenant(tx, parsed.data.delegateEmployeeId, {
+          code: "DELEGATE_NOT_FOUND",
+          detail: "Delegate not found",
+        });
 
         const delegation = await leaveRepo.createApprovalDelegation(tx, {
           managerEmployeeId: currentEmp.id,
