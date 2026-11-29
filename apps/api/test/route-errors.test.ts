@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthUser } from "@librehr/contracts";
 import type { AuthPort } from "../src/ports/auth.js";
 import { createApp } from "../src/app.js";
+import { memoryRateLimitStore } from "./support/rate-limit.js";
 
 // Route-level regressions for errors that used to surface as 500s. The fake
 // transaction answers every query with no rows, which is enough to drive the
@@ -38,7 +39,13 @@ const authPort: AuthPort = {
   async revokeSession() {},
 };
 
-const app = createApp({ sql: emptyResultSql(), authPort });
+// The fake sql has no rate_limit_buckets table: rate-limited routes
+// (employee import) count in memory instead.
+const app = createApp({
+  sql: emptyResultSql(),
+  authPort,
+  rateLimitStore: memoryRateLimitStore(),
+});
 const send = (method: string, path: string, body: string) =>
   app.request(path, {
     method,
