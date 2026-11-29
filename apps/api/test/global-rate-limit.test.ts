@@ -29,11 +29,28 @@ interface BuildOptions {
   clock?: Clock;
 }
 
-/** The limiter behind a stand-in auth step: `X-Test-User` signs a user in. */
+/**
+ * The limiter around a stand-in auth step: `X-Test-User` signs a user in,
+ * and a Bearer token costs one counted lookup (`Bearer valid-<id>` resolves).
+ */
 function buildApp(options: BuildOptions = {}) {
   const app = new Hono();
+  const lookups = { count: 0 };
+  const limiter = createGlobalRateLimiter({
+    userPerMinute: options.userPerMinute ?? 3,
+    ipPerMinute: options.ipPerMinute ?? 2,
+    trustProxy: options.trustProxy,
+    maxKeys: options.maxKeys,
+    now: (options.clock ?? fakeClock()).now,
+  });
+  app.use("*", limiter.beforeAuth);
   app.use("*", async (c, next) => {
-    const id = c.req.header("x-test-user");
+    let id = c.req.header("x-test-user");
+    const bearer = c.req.header("authorization")?.replace(/^Bearer /, "");
+    if (bearer !== undefined) {
+      lookups.count += 1;
+      if (bearer.startsWith("valid-")) id = bearer.slice("valid-".length);
+    }
     if (id) {
       const user: AuthUser = {
         id,
@@ -46,28 +63,26 @@ function buildApp(options: BuildOptions = {}) {
     }
     await next();
   });
-  app.use(
-    "*",
-    createGlobalRateLimiter({
-      userPerMinute: options.userPerMinute ?? 3,
-      ipPerMinute: options.ipPerMinute ?? 2,
-      trustProxy: options.trustProxy,
-      maxKeys: options.maxKeys,
-      now: (options.clock ?? fakeClock()).now,
-    }),
-  );
+  app.use("*", limiter.afterAuth);
   app.get("/healthz", (c) => c.json({ status: "ok" }));
   app.get("/readyz", (c) => c.json({ status: "ready" }));
   app.get("/v1/ping", (c) => c.json({ ok: true }));
-  return app;
+  return Object.assign(app, { lookups });
 }
 
 function send(
   app: Hono,
-  init: { user?: string; ip?: string; forwardedFor?: string; path?: string },
+  init: {
+    user?: string;
+    bearer?: string;
+    ip?: string;
+    forwardedFor?: string;
+    path?: string;
+  },
 ) {
   const headers: Record<string, string> = {};
   if (init.user) headers["X-Test-User"] = init.user;
+  if (init.bearer) headers["Authorization"] = `Bearer ${init.bearer}`;
   if (init.forwardedFor) headers["X-Forwarded-For"] = init.forwardedFor;
   const env = {
     incoming: { socket: { remoteAddress: init.ip ?? "10.0.0.1" } },
@@ -150,6 +165,41 @@ describe("global rate limit", () => {
     expect((await v6("1")()).status).toBe(200);
     expect((await v6("2")()).status).toBe(200);
     expect((await v6("3")()).status).toBe(429);
+  });
+
+  it("refuses junk credentials before the lookup once over the address limit", async () => {
+    const clock = fakeClock();
+    const app = buildApp({ ipPerMinute: 3, clock });
+    const ip = "203.0.113.9";
+    const junk = () => send(app, { ip, bearer: "lhr_unknown" });
+    // N + 1 requests with an unknown token make at most N lookups.
+    expect(await statuses(4, junk)).toEqual([200, 200, 200, 429]);
+    expect(app.lookups.count).toBe(3);
+    expect(await statuses(5, junk)).toEqual(Array<number>(5).fill(429));
+    expect(app.lookups.count).toBe(3);
+    // Another address still gets its own lookups.
+    expect((await send(app, { ip: "203.0.113.10", bearer: "x" })).status).toBe(
+      200,
+    );
+    clock.advance(60_000);
+    expect((await junk()).status).toBe(200);
+  });
+
+  it("does not let valid credentials or anonymous traffic trip the pre-auth stage", async () => {
+    const app = buildApp({ userPerMinute: 100, ipPerMinute: 2 });
+    const ip = "203.0.113.11";
+    // Valid sessions never add to the address's failed-lookup count.
+    expect(
+      await statuses(5, () => send(app, { ip, bearer: "valid-alice" })),
+    ).toEqual(Array<number>(5).fill(200));
+    // Anonymous requests without credentials use up the anonymous budget...
+    expect(await statuses(3, () => send(app, { ip }))).toEqual([200, 200, 429]);
+    // ...but a colleague with a valid session behind the same NAT still passes.
+    expect((await send(app, { ip, bearer: "valid-bob" })).status).toBe(200);
+    // Two junk lookups still happen before the pre-auth stage refuses.
+    const before = app.lookups.count;
+    await statuses(3, () => send(app, { ip, bearer: "junk" }));
+    expect(app.lookups.count - before).toBe(2);
   });
 
   it("never limits the health endpoints", async () => {

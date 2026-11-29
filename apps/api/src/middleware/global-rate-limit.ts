@@ -1,6 +1,7 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { AuthUser } from "@librehr/contracts";
 import { clientIp, rateLimitAddress } from "../lib/client-ip.js";
+import { readSessionCookie } from "../lib/session-cookie.js";
 import { rateLimitExceeded } from "./rate-limit.js";
 
 /** Default API-wide ceiling per signed-in user (API_RATE_LIMIT_USER_PER_MIN). */
@@ -32,6 +33,23 @@ interface Bucket {
   resetAt: number;
 }
 
+export interface GlobalRateLimiters {
+  /** Mount before the session/token middleware. */
+  beforeAuth: MiddlewareHandler;
+  /** Mount right after the session/token middleware. */
+  afterAuth: MiddlewareHandler;
+}
+
+/**
+ * Same rule as createAuthMiddleware: a Bearer header, or with no
+ * Authorization header at all, the session cookie.
+ */
+function carriesCredential(c: Context): boolean {
+  const header = c.req.header("authorization");
+  if (header !== undefined) return header.startsWith("Bearer ");
+  return readSessionCookie(c) !== undefined;
+}
+
 /**
  * API-wide request ceiling, a coarse backstop behind the per-route limits
  * (sec-edge decision D8). It counts in process memory, per replica, and
@@ -40,14 +58,20 @@ interface Bucket {
  * while the database is down. With N replicas a client can therefore make
  * up to N times the limit; that is fine for a backstop.
  *
- * It must run after the session/token middleware: a signed-in request is
- * counted against its user, from any address, so colleagues behind one
+ * `afterAuth` runs after the session/token middleware: a signed-in request
+ * is counted against its user, from any address, so colleagues behind one
  * office NAT never share a budget. Only anonymous requests are counted per
  * client address (IPv6 per /64, see lib/client-ip.ts).
+ *
+ * `beforeAuth` sheds a flood of junk credentials before it costs a session
+ * or token lookup: requests whose credential did not resolve to a user are
+ * counted per address, and once that count reaches the per-address limit,
+ * further requests carrying a credential from that address get 429 without
+ * a database lookup. Valid credentials never add to that count.
  */
 export function createGlobalRateLimiter(
   options: GlobalRateLimitOptions,
-): MiddlewareHandler {
+): GlobalRateLimiters {
   const { userPerMinute, ipPerMinute } = options;
   const trustProxy = options.trustProxy ?? 0;
   const maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
@@ -73,7 +97,22 @@ export function createGlobalRateLimiter(
     return bucket.count > max ? bucket.resetAt - t : null;
   };
 
-  return async (c, next) => {
+  const addressOf = (c: Context) => rateLimitAddress(clientIp(c, trustProxy));
+
+  const beforeAuth: MiddlewareHandler = async (c, next) => {
+    if (ipPerMinute > 0 && !EXEMPT_PATHS.has(c.req.path)) {
+      if (carriesCredential(c)) {
+        const bucket = buckets.get(`bad:${addressOf(c)}`);
+        const t = now();
+        if (bucket && bucket.resetAt > t && bucket.count >= ipPerMinute) {
+          return rateLimitExceeded(c, bucket.resetAt - t);
+        }
+      }
+    }
+    await next();
+  };
+
+  const afterAuth: MiddlewareHandler = async (c, next) => {
     if (EXEMPT_PATHS.has(c.req.path)) return next();
 
     const user = (c.get as (key: string) => unknown)("user") as
@@ -82,11 +121,14 @@ export function createGlobalRateLimiter(
     if (user) {
       if (userPerMinute > 0) retryInMs = hit(`u:${user.id}`, userPerMinute);
     } else if (ipPerMinute > 0) {
-      const ip = rateLimitAddress(clientIp(c, trustProxy));
+      const ip = addressOf(c);
+      if (carriesCredential(c)) hit(`bad:${ip}`, ipPerMinute);
       retryInMs = hit(`ip:${ip}`, ipPerMinute);
     }
     if (retryInMs !== null) return rateLimitExceeded(c, retryInMs);
 
     await next();
   };
+
+  return { beforeAuth, afterAuth };
 }

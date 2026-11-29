@@ -264,18 +264,18 @@ export function createApp(deps: AppDependencies) {
   app.use("*", securityHeadersMiddleware);
   // Before auth: an oversized body is refused before the session lookup.
   app.use("*", createBodyLimitMiddleware());
+  const ceiling =
+    deps.globalRateLimit &&
+    createGlobalRateLimiter({
+      ...deps.globalRateLimit,
+      trustProxy: deps.trustProxy,
+    });
+  // In memory, never touches Postgres. Before auth it sheds junk-credential
+  // floods; after auth a signed-in request counts against its user rather
+  // than its (possibly shared) address.
+  if (ceiling) app.use("*", ceiling.beforeAuth);
   app.use("*", createAuthMiddleware(deps.authPort, deps.sql));
-  if (deps.globalRateLimit) {
-    // After auth, so a signed-in request counts against its user rather than
-    // its (possibly shared) address. In memory: never touches Postgres.
-    app.use(
-      "*",
-      createGlobalRateLimiter({
-        ...deps.globalRateLimit,
-        trustProxy: deps.trustProxy,
-      }),
-    );
-  }
+  if (ceiling) app.use("*", ceiling.afterAuth);
   app.use(
     "*",
     // The resolved config: an unset NODE_ENV is production (closed), and the
