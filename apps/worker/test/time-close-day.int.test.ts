@@ -20,6 +20,8 @@ const DAY = "2026-11-02";
 describe("time.close-day (TIM-003)", () => {
   let db: TestDatabase;
   let app: Sql;
+  // Handlers run as librehr_worker, as in production.
+  let worker: Sql;
   const repo = new TimeRepository();
 
   beforeAll(async () => {
@@ -28,6 +30,7 @@ describe("time.close-day (TIM-003)", () => {
     db = database;
     await runMigrations(db.connectionString);
     app = await db.appSql();
+    worker = await db.workerSql();
   }, 90000);
 
   afterAll(async () => {
@@ -89,7 +92,7 @@ describe("time.close-day (TIM-003)", () => {
       logger,
       result: handleTimeCloseDay(
         { id: "job-close", data: { organizationId, closeDate } },
-        { sql: app, logger },
+        { sql: worker, logger },
       ),
     };
   };

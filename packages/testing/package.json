@@ -10,14 +10,14 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@librehr/core": "workspace:*",
-    "@testcontainers/postgresql": "^12.0.0",
-    "postgres": "^4.0.0",
-    "testcontainers": "^12.0.0"
+    "@librehr/core": "workspace:*"
   },
   "devDependencies": {
     "@librehr/config": "workspace:*",
+    "@testcontainers/postgresql": "^12.0.0",
     "@types/node": "^26.0.0",
+    "postgres": "^4.0.0",
+    "testcontainers": "^12.0.0",
     "typescript": "^6.0.3",
     "vitest": "^5.0.0"
   },

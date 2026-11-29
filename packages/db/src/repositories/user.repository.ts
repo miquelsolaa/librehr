@@ -1,6 +1,10 @@
 import type { Sql } from "postgres";
 import type { TenantTx } from "../with-tenant.js";
-import { decryptEnvelope, encryptEnvelope } from "../crypto/envelope.js";
+import {
+  openColumn,
+  sealColumn,
+  type EncryptedColumnRef,
+} from "../crypto/encrypted-columns.js";
 import { hashBearerToken } from "../crypto/token-hash.js";
 
 export interface UserRow {
@@ -32,6 +36,12 @@ function isEncryptedSecret(value: string): boolean {
   return value.trimStart().startsWith("{");
 }
 
+// The pending and active secrets share this context: enabling 2FA copies the
+// pending ciphertext to the active column (see encrypted-columns.ts).
+function twoFactorSecretRef(userId: string): EncryptedColumnRef {
+  return { table: "users", column: "two_factor_secret", rowId: userId };
+}
+
 function decodeRow(row: RawUserRow | undefined): UserRow | null {
   if (!row) return null;
   const stored = row.twoFactorSecret;
@@ -39,7 +49,7 @@ function decodeRow(row: RawUserRow | undefined): UserRow | null {
   if (isEncryptedSecret(stored)) {
     return {
       ...row,
-      twoFactorSecret: decryptEnvelope(stored),
+      twoFactorSecret: openColumn(stored, twoFactorSecretRef(row.id)),
       twoFactorSecretIsPlaintext: false,
     };
   }
@@ -100,7 +110,7 @@ export class UserRepository {
     const rows = await tx<{ id: string }[]>`
       UPDATE users
       SET
-        two_factor_pending_secret = ${encryptEnvelope(secret)},
+        two_factor_pending_secret = ${sealColumn(secret, twoFactorSecretRef(userId))},
         two_factor_pending_recovery_codes = ${tx.json(hashedRecoveryCodes)},
         two_factor_pending_expires_at = now() + make_interval(secs => ${ttlMs / 1000}),
         updated_at = now()
@@ -129,7 +139,12 @@ export class UserRepository {
       LIMIT 1
     `;
     const stored = rows[0]?.stored;
-    return stored ? { secret: decryptEnvelope(stored), setupId: stored } : null;
+    return stored
+      ? {
+          secret: openColumn(stored, twoFactorSecretRef(userId)),
+          setupId: stored,
+        }
+      : null;
   }
 
   /**
@@ -192,7 +207,7 @@ export class UserRepository {
   ): Promise<void> {
     await tx`
       UPDATE users
-      SET two_factor_secret = ${encryptEnvelope(plaintextSecret)},
+      SET two_factor_secret = ${sealColumn(plaintextSecret, twoFactorSecretRef(userId))},
           updated_at = now()
       WHERE id = ${userId} AND two_factor_secret = ${plaintextSecret}
     `;
