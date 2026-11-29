@@ -11,6 +11,8 @@ const KEY = "worker_test_time_chain_key_32_chars_min";
 describe("audit.verify-chain (TIM-002)", () => {
   let db: TestDatabase;
   let app: Sql;
+  // Handlers run as librehr_worker, as in production.
+  let worker: Sql;
   const repo = new TimeRepository();
 
   beforeAll(async () => {
@@ -19,6 +21,7 @@ describe("audit.verify-chain (TIM-002)", () => {
     db = database;
     await runMigrations(db.connectionString);
     app = await db.appSql();
+    worker = await db.workerSql();
   }, 90000);
 
   afterAll(async () => {
@@ -63,7 +66,7 @@ describe("audit.verify-chain (TIM-002)", () => {
           id: "job-1",
           data: { organizationId, runDate: "2026-11-09", batchSize },
         },
-        { sql: app, timeChainKey: KEY, logger },
+        { sql: worker, timeChainKey: KEY, logger },
       ),
     };
   };
