@@ -127,6 +127,10 @@ import {
   CreateTimeBankEntrySchema,
 } from "../src/time.js";
 import {
+  SetEmployeeBadgeSchema,
+  EmployeeBadgeResponseSchema,
+} from "../src/kiosk-badge.js";
+import {
   TimeExportJobRequestSchema,
   TimeExportJobSchema,
   TimeExportJobListResponseSchema,
@@ -281,6 +285,8 @@ registry.register("TimeExportJobListResponse", TimeExportJobListResponseSchema);
 registry.register("KioskClockRequest", KioskClockRequestSchema);
 registry.register("KioskClockResponse", KioskClockResponseSchema);
 registry.register("SetEmployeePin", SetEmployeePinSchema);
+registry.register("SetEmployeeBadge", SetEmployeeBadgeSchema);
+registry.register("EmployeeBadgeResponse", EmployeeBadgeResponseSchema);
 registry.register("TimeBankRecord", TimeBankRecordSchema);
 registry.register("TimeBankSummary", TimeBankSummarySchema);
 registry.register("CreateTimeBankEntry", CreateTimeBankEntrySchema);
@@ -2641,6 +2647,47 @@ registry.registerPath({
   },
 });
 
+// Kiosk badges (TIM-010): assigned by HR/admin, unique per organization
+const employeeIdParam = z.object({ id: z.guid() });
+const badgeErrors = {
+  401: problem("Not signed in"),
+  403: problem("Caller cannot write this employee"),
+  404: problem("Employee not found"),
+};
+registry.registerPath({
+  method: "put",
+  path: "/v1/people/{id}/badge",
+  summary: "Assign an employee's kiosk badge (employee.write)",
+  request: {
+    params: employeeIdParam,
+    body: {
+      content: { "application/json": { schema: SetEmployeeBadgeSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Badge assigned",
+      content: { "application/json": { schema: EmployeeBadgeResponseSchema } },
+    },
+    400: problem("Invalid badge format"),
+    ...badgeErrors,
+    409: problem("Badge already assigned in this organization (BADGE_TAKEN)"),
+  },
+});
+registry.registerPath({
+  method: "delete",
+  path: "/v1/people/{id}/badge",
+  summary: "Clear an employee's kiosk badge (employee.write)",
+  request: { params: employeeIdParam },
+  responses: {
+    200: {
+      description: "Badge cleared",
+      content: { "application/json": { schema: EmployeeBadgeResponseSchema } },
+    },
+    ...badgeErrors,
+  },
+});
+
 // Employee Self-Service (EMP-005)
 registry.registerPath({
   method: "patch",
@@ -2882,6 +2929,10 @@ import type {
   TimeBankSummary,
   CreateTimeBankEntry,
 } from '../src/time.js';
+import type {
+  SetEmployeeBadge,
+  EmployeeBadgeResponse,
+} from '../src/kiosk-badge.js';
 import type {
   TimeExportJobRequest,
   TimeExportJob,
@@ -3575,6 +3626,20 @@ export class LibreHrApiClient {
     return this.request<{ success: boolean }>(\`/v1/people/\${employeeId}/pin\`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  }
+
+  // Employee kiosk badge, HR/admin only (TIM-010)
+  async setEmployeeBadge(employeeId: string, data: SetEmployeeBadge): Promise<EmployeeBadgeResponse> {
+    return this.request<EmployeeBadgeResponse>(\`/v1/people/\${employeeId}/badge\`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async clearEmployeeBadge(employeeId: string): Promise<EmployeeBadgeResponse> {
+    return this.request<EmployeeBadgeResponse>(\`/v1/people/\${employeeId}/badge\`, {
+      method: 'DELETE',
     });
   }
 

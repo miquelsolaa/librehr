@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   APP_ROLE,
@@ -12,12 +13,13 @@ import { withTenant } from "../src/with-tenant.js";
 import { hashBearerToken } from "../src/crypto/token-hash.js";
 import {
   IdentityRepository,
+  SsoConfigurationUnavailableError,
   type SsoLoginRequestInput,
 } from "../src/repositories/identity.repository.js";
 
 // AUTH-004 (issue #34): single-use SSO login requests and identity links
-// (migration 0044), exercised as the restricted runtime role.
-describe("SSO login requests and identity links (0044)", () => {
+// (migrations 0044 and 0049), exercised as the restricted runtime role.
+describe("SSO login requests and identity links (0044, 0049)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
   const repo = new IdentityRepository();
@@ -118,8 +120,16 @@ describe("SSO login requests and identity links (0044)", () => {
   it("grants the runtime role only what the flow needs", async () => {
     const [grants] = await db.adminSql<Record<string, boolean>[]>`
       SELECT
+        has_table_privilege(${APP_ROLE}, 'sso_login_requests', 'SELECT') AS req_select,
         has_table_privilege(${APP_ROLE}, 'sso_login_requests', 'INSERT') AS req_insert,
         has_table_privilege(${APP_ROLE}, 'sso_login_requests', 'UPDATE') AS req_update,
+        has_table_privilege(${APP_ROLE}, 'sso_login_requests', 'DELETE') AS req_delete,
+        has_function_privilege(${APP_ROLE},
+          'librehr_auth_sso_begin(text, uuid, uuid, text, text, text, text, text, integer)',
+          'EXECUTE') AS begin,
+        has_function_privilege('public',
+          'librehr_auth_sso_begin(text, uuid, uuid, text, text, text, text, text, integer)',
+          'EXECUTE') AS public_begin,
         has_table_privilege(${APP_ROLE}, 'sso_identities', 'SELECT') AS id_select,
         has_table_privilege(${APP_ROLE}, 'sso_identities', 'INSERT') AS id_insert,
         has_table_privilege(${APP_ROLE}, 'sso_identities', 'UPDATE') AS id_update,
@@ -132,8 +142,12 @@ describe("SSO login requests and identity links (0044)", () => {
           'librehr_auth_sso_other_org_member(uuid, uuid)', 'EXECUTE') AS other_org,
         has_function_privilege('public', 'librehr_auth_sso_consume(text)', 'EXECUTE') AS public_consume`;
     expect(grants).toEqual({
-      req_insert: true,
+      req_select: false,
+      req_insert: false,
       req_update: false,
+      req_delete: false,
+      begin: true,
+      public_begin: false,
       id_select: true,
       id_insert: false,
       id_update: false,
@@ -143,10 +157,89 @@ describe("SSO login requests and identity links (0044)", () => {
       other_org: false,
       public_consume: false,
     });
-    const [rls] = await db.adminSql<{ rls: boolean; force: boolean }[]>`
-      SELECT relrowsecurity AS rls, relforcerowsecurity AS force
-      FROM pg_class WHERE relname = 'sso_identities'`;
-    expect(rls).toEqual({ rls: true, force: true });
+    const rls = await db.adminSql<
+      { name: string; rls: boolean; force: boolean }[]
+    >`
+      SELECT relname AS name, relrowsecurity AS rls, relforcerowsecurity AS force
+      FROM pg_class
+      WHERE relname IN ('sso_identities', 'sso_login_requests')
+      ORDER BY relname`;
+    expect(rls).toEqual([
+      { name: "sso_identities", rls: true, force: true },
+      { name: "sso_login_requests", rls: true, force: true },
+    ]);
+  });
+
+  it("gives the runtime role no direct access to login requests", async () => {
+    await begin();
+    const denied = /permission denied/;
+    await expect(
+      db.appSql`SELECT nonce, code_verifier FROM sso_login_requests`,
+    ).rejects.toThrow(denied);
+    await expect(db.appSql`DELETE FROM sso_login_requests`).rejects.toThrow(
+      denied,
+    );
+    await expect(
+      db.appSql`INSERT INTO sso_login_requests (
+          state_hash, organization_id, sso_configuration_id, issuer_url,
+          client_id, nonce, code_verifier, expires_at)
+        VALUES ('forged', ${orgA}, ${configA}, ${issuer}, 'client-a',
+          'n', 'v', now() + interval '1 hour')`,
+    ).rejects.toThrow(denied);
+    // Neither a tenant context nor the functions' flag opens the table.
+    await expect(
+      withTenant(
+        db.appSql,
+        { organizationId: orgA },
+        (tx) => tx`SELECT nonce FROM sso_login_requests`,
+      ),
+    ).rejects.toThrow(denied);
+    await expect(
+      db.appSql.begin(async (tx) => {
+        await tx`SELECT set_config('librehr.sso_login', 'on', true)`;
+        return tx`SELECT nonce FROM sso_login_requests`;
+      }),
+    ).rejects.toThrow(denied);
+  });
+
+  it("hides login requests from the owner unless a sign-in function runs", async () => {
+    await begin();
+    const owner = postgres(db.ownerConnectionString, {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      expect(await owner`SELECT 1 FROM sso_login_requests`).toHaveLength(0);
+      const flag = await owner.begin(async (tx) => {
+        await tx`SELECT librehr_auth_sso_consume('unknown-state')`;
+        return tx<{ value: string | null }[]>`
+          SELECT current_setting('librehr.sso_login', true) AS value`;
+      });
+      // The functions restore the flag before returning.
+      expect(flag[0]?.value ?? "").toBe("");
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it("refuses to begin with another organization's or a disabled configuration", async () => {
+    await expect(begin({ ssoConfigurationId: configB })).rejects.toThrow(
+      SsoConfigurationUnavailableError,
+    );
+    await db.adminSql`UPDATE sso_configurations SET enabled = false WHERE id = ${configA}`;
+    try {
+      await expect(begin()).rejects.toThrow(SsoConfigurationUnavailableError);
+    } finally {
+      await db.adminSql`UPDATE sso_configurations SET enabled = true WHERE id = ${configA}`;
+    }
+    await expect(
+      db.appSql`SELECT librehr_auth_sso_begin(
+        'hash', ${orgA}, ${configA}, ${issuer}, 'client-a', 'n', 'v', 'ca', 86400)`,
+    ).rejects.toThrow(/lifetime out of range/);
+    await expect(
+      db.appSql`SELECT librehr_auth_sso_begin(
+        '', ${orgA}, ${configA}, ${issuer}, 'client-a', 'n', 'v', 'ca', 600)`,
+    ).rejects.toThrow(/state hash/);
   });
 
   it("stores only the state hash and consumes a request once", async () => {

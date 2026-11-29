@@ -9,9 +9,15 @@ import {
 export const APP_ROLE = "librehr_app";
 /** Schema owner that runs migrations in production (NOSUPERUSER, NOBYPASSRLS). */
 export const OWNER_ROLE = "librehr_owner";
+/**
+ * Runtime role of worker job handlers (NOSUPERUSER, NOBYPASSRLS, NOINHERIT
+ * except for its membership in librehr_app; grants from migration 0051).
+ */
+export const WORKER_ROLE = "librehr_worker";
 // Matches the role created by migration 0015 and the dev compose file.
 const APP_ROLE_TEST_PASSWORD = "librehr_dev_password";
 const OWNER_ROLE_TEST_PASSWORD = "librehr_test_owner_password";
+const WORKER_ROLE_TEST_PASSWORD = "librehr_test_worker_password";
 // The container's bootstrap superuser. Deliberately not librehr_owner, as in
 // production (infra/postgres/init/00-roles.sh): migrations must not run as a
 // superuser, or they bypass RLS and bind policies to the wrong role.
@@ -37,6 +43,11 @@ export interface TestDatabase {
    * Call it after migrations; the pool is closed by `close()`.
    */
   appSql: () => Promise<Sql>;
+  /**
+   * Pool connected as `librehr_worker`, the role worker job handlers use in
+   * production. Call it after migrations; the pool is closed by `close()`.
+   */
+  workerSql: () => Promise<Sql>;
   close: () => Promise<void>;
 }
 
@@ -52,6 +63,8 @@ export interface RoleSeparatedDatabase {
   ownerConnectionString: string;
   /** Runtime role pool, as used by the API. */
   appSql: Sql;
+  /** Worker role pool, as used by worker job handlers. */
+  workerSql: Sql;
   close: () => Promise<void>;
 }
 
@@ -90,15 +103,43 @@ async function ensureLoginRole(
 }
 
 /**
+ * Creates `librehr_worker` as infra/postgres/init/00-roles.sh does: it
+ * inherits librehr_app through that one membership (no SET ROLE) and nothing
+ * else. Then applies the grants of migration 0051 when it already ran (a
+ * no-op otherwise: 0051 grants them itself). Idempotent.
+ */
+async function ensureWorkerRole(sql: Sql, database: string): Promise<void> {
+  await ensureLoginRole(sql, APP_ROLE, APP_ROLE_TEST_PASSWORD, false);
+  await ensureLoginRole(sql, WORKER_ROLE, WORKER_ROLE_TEST_PASSWORD, true);
+  await sql.unsafe(`
+    ALTER ROLE ${WORKER_ROLE} WITH NOINHERIT;
+    GRANT ${APP_ROLE} TO ${WORKER_ROLE} WITH INHERIT TRUE, SET FALSE;
+    GRANT CONNECT ON DATABASE "${database}" TO ${WORKER_ROLE};
+  `);
+}
+
+/** Runs migration 0051's grant function on the database `sql` is connected to, if defined. */
+async function applyWorkerGrants(sql: Sql): Promise<void> {
+  const [row] = await sql<{ fn: string | null }[]>`
+    SELECT to_regprocedure('public.librehr_grant_worker_privileges()')::text AS fn`;
+  if (row?.fn) await sql`SELECT public.librehr_grant_worker_privileges()`;
+}
+
+async function currentDatabase(sql: Sql): Promise<string> {
+  const [row] = await sql<{ db: string }[]>`SELECT current_database() AS db`;
+  if (!row?.db) throw new Error("could not determine the test database");
+  return row.db;
+}
+
+/**
  * Hands the database `sql` is connected to over to the owner role, as
  * infra/postgres/init/00-roles.sh does on a fresh install. Idempotent.
  */
 async function applyProductionLayout(sql: Sql): Promise<void> {
   await ensureLoginRole(sql, OWNER_ROLE, OWNER_ROLE_TEST_PASSWORD, true);
   await ensureLoginRole(sql, APP_ROLE, APP_ROLE_TEST_PASSWORD, false);
-  const [row] = await sql<{ db: string }[]>`SELECT current_database() AS db`;
-  const database = row?.db;
-  if (!database) throw new Error("could not determine the test database");
+  const database = await currentDatabase(sql);
+  await ensureWorkerRole(sql, database);
   await sql.unsafe(`
     ALTER DATABASE "${database}" OWNER TO ${OWNER_ROLE};
     ALTER SCHEMA public OWNER TO ${OWNER_ROLE};
@@ -143,6 +184,7 @@ async function buildTestDatabase(
     : adminConnectionString;
 
   let app: Sql | null = null;
+  let worker: Sql | null = null;
   return {
     sql,
     connectionString,
@@ -162,8 +204,24 @@ async function buildTestDatabase(
       }
       return app;
     },
+    workerSql: async () => {
+      if (!worker) {
+        await ensureWorkerRole(sql, await currentDatabase(sql));
+        await applyWorkerGrants(sql);
+        worker = postgres(
+          withCredentials(
+            adminConnectionString,
+            WORKER_ROLE,
+            WORKER_ROLE_TEST_PASSWORD,
+          ),
+          { max: 10, idle_timeout: 5 },
+        );
+      }
+      return worker;
+    },
     close: async () => {
       if (app) await app.end();
+      if (worker) await worker.end();
       await sql.end();
       await stop();
     },
@@ -251,6 +309,8 @@ export async function createRoleSeparatedDatabase(
     CREATE EXTENSION IF NOT EXISTS "pgcrypto";
     CREATE EXTENSION IF NOT EXISTS "btree_gist";
   `);
+  // Before migrations, so 0051 grants the worker its privileges.
+  await ensureWorkerRole(base.sql, database);
 
   const appSql = postgres(
     withCredentials(
@@ -261,10 +321,20 @@ export async function createRoleSeparatedDatabase(
     ),
     { max: 10, idle_timeout: 5 },
   );
+  const workerSql = postgres(
+    withCredentials(
+      base.adminConnectionString,
+      WORKER_ROLE,
+      WORKER_ROLE_TEST_PASSWORD,
+      database,
+    ),
+    { max: 5, idle_timeout: 5 },
+  );
 
   return {
     adminSql,
     appSql,
+    workerSql,
     ownerConnectionString: withCredentials(
       base.adminConnectionString,
       OWNER_ROLE,
@@ -273,6 +343,7 @@ export async function createRoleSeparatedDatabase(
     ),
     close: async () => {
       await appSql.end();
+      await workerSql.end();
       await adminSql.end();
       await base.sql.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
     },
