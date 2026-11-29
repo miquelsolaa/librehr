@@ -85,9 +85,13 @@ describe("blackout period scope (LEA-007)", () => {
     return row!.id;
   }
 
-  /** Foreign and unknown ids must give byte-identical 404s (no oracle). */
+  /**
+   * Foreign and unknown ids must give identical 404s (no oracle). The trace
+   * id differs per request, and `instance` echoes the caller's own request
+   * path, so both are left out of the comparison.
+   */
   async function expectNoOracle(
-    run: (id: string) => Promise<Response>,
+    run: (id: string) => Response | Promise<Response>,
     foreignId: string,
     code: string,
   ) {
@@ -96,18 +100,18 @@ describe("blackout period scope (LEA-007)", () => {
     expect(foreign.status).toBe(404);
     expect(unknown.status).toBe(404);
     const strip = async (res: Response) => {
-      const text = await res.text();
-      const { traceId: _traceId, ...rest } = JSON.parse(text) as Record<
-        string,
-        unknown
-      >;
-      return { text, body: JSON.stringify(rest) };
+      const {
+        traceId: _traceId,
+        instance: _instance,
+        ...rest
+      } = (await res.json()) as Record<string, unknown>;
+      return JSON.stringify(rest);
     };
     const f = await strip(foreign);
     const u = await strip(unknown);
-    expect(f.body).toBe(u.body);
-    expect(JSON.parse(f.text)).toMatchObject({ code });
-    expect(f.text).not.toContain(foreignId);
+    expect(f).toBe(u);
+    expect(JSON.parse(f)).toMatchObject({ code });
+    expect(f).not.toContain(foreignId);
   }
 
   beforeAll(async () => {

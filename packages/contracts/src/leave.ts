@@ -362,12 +362,23 @@ export const BlackoutPeriodSchema = z.object({
 });
 export type BlackoutPeriod = z.infer<typeof BlackoutPeriodSchema>;
 
-export const CreateBlackoutPeriodSchema = z.object({
-  departmentId: z.guid().optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  reason: z.string().min(3, "Reason is mandatory"),
-});
+/**
+ * Without `departmentId` the blackout is org-wide and needs `org.write`; a
+ * department blackout may also be managed by that department's lead when
+ * they approve leave for others.
+ */
+export const CreateBlackoutPeriodSchema = z
+  .object({
+    departmentId: z.guid().optional(),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    reason: z.string().min(3, "Reason is mandatory"),
+  })
+  // YYYY-MM-DD strings order like the dates they spell.
+  .refine((b) => b.endDate >= b.startDate, {
+    message: "endDate must be on or after startDate",
+    path: ["endDate"],
+  });
 export type CreateBlackoutPeriod = z.infer<typeof CreateBlackoutPeriodSchema>;
 
 // LEA-008: Approval Delegations

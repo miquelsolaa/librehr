@@ -784,6 +784,40 @@ export class LeaveRepository {
     `;
   }
 
+  /** One blackout of the current tenant (RLS-scoped), or null. */
+  async findBlackoutPeriodById(
+    tx: TenantTx,
+    id: string,
+  ): Promise<{
+    id: string;
+    departmentId: string | null;
+    startDate: string;
+    endDate: string;
+  } | null> {
+    const rows = await tx<
+      {
+        id: string;
+        departmentId: string | null;
+        startDate: string;
+        endDate: string;
+      }[]
+    >`
+      SELECT id, department_id as "departmentId",
+             start_date::text as "startDate", end_date::text as "endDate"
+      FROM blackout_periods
+      WHERE id = ${id}
+    `;
+    return rows[0] ?? null;
+  }
+
+  /** Removes a blackout; returns false when the tenant has no such row. */
+  async deleteBlackoutPeriod(tx: TenantTx, id: string): Promise<boolean> {
+    const rows = await tx`
+      DELETE FROM blackout_periods WHERE id = ${id} RETURNING id
+    `;
+    return rows.length > 0;
+  }
+
   // LEA-008: Approval delegations
   async createApprovalDelegation(
     tx: TenantTx,

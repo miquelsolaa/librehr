@@ -29,9 +29,15 @@ import {
   EmployeeRepository,
   NotificationRepository,
   AuditRepository,
+  DepartmentRepository,
 } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
-import { ConflictError, ValidationError } from "../errors/index.js";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../errors/index.js";
 import { can } from "../policies/can.js";
 import {
   assertNotSelfApproval,
@@ -42,9 +48,23 @@ import {
 import { toLeaveRequestResponse } from "../lib/approval-items.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import { businessToday } from "../lib/business-date.js";
-import { IdParamSchema, parseParams, parseQuery } from "../lib/validate.js";
+import {
+  IdParamSchema,
+  parseJsonBody,
+  parseParams,
+  parseQuery,
+} from "../lib/validate.js";
+import {
+  canManageBlackout,
+  mayManageBlackouts,
+} from "../policies/leave-blackouts.js";
 import { checkLeaveCoverage } from "../lib/leave-coverage.js";
 import type { MailPort } from "../ports/mail.js";
+
+const blackoutForbidden = () =>
+  new ForbiddenError({
+    detail: "You cannot manage blackout periods for this scope",
+  });
 
 export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   const router = new Hono();
@@ -53,6 +73,7 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   const employeeRepo = new EmployeeRepository();
   const notificationRepo = new NotificationRepository();
   const auditRepo = new AuditRepository();
+  const departmentRepo = new DepartmentRepository();
 
   // 1. GET /leave/types - List configurable leave types
   router.get("/leave/types", requireAuth, async (c) => {
@@ -1054,47 +1075,36 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 11. POST /leave/blackouts - Create a blackout period (LEA-007)
   router.post("/leave/blackouts", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const body = await c.req.json().catch(() => null);
-    const parsed = CreateBlackoutPeriodSchema.safeParse(body);
-
-    if (!parsed.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Error",
-        detail: parsed.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_ERROR",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (user.role !== "admin" && user.role !== "manager") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "Only admins and managers can configure blackout periods",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const data = await parseJsonBody(c, CreateBlackoutPeriodSchema);
+    if (!mayManageBlackouts(user)) throw blackoutForbidden();
 
     const created = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const item = await leaveRepo.createBlackoutPeriod(tx, parsed.data);
+        const department = data.departmentId
+          ? await departmentRepo.findById(tx, data.departmentId)
+          : null;
+        // A foreign id finds nothing under RLS: same 404 as an unknown one.
+        if (data.departmentId && !department)
+          throw new NotFoundError({
+            code: "DEPARTMENT_NOT_FOUND",
+            detail: "Department not found",
+          });
+        const ctx = await resolvePolicyContext(c, tx);
+        if (!canManageBlackout(ctx, department)) throw blackoutForbidden();
+
+        const item = await leaveRepo.createBlackoutPeriod(tx, data);
         await auditRepo.log(tx, {
           actorId: user.id,
           action: "leave.blackout.create",
           resourceType: "blackout_period",
           resourceId: item.id,
           metadata: {
-            startDate: parsed.data.startDate,
-            endDate: parsed.data.endDate,
-            reason: parsed.data.reason,
+            departmentId: item.departmentId,
+            startDate: data.startDate,
+            endDate: data.endDate,
+            reason: data.reason,
           },
         });
         return item;
@@ -1108,6 +1118,56 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
       },
       201,
     );
+  });
+
+  // 11b. DELETE /leave/blackouts/:id - Remove a blackout period (LEA-007)
+  router.delete("/leave/blackouts/:id", requireAuth, async (c) => {
+    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const { id } = parseParams(c, IdParamSchema, {
+      code: "BLACKOUT_NOT_FOUND",
+      detail: "Blackout period not found",
+    });
+    if (!mayManageBlackouts(user)) throw blackoutForbidden();
+
+    await withTenant(
+      sql,
+      { organizationId: user.organizationId, userId: user.id },
+      async (tx) => {
+        const blackout = await leaveRepo.findBlackoutPeriodById(tx, id);
+        if (!blackout)
+          throw new NotFoundError({
+            code: "BLACKOUT_NOT_FOUND",
+            detail: "Blackout period not found",
+          });
+        // A blackout whose department was deleted still covers nobody it
+        // can be scoped to, so only org.write may remove it.
+        const department = blackout.departmentId
+          ? await departmentRepo.findById(tx, blackout.departmentId)
+          : null;
+        const ctx = await resolvePolicyContext(c, tx);
+        const allowed =
+          blackout.departmentId && !department
+            ? canManageBlackout(ctx, null)
+            : canManageBlackout(ctx, department);
+        if (!allowed) throw blackoutForbidden();
+
+        await leaveRepo.deleteBlackoutPeriod(tx, id);
+        // Ids and dates only: the free-text reason stays out of the log.
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "leave.blackout.delete",
+          resourceType: "blackout_period",
+          resourceId: id,
+          metadata: {
+            departmentId: blackout.departmentId,
+            startDate: blackout.startDate,
+            endDate: blackout.endDate,
+          },
+        });
+      },
+    );
+
+    return c.json({ success: true });
   });
 
   // 12. GET /leave/delegations - List approval delegations (LEA-008)

@@ -1594,6 +1594,60 @@ registry.registerPath({
   },
 });
 
+// LEA-007: blackout periods
+registry.registerPath({
+  method: "post",
+  path: "/v1/leave/blackouts",
+  summary:
+    "Create a blackout period (org-wide: org.write; a department: org.write or its lead with approve scope; audited)",
+  request: {
+    body: {
+      content: { "application/json": { schema: CreateBlackoutPeriodSchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: "Blackout period created",
+      content: { "application/json": { schema: BlackoutPeriodSchema } },
+    },
+    400: {
+      description: "Invalid body, including an end date before the start date",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Caller may not manage blackouts for this scope",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "Department not found in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/v1/leave/blackouts/{id}",
+  summary: "Remove a blackout period (same rule as create; audited)",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Blackout period removed",
+      content: {
+        "application/json": { schema: z.object({ success: z.boolean() }) },
+      },
+    },
+    403: {
+      description: "Caller may not manage blackouts for this scope",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No blackout period with this id in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Calendar (M2)
 registry.registerPath({
   method: "get",
@@ -3315,6 +3369,12 @@ export class LibreHrApiClient {
     return this.request<BlackoutPeriod>('/v1/leave/blackouts', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async deleteBlackoutPeriod(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(\`/v1/leave/blackouts/\${id}\`, {
+      method: 'DELETE',
     });
   }
 
