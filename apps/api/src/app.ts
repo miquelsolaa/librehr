@@ -21,6 +21,7 @@ import { createAuthRoutes } from "./routes/auth.js";
 import { createMeRoutes } from "./routes/me.js";
 import { createOrgRoutes } from "./routes/org.js";
 import { createEmployeeRoutes } from "./routes/employees.js";
+import { createEmployeeBadgeRoutes } from "./routes/employee-badge.js";
 import { createEmploymentHistoryRoutes } from "./routes/employment-history.js";
 import { createDepartmentRoutes } from "./routes/departments.js";
 import { createOrgGroupRoutes } from "./routes/org-groups.js";
@@ -302,6 +303,7 @@ export function createApp(deps: AppDependencies) {
     "/v1",
     createEmployeeRoutes(deps.sql, { trustProxy: deps.trustProxy }),
   );
+  app.route("/v1", createEmployeeBadgeRoutes(deps.sql));
   app.route("/v1", createEmploymentHistoryRoutes(deps.sql));
   app.route("/v1", createDepartmentRoutes(deps.sql));
   app.route("/v1", createOrgGroupRoutes(deps.sql));

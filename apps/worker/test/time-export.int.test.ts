@@ -7,12 +7,7 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
-import {
-  createDatabaseClient,
-  TimeExportRepository,
-  withTenant,
-  type Sql,
-} from "@librehr/db";
+import { TimeExportRepository, withTenant, type Sql } from "@librehr/db";
 import {
   buildOfficialExport,
   organizationExportSubjects,
@@ -31,11 +26,11 @@ const NOW = new Date("2026-11-20T10:00:00Z");
 const clock = { now: () => NOW };
 
 // TIM-006 (issue #38): the background export against a production-like
-// database (worker = librehr_owner, RLS forced; API = librehr_app).
+// database (worker = librehr_worker, RLS forced; API = librehr_app).
 describe("time.export (TIM-006, issue #38)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
-  let owner: Sql;
+  let worker: Sql;
   const repo = new TimeExportRepository();
   const logger = { info: vi.fn(), error: vi.fn() };
 
@@ -45,17 +40,16 @@ describe("time.export (TIM-006, issue #38)", () => {
     base = database;
     db = await createRoleSeparatedDatabase(base);
     await runMigrations(db.ownerConnectionString);
-    owner = createDatabaseClient(db.ownerConnectionString, { max: 3 });
+    worker = db.workerSql;
   }, 120000);
 
   afterAll(async () => {
-    if (owner) await owner.end();
     if (db) await db.close();
     if (base) await base.close();
   });
 
   const deps = (over: Partial<TimeExportDeps> = {}): TimeExportDeps => ({
-    sql: owner,
+    sql: worker,
     timeChainKey: KEY,
     clock,
     fileTtlHours: 168,
@@ -112,7 +106,9 @@ describe("time.export (TIM-006, issue #38)", () => {
     );
 
   const rowOf = (orgId: string, id: string) =>
-    withTenant(owner, { organizationId: orgId }, (tx) => repo.findById(tx, id));
+    withTenant(worker, { organizationId: orgId }, (tx) =>
+      repo.findById(tx, id),
+    );
   const auditOf = (id: string) =>
     db.adminSql<{ actorId: string; metadata: Record<string, unknown> }[]>`
       SELECT actor_id AS "actorId", metadata FROM audit_log
@@ -121,10 +117,10 @@ describe("time.export (TIM-006, issue #38)", () => {
     db.adminSql<{ category: string; link: string; body: string }[]>`
       SELECT category, link, body FROM notifications WHERE user_id = ${userId}
       ORDER BY created_at, id`;
-  // The stored bytes (time_export_files), read as the owner under RLS.
+  // The stored bytes (time_export_files), read as the worker under RLS.
   const storedFiles = (orgId: string) =>
     withTenant(
-      owner,
+      worker,
       { organizationId: orgId },
       (tx) => tx<{ exportId: string; content: Buffer }[]>`
         SELECT export_id AS "exportId", content FROM time_export_files`,
@@ -144,7 +140,7 @@ describe("time.export (TIM-006, issue #38)", () => {
     const report = await handleTimeExportDispatch(
       { id: "sweep", data: {} },
       {
-        sql: owner,
+        sql: worker,
         send: async (p) => (sent.push(p), "job"),
         logger,
       },
@@ -180,7 +176,7 @@ describe("time.export (TIM-006, issue #38)", () => {
 
     // Hash and bytes equal a build of the same period at the same instant.
     const sync = await withTenant(
-      owner,
+      worker,
       { organizationId: orgId },
       async (tx) => {
         const period = { startDate: "2026-11-02", endDate: "2026-11-04" };
@@ -324,7 +320,7 @@ describe("time.export (TIM-006, issue #38)", () => {
     expect((await run(orgId, done.id)).outcome).toBe("ready");
     const stuckBy = await member(orgId, "admin");
     const stuck = await request(orgId, stuckBy, "csv");
-    await withTenant(owner, { organizationId: orgId }, (tx) =>
+    await withTenant(worker, { organizationId: orgId }, (tx) =>
       repo.claim(tx, stuck.id),
     );
     // Claimed at the fake NOW, not the database clock.
@@ -334,7 +330,7 @@ describe("time.export (TIM-006, issue #38)", () => {
     // Before expiry nothing changes.
     await handleTimeExportCleanup(
       { id: "cleanup-1", data: {} },
-      { sql: owner, clock, logger },
+      { sql: worker, clock, logger },
     );
     expect((await rowOf(orgId, done.id))!.status).toBe("ready");
     expect(await storedFiles(orgId)).toHaveLength(1);
@@ -343,7 +339,7 @@ describe("time.export (TIM-006, issue #38)", () => {
     const later = { now: () => new Date(NOW.getTime() + 169 * 3_600_000) };
     const report = await handleTimeExportCleanup(
       { id: "cleanup-2", data: {} },
-      { sql: owner, clock: later, logger },
+      { sql: worker, clock: later, logger },
     );
     expect(report.failed).toBe(0);
     expect(report.expired).toBeGreaterThanOrEqual(1);
@@ -369,7 +365,7 @@ describe("time.export (TIM-006, issue #38)", () => {
     // A second sweep does not notify again.
     await handleTimeExportCleanup(
       { id: "cleanup-3", data: {} },
-      { sql: owner, clock: later, logger },
+      { sql: worker, clock: later, logger },
     );
     expect(await notificationsOf(stuckBy)).toHaveLength(1);
   });
