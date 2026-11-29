@@ -8,8 +8,10 @@ import {
   uniqueIndex,
   integer,
   numeric,
+  check,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { primaryId, timestamps, organizationIdCol } from "./common.js";
 import { organizations, locations } from "./platform.js";
 import { users } from "./identity.js";
@@ -80,7 +82,15 @@ export const employees = pgTable(
     index("employees_dept_idx").on(table.departmentId),
     index("employees_manager_idx").on(table.managerId),
     index("employees_status_idx").on(table.organizationId, table.status),
-    index("employees_badge_idx").on(table.organizationId, table.badgeId),
+    // TIM-010 (migration 0050): one badge per employee within an org, never
+    // shaped like an email or an id; the kiosk lookup uses this index.
+    uniqueIndex("employees_org_badge_uidx")
+      .on(table.organizationId, table.badgeId)
+      .where(sql`${table.badgeId} IS NOT NULL`),
+    check(
+      "employees_badge_format_chk",
+      sql`${table.badgeId} IS NULL OR (${table.badgeId} ~ '^[A-Za-z0-9._:-]{3,64}$' AND ${table.badgeId} !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`,
+    ),
     // Target of same-tenant composite FKs (ORG-007, migration 0046).
     uniqueIndex("employees_org_id_uidx").on(table.organizationId, table.id),
   ],

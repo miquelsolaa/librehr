@@ -97,10 +97,13 @@ import {
   CreateBlackoutPeriodSchema,
   ApprovalDelegationSchema,
   CreateApprovalDelegationSchema,
+  LeaveBalanceQuerySchema,
+  ListLeaveRequestsQuerySchema,
 } from "../src/leave.js";
 import {
   NotificationItemSchema,
   NotificationListResponseSchema,
+  ListNotificationsQuerySchema,
 } from "../src/notifications.js";
 import {
   TimeEventSchema,
@@ -124,6 +127,10 @@ import {
   CreateTimeBankEntrySchema,
 } from "../src/time.js";
 import {
+  SetEmployeeBadgeSchema,
+  EmployeeBadgeResponseSchema,
+} from "../src/kiosk-badge.js";
+import {
   TimeExportJobRequestSchema,
   TimeExportJobSchema,
   TimeExportJobListResponseSchema,
@@ -142,6 +149,7 @@ import {
   CreateDocumentRequestSchema,
   BulkPayslipReportSchema,
   BulkPayslipUploadRequestSchema,
+  ListDocumentsQuerySchema,
 } from "../src/documents.js";
 import {
   ChecklistTemplateSchema,
@@ -150,6 +158,8 @@ import {
   InstantiateChecklistSchema,
   EmployeeImportValidationResponseSchema,
   DataSubjectExportResponseSchema,
+  ListChecklistTemplatesQuerySchema,
+  ListChecklistInstancesQuerySchema,
 } from "../src/lifecycle.js";
 import {
   ReportsSummaryResponseSchema,
@@ -275,6 +285,8 @@ registry.register("TimeExportJobListResponse", TimeExportJobListResponseSchema);
 registry.register("KioskClockRequest", KioskClockRequestSchema);
 registry.register("KioskClockResponse", KioskClockResponseSchema);
 registry.register("SetEmployeePin", SetEmployeePinSchema);
+registry.register("SetEmployeeBadge", SetEmployeeBadgeSchema);
+registry.register("EmployeeBadgeResponse", EmployeeBadgeResponseSchema);
 registry.register("TimeBankRecord", TimeBankRecordSchema);
 registry.register("TimeBankSummary", TimeBankSummarySchema);
 registry.register("CreateTimeBankEntry", CreateTimeBankEntrySchema);
@@ -773,6 +785,11 @@ registry.registerPath({
       description: "Employee created successfully",
       content: { "application/json": { schema: EmployeeProfileSchema } },
     },
+    404: {
+      description:
+        "The department, manager or location is not in this organization (DEPARTMENT_NOT_FOUND, MANAGER_NOT_FOUND, LOCATION_NOT_FOUND); a foreign id gets the same response as an unknown one",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 
@@ -805,6 +822,11 @@ registry.registerPath({
     200: {
       description: "Employee updated successfully",
       content: { "application/json": { schema: EmployeeProfileSchema } },
+    },
+    404: {
+      description:
+        "The employee is not found, or a changed department, manager or location is not in this organization (DEPARTMENT_NOT_FOUND, MANAGER_NOT_FOUND, LOCATION_NOT_FOUND)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });
@@ -1443,6 +1465,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/leave/balance",
   summary: "Get current employee leave balance and ledger history",
+  request: { query: LeaveBalanceQuerySchema },
   responses: {
     200: {
       description: "Balance summary and ledger timeline",
@@ -1455,6 +1478,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/leave/requests",
   summary: "List leave requests",
+  request: { query: ListLeaveRequestsQuerySchema },
   responses: {
     200: {
       description: "List of leave requests",
@@ -1477,6 +1501,9 @@ registry.registerPath({
       description: "Leave request submitted",
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
+    400: problem(
+      "Validation error, or INVALID_DATES for an inverted or impossible date range",
+    ),
     409: {
       description: "Overlapping request or coverage policy not configured",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
@@ -1510,6 +1537,11 @@ registry.registerPath({
       description: "Leave request cancelled",
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
+    403: problem("Not the requester and not an administrator"),
+    404: problem("Leave request not found"),
+    409: problem(
+      "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+    ),
   },
 });
 
@@ -1583,6 +1615,99 @@ registry.registerPath({
   },
 });
 
+// LEA-007: blackout periods
+registry.registerPath({
+  method: "post",
+  path: "/v1/leave/blackouts",
+  summary:
+    "Create a blackout period (org-wide: org.write; a department: org.write or its lead with approve scope; audited)",
+  request: {
+    body: {
+      content: { "application/json": { schema: CreateBlackoutPeriodSchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: "Blackout period created",
+      content: { "application/json": { schema: BlackoutPeriodSchema } },
+    },
+    400: {
+      description: "Invalid body, including an end date before the start date",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Caller may not manage blackouts for this scope",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "Department not found in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/v1/leave/blackouts/{id}",
+  summary: "Remove a blackout period (same rule as create; audited)",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Blackout period removed",
+      content: {
+        "application/json": { schema: z.object({ success: z.boolean() }) },
+      },
+    },
+    403: {
+      description: "Caller may not manage blackouts for this scope",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No blackout period with this id in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+// LEA-008: approval delegations
+registry.registerPath({
+  method: "post",
+  path: "/v1/leave/delegations",
+  summary:
+    "Delegate the caller's leave approvals (approvers only; never to yourself; audited)",
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: CreateApprovalDelegationSchema },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Delegation created",
+      content: { "application/json": { schema: ApprovalDelegationSchema } },
+    },
+    400: {
+      description: "Invalid body, including an end date before the start date",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description:
+        "Caller's role does not approve leave for others (leave.request.approve beyond self)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description:
+        "Delegate not found in the organization (DELEGATE_NOT_FOUND), or the caller has no employee profile (EMPLOYEE_NOT_FOUND)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    422: {
+      description: "The delegate is the caller (SELF_DELEGATION)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Calendar (M2)
 registry.registerPath({
   method: "get",
@@ -1633,6 +1758,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/notifications",
   summary: "Get in-app notifications for authenticated user",
+  request: { query: ListNotificationsQuerySchema },
   responses: {
     200: {
       description: "Notification list and unread count",
@@ -1662,6 +1788,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/documents",
   summary: "List accessible documents",
+  request: { query: ListDocumentsQuerySchema },
   responses: {
     200: {
       description: "List of documents",
@@ -1696,6 +1823,11 @@ registry.registerPath({
     415: {
       description:
         "File type not allowed, or its content does not match the declared type (UNSUPPORTED_MEDIA_TYPE)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description:
+        "The employee, target department or target location is not in this organization (EMPLOYEE_NOT_FOUND, DEPARTMENT_NOT_FOUND, LOCATION_NOT_FOUND); nothing is stored",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1739,6 +1871,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/checklists/templates",
   summary: "List checklist templates",
+  request: { query: ListChecklistTemplatesQuerySchema },
   responses: {
     200: {
       description: "Checklist templates",
@@ -1772,6 +1905,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/checklists/instances",
   summary: "List checklist instances",
+  request: { query: ListChecklistInstancesQuerySchema },
   responses: {
     200: {
       description: "Checklist instances",
@@ -2542,6 +2676,47 @@ registry.registerPath({
   },
 });
 
+// Kiosk badges (TIM-010): assigned by HR/admin, unique per organization
+const employeeIdParam = z.object({ id: z.guid() });
+const badgeErrors = {
+  401: problem("Not signed in"),
+  403: problem("Caller cannot write this employee"),
+  404: problem("Employee not found"),
+};
+registry.registerPath({
+  method: "put",
+  path: "/v1/people/{id}/badge",
+  summary: "Assign an employee's kiosk badge (employee.write)",
+  request: {
+    params: employeeIdParam,
+    body: {
+      content: { "application/json": { schema: SetEmployeeBadgeSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Badge assigned",
+      content: { "application/json": { schema: EmployeeBadgeResponseSchema } },
+    },
+    400: problem("Invalid badge format"),
+    ...badgeErrors,
+    409: problem("Badge already assigned in this organization (BADGE_TAKEN)"),
+  },
+});
+registry.registerPath({
+  method: "delete",
+  path: "/v1/people/{id}/badge",
+  summary: "Clear an employee's kiosk badge (employee.write)",
+  request: { params: employeeIdParam },
+  responses: {
+    200: {
+      description: "Badge cleared",
+      content: { "application/json": { schema: EmployeeBadgeResponseSchema } },
+    },
+    ...badgeErrors,
+  },
+});
+
 // Employee Self-Service (EMP-005)
 registry.registerPath({
   method: "patch",
@@ -2783,6 +2958,10 @@ import type {
   TimeBankSummary,
   CreateTimeBankEntry,
 } from '../src/time.js';
+import type {
+  SetEmployeeBadge,
+  EmployeeBadgeResponse,
+} from '../src/kiosk-badge.js';
 import type {
   TimeExportJobRequest,
   TimeExportJob,
@@ -3312,6 +3491,12 @@ export class LibreHrApiClient {
     });
   }
 
+  async deleteBlackoutPeriod(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(\`/v1/leave/blackouts/\${id}\`, {
+      method: 'DELETE',
+    });
+  }
+
   // Approval Delegations (LEA-008)
   async listApprovalDelegations(params?: { employeeId?: string }): Promise<ApprovalDelegation[]> {
     const qs = params?.employeeId ? \`?employeeId=\${params.employeeId}\` : '';
@@ -3470,6 +3655,20 @@ export class LibreHrApiClient {
     return this.request<{ success: boolean }>(\`/v1/people/\${employeeId}/pin\`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  }
+
+  // Employee kiosk badge, HR/admin only (TIM-010)
+  async setEmployeeBadge(employeeId: string, data: SetEmployeeBadge): Promise<EmployeeBadgeResponse> {
+    return this.request<EmployeeBadgeResponse>(\`/v1/people/\${employeeId}/badge\`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async clearEmployeeBadge(employeeId: string): Promise<EmployeeBadgeResponse> {
+    return this.request<EmployeeBadgeResponse>(\`/v1/people/\${employeeId}/badge\`, {
+      method: 'DELETE',
     });
   }
 

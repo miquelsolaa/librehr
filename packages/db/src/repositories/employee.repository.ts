@@ -1,10 +1,21 @@
+import type { PendingQuery, Row } from "postgres";
 import type { TenantTx } from "../with-tenant.js";
-import { encryptEnvelope, decryptEnvelope } from "../crypto/envelope.js";
+import crypto from "node:crypto";
+import { openColumn, sealColumn } from "../crypto/encrypted-columns.js";
 import {
   EFFECTIVE_EMPLOYMENT_END,
   loadEmploymentPeriods,
   type EmploymentSpan,
 } from "./employment-periods.js";
+
+/** The envelope-encrypted columns of employees (EMP-004). */
+type SensitiveColumn = "national_id_encrypted" | "iban_encrypted";
+
+/** A WHERE fragment for the kiosk lookup steps. */
+type Fragment = PendingQuery<Row[]>;
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface EmployeeRow {
   id: string;
@@ -485,18 +496,33 @@ export class EmployeeRepository {
     tx: TenantTx,
     data: CreateEmployeeData,
   ): Promise<EmployeeProfile> {
-    const nationalIdEncrypted = data.nationalId
-      ? encryptEnvelope(data.nationalId)
-      : null;
-    const ibanEncrypted = data.iban ? encryptEnvelope(data.iban) : null;
+    // The id is chosen here so the encrypted fields can be bound to the row
+    // (AAD) before it exists.
+    const id = crypto.randomUUID();
+    const organizationId = tx.__tenantContext.organizationId;
+    const seal = (
+      column: SensitiveColumn,
+      value: string | null | undefined,
+    ): string | null =>
+      value
+        ? sealColumn(value, {
+            table: "employees",
+            column,
+            organizationId,
+            rowId: id,
+          })
+        : null;
+    const nationalIdEncrypted = seal("national_id_encrypted", data.nationalId);
+    const ibanEncrypted = seal("iban_encrypted", data.iban);
 
     const inserted = await tx<EmployeeRow[]>`
       INSERT INTO employees (
-        user_id, department_id, manager_id, location_id,
+        id, user_id, department_id, manager_id, location_id,
         first_name, last_name, preferred_name, email,
         phone, address, birth_date, status,
         national_id_encrypted, iban_encrypted
       ) VALUES (
+        ${id},
         ${data.userId ?? null},
         ${data.departmentId ?? null},
         ${data.managerId ?? null},
@@ -573,13 +599,23 @@ export class EmployeeRepository {
     if (data.managerId !== undefined) updates["manager_id"] = data.managerId;
     if (data.locationId !== undefined) updates["location_id"] = data.locationId;
     if (data.status !== undefined) updates["status"] = data.status;
-    if (data.nationalId !== undefined) {
-      updates["national_id_encrypted"] = data.nationalId
-        ? encryptEnvelope(data.nationalId)
-        : null;
-    }
-    if (data.iban !== undefined) {
-      updates["iban_encrypted"] = data.iban ? encryptEnvelope(data.iban) : null;
+    const organizationId = tx.__tenantContext.organizationId;
+    for (const [column, value] of [
+      ["national_id_encrypted", data.nationalId],
+      ["iban_encrypted", data.iban],
+    ] as const) {
+      if (value === undefined) continue;
+      if (!value) {
+        updates[column] = null;
+        continue;
+      }
+      // RLS limits the UPDATE to the tenant's rows, so this is the row's.
+      updates[column] = sealColumn(value, {
+        table: "employees",
+        column,
+        organizationId,
+        rowId: id,
+      });
     }
 
     if (Object.keys(updates).length > 0) {
@@ -617,24 +653,33 @@ export class EmployeeRepository {
     id: string,
     field: "nationalId" | "iban",
   ): Promise<string | null> {
+    type Stored = { val: string | null; organizationId: string }[];
     const rows =
       field === "nationalId"
-        ? await tx<{ val: string | null }[]>`
-            SELECT national_id_encrypted as val
+        ? await tx<Stored>`
+            SELECT national_id_encrypted as val,
+                   organization_id as "organizationId"
             FROM employees
             WHERE id = ${id}
             LIMIT 1
           `
-        : await tx<{ val: string | null }[]>`
-            SELECT iban_encrypted as val
+        : await tx<Stored>`
+            SELECT iban_encrypted as val,
+                   organization_id as "organizationId"
             FROM employees
             WHERE id = ${id}
             LIMIT 1
           `;
 
-    const encrypted = rows[0]?.val;
-    if (!encrypted) return null;
-    return decryptEnvelope(encrypted);
+    const row = rows[0];
+    if (!row?.val) return null;
+    return openColumn(row.val, {
+      table: "employees",
+      column:
+        field === "nationalId" ? "national_id_encrypted" : "iban_encrypted",
+      organizationId: row.organizationId,
+      rowId: id,
+    });
   }
 
   async findOrgChartItems(tx: TenantTx): Promise<
@@ -712,13 +757,40 @@ export class EmployeeRepository {
     pinHash: string,
     /** Only legacy SHA-256 hashes used a separate salt; scrypt hashes embed theirs. */
     pinSalt: string | null,
-    badgeId?: string | null | undefined,
   ): Promise<void> {
+    // The badge is left alone: it is assigned by HR/admin (setKioskBadge).
     await tx`
       UPDATE employees
       SET pin_hash = ${pinHash},
           pin_salt = ${pinSalt},
-          badge_id = ${badgeId !== undefined ? badgeId : null},
+          updated_at = now()
+      WHERE id = ${employeeId}
+    `;
+  }
+
+  /** TIM-010: whether another employee of the tenant already holds `badgeId`. */
+  async isKioskBadgeTaken(
+    tx: TenantTx,
+    badgeId: string,
+    exceptEmployeeId: string,
+  ): Promise<boolean> {
+    const rows = await tx`
+      SELECT 1 FROM employees
+      WHERE badge_id = ${badgeId} AND id <> ${exceptEmployeeId}
+      LIMIT 1
+    `;
+    return rows.length > 0;
+  }
+
+  /** TIM-010: assigns (or with null, clears) an employee's kiosk badge. */
+  async setKioskBadge(
+    tx: TenantTx,
+    employeeId: string,
+    badgeId: string | null,
+  ): Promise<void> {
+    await tx`
+      UPDATE employees
+      SET badge_id = ${badgeId},
           updated_at = now()
       WHERE id = ${employeeId}
     `;
@@ -742,16 +814,17 @@ export class EmployeeRepository {
     `;
   }
 
+  /**
+   * TIM-010: the kiosk lookup. Tries the id, then the badge, then the email,
+   * each as an exact match. A step that matches more than one active
+   * employee fails closed (null) rather than picking one, so a duplicate
+   * badge or a shared email can never sign someone in as a colleague.
+   */
   async findByIdentifier(
     tx: TenantTx,
     identifier: string,
   ): Promise<EmployeeRow | null> {
-    const isUuid =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        identifier,
-      );
-
-    const rows = await tx<EmployeeRow[]>`
+    const select = (where: Fragment) => tx<EmployeeRow[]>`
       SELECT id, organization_id as "organizationId", user_id as "userId",
              department_id as "departmentId", manager_id as "managerId",
              location_id as "locationId", first_name as "firstName",
@@ -764,14 +837,20 @@ export class EmployeeRepository {
              pin_hash as "pinHash", pin_salt as "pinSalt", badge_id as "badgeId",
              created_at as "createdAt", updated_at as "updatedAt"
       FROM employees
-      WHERE status != 'terminated'
-        AND (
-          LOWER(email) = LOWER(${identifier})
-          OR badge_id = ${identifier}
-          OR (${isUuid ? identifier : null}::uuid IS NOT NULL AND id = ${isUuid ? identifier : null}::uuid)
-        )
-      LIMIT 1
+      WHERE status != 'terminated' AND ${where}
+      LIMIT 2
     `;
-    return rows[0] ?? null;
+    const steps: Fragment[] = [];
+    if (UUID_PATTERN.test(identifier)) {
+      steps.push(tx`id = ${identifier}::uuid`);
+    }
+    steps.push(tx`badge_id = ${identifier}`);
+    steps.push(tx`LOWER(email) = LOWER(${identifier})`);
+    for (const where of steps) {
+      const rows = await select(where);
+      if (rows.length > 1) return null;
+      if (rows[0]) return rows[0];
+    }
+    return null;
   }
 }

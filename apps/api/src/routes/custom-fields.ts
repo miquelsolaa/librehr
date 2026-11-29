@@ -15,6 +15,7 @@ import {
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
+import { can, roleContext } from "../policies/can.js";
 import { resolvePolicyContext } from "../policies/context.js";
 import {
   canSeeCustomField,
@@ -43,14 +44,14 @@ export function createCustomFieldRoutes(sql: Sql) {
     return c.json(defs);
   });
 
-  // Create custom field definition (Admin / HR)
+  // Create custom field definition (org.write)
   router.post("/custom-fields", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "hr") {
+    if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
-        detail: "Only administrators and HR can manage custom fields",
+        detail: "Only administrators can manage custom fields",
         code: "FORBIDDEN",
       });
       return c.json(problem, 403, {
@@ -58,25 +59,15 @@ export function createCustomFieldRoutes(sql: Sql) {
       });
     }
 
-    const body = await c.req.json();
-    const parse = CreateCustomFieldDefinitionSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, CreateCustomFieldDefinitionSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const def = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const created = await cfRepo.createDefinition(tx, parse.data);
+        const created = await cfRepo.createDefinition(tx, input);
 
         await auditRepo.log(tx, {
           actorId: user.id,
@@ -93,14 +84,14 @@ export function createCustomFieldRoutes(sql: Sql) {
     return c.json(def, 201);
   });
 
-  // Delete custom field definition (Admin / HR)
+  // Delete custom field definition (org.write)
   router.delete("/custom-fields/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "hr") {
+    if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
-        detail: "Only administrators and HR can manage custom fields",
+        detail: "Only administrators can manage custom fields",
         code: "FORBIDDEN",
       });
       return c.json(problem, 403, {
@@ -108,7 +99,9 @@ export function createCustomFieldRoutes(sql: Sql) {
       });
     }
 
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Custom field not found",
+    });
 
     await withTenant(
       sql,

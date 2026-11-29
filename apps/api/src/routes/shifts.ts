@@ -9,6 +9,8 @@ import {
   GenerateRosterRequestSchema,
   CreateShiftSwapRequestSchema,
   DecideShiftSwapRequestSchema,
+  ShiftAssignmentsQuerySchema,
+  ListShiftSwapsQuerySchema,
 } from "@librehr/contracts";
 import {
   addDays,
@@ -19,9 +21,15 @@ import {
 import { withTenant, ShiftRepository, EmployeeRepository } from "@librehr/db";
 import { NotFoundError, ValidationError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
-import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
+import {
+  IdParamSchema,
+  parseJsonBody,
+  parseParams,
+  parseQuery,
+} from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { assertNotSelfApproval } from "../policies/approvals.js";
+import { can, permissionScope, roleContext } from "../policies/can.js";
 import {
   inEmployeeFilter,
   requireEmployeesInScope,
@@ -35,6 +43,16 @@ import {
  * organization.
  */
 const ROSTER_PERMISSION = "time.record.correct" as const;
+
+/**
+ * Role-level pre-filter for rostering: the roster scope must reach beyond
+ * the caller's own records. Each employee is still checked against that
+ * scope with `requireEmployeesInScope`.
+ */
+function mayRoster(user: AuthUser): boolean {
+  const scope = permissionScope(roleContext(user), ROSTER_PERMISSION);
+  return scope !== null && scope !== "self";
+}
 
 export function createShiftRoutes(sql: Sql) {
   const router = new Hono();
@@ -55,7 +73,7 @@ export function createShiftRoutes(sql: Sql) {
   // 2. POST /shifts/templates - Create shift template (admin only)
   router.post("/shifts/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin") {
+    if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
@@ -99,7 +117,7 @@ export function createShiftRoutes(sql: Sql) {
   // 4. POST /shifts/patterns - Create rotational pattern (admin only)
   router.post("/shifts/patterns", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin") {
+    if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
@@ -134,15 +152,15 @@ export function createShiftRoutes(sql: Sql) {
   // 5. GET /shifts/assignments - Get shift roster
   router.get("/shifts/assignments", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.query("employeeId");
+    const query = parseQuery(c, ShiftAssignmentsQuerySchema);
+    const { employeeId } = query;
 
     const assignments = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const startDate =
-          c.req.query("startDate") ?? (await businessToday(c, tx));
-        const endDate = c.req.query("endDate") ?? addDays(startDate, 30);
+        const startDate = query.startDate ?? (await businessToday(c, tx));
+        const endDate = query.endDate ?? addDays(startDate, 30);
         // Employees see their own roster, managers theirs and their reports'.
         const filter = scopedEmployeeFilter(
           await resolvePolicyContext(c, tx),
@@ -163,7 +181,7 @@ export function createShiftRoutes(sql: Sql) {
   // 6. POST /shifts/assignments - Assign shifts manually
   router.post("/shifts/assignments", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "manager") {
+    if (!mayRoster(user)) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
@@ -205,7 +223,7 @@ export function createShiftRoutes(sql: Sql) {
   // 7. POST /shifts/generate-roster - Generate continuous rotational cycle roster (TIM-004, TIM-005)
   router.post("/shifts/generate-roster", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "manager") {
+    if (!mayRoster(user)) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
@@ -311,7 +329,7 @@ export function createShiftRoutes(sql: Sql) {
   // 8. GET /shifts/swaps - List shift swap requests
   router.get("/shifts/swaps", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const status = c.req.query("status");
+    const { status } = parseQuery(c, ListShiftSwapsQuerySchema);
     const swaps = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -375,7 +393,7 @@ export function createShiftRoutes(sql: Sql) {
   // 10. PATCH /shifts/swaps/:id - Decide shift swap (manager or admin)
   router.patch("/shifts/swaps/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "manager") {
+    if (!mayRoster(user)) {
       const problem = createProblemDetails({
         status: 403,
         title: "Forbidden",
