@@ -251,6 +251,12 @@ The API refuses an oversized request body with `413 Payload Too Large` (an `appl
 
 The upload limit is derived from the 15 MiB document limit, so the two cannot drift apart. A body sent without `Content-Length` (chunked) is counted while it arrives and refused as soon as it passes the limit. The bundled `infra/compose/Caddyfile.example` also caps `/v1/*` bodies at the proxy (`request_body { max_size 60MB }`), so oversized bodies stop before they reach the API. If you use another proxy, you may set a similar limit; it must not be smaller than 50 MiB, or bulk payslip uploads fail at the proxy.
 
+### Document uploads
+
+Uploads are base64 inside JSON. Before a file is decoded, the API checks the base64 is well formed (standard alphabet, padded, no whitespace; otherwise `400 INVALID_BASE64`) and computes the decoded size from the string length, so a file over 15 MiB is refused (`400 FILE_VALIDATION_ERROR`) without being decoded. After decoding, the API reads the file's first bytes (and, for DOCX, the ZIP directory) to find its real type. A type outside the allowlist (PDF, PNG, JPEG, WebP, DOCX), or content that does not match the declared type (for example a renamed `.txt` sent as `application/pdf`), is refused with `415 Unsupported Media Type` and the code `UNSUPPORTED_MEDIA_TYPE`. Nothing is stored for a refused file. The stored type is always the detected one; aliases such as `image/jpg` are accepted and stored as `image/jpeg`.
+
+A bulk payslip request takes at most 100 files. Each file goes through the same checks; a file that fails is listed in the report with the status `rejected` and its reason, counts as unmatched, and is not stored, while the valid files in the same request are processed.
+
 ### Request logs
 
 The API writes one JSON line per request to stdout (pino; set the level with `LOG_LEVEL`). Each line carries the request id, method, status, duration and the **route template** the request matched, for example `/v1/invitations/:token`, never the raw path: path parameters can be bearer credentials (the invitation token) or record ids. A request that matched no route is logged with the path `unmatched`. Unexpected 500 errors are logged the same way, with only the error class and driver code. As a second safeguard the logger censors any field named `authorization`, `cookie`, `token` or `password` (top level or one level down) as `[redacted]`.
