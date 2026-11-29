@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { EncryptedColumnError } from "@librehr/db";
+import { logger } from "../src/middleware/logger.js";
 import { errorHandler } from "../src/middleware/error-handler.js";
 import {
   ConflictError,
@@ -163,5 +165,36 @@ describe("errorHandler", () => {
       expect(body).toMatchObject({ code: "INTERNAL_ERROR" });
       expect(JSON.stringify(body)).not.toContain("Unexpected end");
     });
+  });
+
+  it("maps an undecryptable column to a generic 500 and logs where (EMP-004)", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const rowId = "0c000000-0000-0000-0000-000000000001";
+      const { res, body } = await problemFor(
+        new EncryptedColumnError("ENVELOPE_AUTH_FAILED", {
+          table: "employees",
+          column: "national_id_encrypted",
+          organizationId: "0c000000-0000-0000-0000-00000000000a",
+          rowId,
+        }),
+      );
+      expect(res.status).toBe(500);
+      expect(body).toMatchObject({ code: "INTERNAL_ERROR" });
+      const serialized = JSON.stringify(body);
+      expect(serialized).not.toContain("national_id");
+      expect(serialized).not.toContain(rowId);
+      expect(serialized).not.toContain("ENVELOPE");
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "ENVELOPE_AUTH_FAILED",
+          table: "employees",
+          column: "national_id_encrypted",
+          rowId,
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
