@@ -80,6 +80,33 @@ downloading it answers "not found". Outside Docker, set `STORAGE_LOCAL_DIR`
 to the directory that already holds your files (by default `./data/storage`
 relative to where the API starts), or move them there.
 
+## Kiosk badges become unique per organization (migration 0050)
+
+Migration 0050 (TIM-010) makes the database enforce what the API now checks:
+a kiosk badge belongs to at most one employee of an organization, and it is
+3 to 64 characters of letters, digits, `.`, `_`, `:` and `-`, never shaped
+like an email or an employee id. Before adding the unique index
+`employees_org_badge_uidx` and the check `employees_badge_format_chk`, it
+clears, in each organization:
+
+- every badge that more than one employee of the organization holds (all of
+  them, terminated employees included, because the database cannot tell
+  which assignment is the right one), and
+- every badge outside the allowed format.
+
+Those employees can no longer sign in at the kiosk with their badge until an
+admin assigns one again from their profile (**Set badge**); signing in with
+the PIN and their email or id still works. For each organization where badges
+were cleared, the audit log gets one entry
+`employee.kiosk_badge_cleared_by_migration` with the counts (no badge
+values), and the migration output prints the totals. The cleared values are
+not kept in the database: if you need them, read them from the pre-upgrade
+backup.
+
+Writes to `employees` wait until the migration commits; it runs one update
+per organization and is quick on SMB-sized data. Rollback: see the header of
+`packages/db/migrations/0050_employees_badge_unique.sql`.
+
 ## SSO sign-in requests behind functions and RLS (migration 0049)
 
 Migration 0049 (AUTH-004) closes direct access to `sso_login_requests`, the
