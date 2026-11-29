@@ -6,7 +6,7 @@ name: Container Images
 # attestations, then start the published images with the production compose
 # file. See docs/guides/releasing.md.
 #
-#   tag vX.Y.Z -> ghcr.io/librehr/librehr-{api,worker,web}:X.Y.Z and :X.Y
+#   tag vX.Y.Z -> ghcr.io/<IMAGE_NAMESPACE>/librehr-{api,worker,web}:X.Y.Z and :X.Y
 #
 # There is no `latest` tag: the production compose file requires
 # LIBREHR_VERSION, so an operator upgrades (and migrates) only on purpose.
@@ -37,12 +37,13 @@ permissions:
   contents: read
 
 env:
-  # The namespace operators pull from (infra/compose/docker-compose.yml).
-  # GITHUB_TOKEN can only create packages for the repository's owner, so the
-  # repository must belong to the `librehr` organization before the first
-  # tag; the check below refuses to push from anywhere else.
-  IMAGE_PREFIX: ghcr.io/librehr/librehr
-  IMAGE_NAMESPACE_OWNER: librehr
+  # The GHCR namespace the images go to, set once by the maintainer as the
+  # repository variable IMAGE_NAMESPACE (docs/guides/releasing.md). There is
+  # deliberately no default: operators must never be pointed at a namespace
+  # the project does not control. GITHUB_TOKEN can only create packages for
+  # the repository's owner, so the check below refuses to push unless the
+  # variable names that owner.
+  IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE }}
 
 jobs:
   plan:
@@ -51,6 +52,7 @@ jobs:
     outputs:
       push: ${{ steps.plan.outputs.push }}
       version: ${{ steps.plan.outputs.version }}
+      prefix: ${{ steps.plan.outputs.prefix }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,13 +84,22 @@ jobs:
             exit 1
           fi
 
+          owner="$(printf '%s' "${REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          namespace="$(printf '%s' "${IMAGE_NAMESPACE}" | tr '[:upper:]' '[:lower:]')"
           if [ "${push}" = "true" ]; then
-            owner="$(printf '%s' "${REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-            if [ "${owner}" != "${IMAGE_NAMESPACE_OWNER}" ]; then
-              echo "::error::images go to ${IMAGE_PREFIX}-*, but this repository belongs to '${owner}'. Move it to the '${IMAGE_NAMESPACE_OWNER}' organization first (docs/guides/releasing.md)."
+            if [ -z "${namespace}" ]; then
+              echo "::error::the repository variable IMAGE_NAMESPACE is not set; set it to the namespace the project controls before the first tag (docs/guides/releasing.md)."
+              exit 1
+            fi
+            if [ "${namespace}" != "${owner}" ]; then
+              echo "::error::IMAGE_NAMESPACE is '${namespace}', but this repository belongs to '${owner}': GITHUB_TOKEN can only push to its owner's namespace (docs/guides/releasing.md)."
               exit 1
             fi
           fi
+          # Dry runs push nothing; they name the images after the owner.
+          prefix="ghcr.io/${namespace:-${owner}}/librehr"
+
+          echo "prefix=${prefix}" >> "${GITHUB_OUTPUT}"
 
           echo "push=${push}" >> "${GITHUB_OUTPUT}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
@@ -129,7 +140,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
+          images: ${{ needs.plan.outputs.prefix }}-${{ matrix.image }}
           flavor: |
             latest=false
           # X.Y.Z and X.Y on a release tag (X.Y is skipped for pre-releases);
@@ -174,6 +185,7 @@ jobs:
     env:
       SMOKE_DOMAIN: librehr.localhost
       LIBREHR_VERSION: ${{ needs.plan.outputs.version }}
+      LIBREHR_IMAGE_PREFIX: ${{ needs.plan.outputs.prefix }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,6 +207,7 @@ jobs:
           umask 077
           {
             echo "LIBREHR_VERSION=${LIBREHR_VERSION}"
+            echo "LIBREHR_IMAGE_PREFIX=${LIBREHR_IMAGE_PREFIX}"
             echo "DOMAIN=${SMOKE_DOMAIN}"
             echo "APP_URL=https://${SMOKE_DOMAIN}"
             echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"

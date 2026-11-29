@@ -132,11 +132,18 @@ a backup on the same disk does not survive losing that disk.
 
 3. It then stops `web`, `worker` and `api`, recreates the database owned by
    `librehr_owner` (`infra/scripts/restore-prepare.sql`), restores the dump
-   with `pg_restore --exit-on-error --single-transaction` (any error rolls
-   the whole restore back), and runs `infra/scripts/verify-restore.sql`,
-   which fails if an owner, a grant, forced row-level security or a
-   `SECURITY DEFINER` permission is wrong. Last, it restores the storage
-   volume and starts the application again.
+   with `pg_restore --exit-on-error --single-transaction`, and runs
+   `infra/scripts/verify-restore.sql`, which fails if an owner, a grant,
+   forced row-level security or a `SECURITY DEFINER` permission is wrong.
+   Last, it restores the storage volume and starts the application again.
+
+   The old database is dropped **before** the dump is restored. The single
+   transaction only means a `pg_restore` error leaves the new database
+   empty rather than half-filled; it does not bring the old data back. That
+   is why the script asks for `--force` and why you take a backup of the
+   current data first. If any step after the drop fails, the script stops
+   with `web`, `worker` and `api` stopped and prints what was and was not
+   restored; fix the cause and re-run `restore.sh <archive> --force`.
 
 4. Check that `docker compose ... ps` shows every service healthy, that
    `curl -f https://<your domain>/readyz` answers, and that a few employees,

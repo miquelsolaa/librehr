@@ -41,7 +41,28 @@ done
 # Decrypted data stays next to the archive (same storage, same protection),
 # not in a shared /tmp.
 WORK="$(mktemp -d "$(dirname "$ARCHIVE")/.librehr_restore.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+
+# Which destructive step the script reached, so a failure says what state
+# the instance was left in and how to retry.
+STAGE=""
+on_exit() {
+  local status=$?
+  rm -rf "$WORK"
+  [ "$status" -ne 0 ] || return 0
+  case "$STAGE" in
+    stopped)
+      log "FAILED with web, worker and api stopped; the database and storage were not changed."
+      log "Start them again with: ${COMPOSE[*]} up -d api worker web" ;;
+    database)
+      log "FAILED after the database was dropped: it is now empty (or only partly verified), and the storage volume was NOT restored. web, worker and api are stopped."
+      log "Fix the cause, then retry: $0 ${ARCHIVE} --force (or restore your newer backup the same way)." ;;
+    storage)
+      log "FAILED while restoring the storage volume: the database is restored, but documents may be missing. web, worker and api are stopped."
+      log "Retry: $0 ${ARCHIVE} --force" ;;
+  esac
+  return 0
+}
+trap on_exit EXIT
 
 # 1. Unpack and check the archive before touching anything.
 case "$ARCHIVE" in
@@ -93,21 +114,28 @@ fi
 
 # 4. Restore.
 log "Stopping web, worker and api..."
+STAGE=stopped
 compose stop web worker api
 log "Recreating the database..."
+STAGE=database
 psql_maintenance <"$SCRIPTS_DIR/restore-prepare.sql"
-log "Restoring the dump (one transaction; any error rolls it all back)..."
+# The old database is gone from here on: a pg_restore error rolls back only
+# the restore and leaves the new database empty. The --force guard and the
+# advice to back up first are the safety net.
+log "Restoring the dump (one transaction; an error leaves the new database empty)..."
 # shellcheck disable=SC2016 # expanded inside the container
 compose exec -T postgres sh -c \
   'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction' <"$WORK/database.dump"
 log "Verifying owners, grants and row-level security..."
 psql_db <"$SCRIPTS_DIR/verify-restore.sql"
 log "Restoring the document storage volume..."
+STAGE=storage
 # shellcheck disable=SC2016 # expanded inside the container
 compose run --rm --no-deps -T --user root --entrypoint sh api -c \
   'find /data/storage -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -C /data/storage -xf - && chown -R librehr:nodejs /data/storage' \
   <"$WORK/storage.tar"
 
 log "Starting api, worker and web..."
+STAGE=""
 compose up -d api worker web
 log "Restore complete. Check ${COMPOSE[*]} ps, sign in, and compare a few records."

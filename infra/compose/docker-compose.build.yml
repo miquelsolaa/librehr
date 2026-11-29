@@ -6,8 +6,10 @@
 #
 # Needed for a Business edition build (LIBREHR_EDITION=business, adds ee/
 # under ee/LICENSE), for a PUBLIC_API_URL other than the web app's own origin,
-# and for running unreleased code. LIBREHR_VERSION is still required: it only
-# tags the local images. They are named localhost/librehr-* and never pulled
+# and for running unreleased code. LIBREHR_VERSION and LIBREHR_IMAGE_PREFIX
+# are still required by the base file (any value, for example
+# LIBREHR_IMAGE_PREFIX=localhost/librehr); the version only tags the local
+# images. They are named localhost/librehr-* and never pulled
 # (pull_policy: never), so `pull` cannot replace them with a published image
 # or fetch a look-alike from a public registry. `up` builds a missing image;
 # pass --build to rebuild after changing the code.

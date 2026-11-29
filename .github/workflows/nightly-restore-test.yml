@@ -60,6 +60,7 @@ jobs:
           {
             # Names the locally built images (docker-compose.build.yml).
             echo "LIBREHR_VERSION=ci-drill"
+            echo "LIBREHR_IMAGE_PREFIX=localhost/librehr"
             echo "DOMAIN=${DRILL_DOMAIN}"
             echo "APP_URL=https://${DRILL_DOMAIN}"
             echo "BETTER_AUTH_URL=https://${DRILL_DOMAIN}"
