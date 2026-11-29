@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { connectsAsNonRuntimeUser } from "@librehr/db/db-roles";
 import {
   SCHEDULED_JOBS,
   SCHEDULER_MAX_GRACE_MINUTES,
@@ -33,9 +34,15 @@ const RawEnvSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),
-  // The worker owns pg-boss's schema, so it connects with the migration role when available.
+  // pg-boss creates and owns its schema, so it connects with the migration
+  // role when available (decision D3). Job handlers never use this URL.
   DATABASE_MIGRATION_URL: optionalString,
   DATABASE_URL: optionalString,
+  // Job handlers' role, librehr_worker (NOBYPASSRLS, migration 0051).
+  // Required in production; elsewhere it falls back to the pg-boss URL.
+  WORKER_DATABASE_URL: optionalString,
+  // Bootstrap superuser of the Postgres container; refused for handlers.
+  POSTGRES_USER: optionalString,
   LOG_LEVEL: z.string().default("info"),
   SMTP_HOST: optionalString,
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
@@ -91,7 +98,10 @@ export interface SmtpConfig {
 
 export interface WorkerEnv {
   NODE_ENV: "development" | "test" | "production";
-  DATABASE_URL: string;
+  /** pg-boss only: the owner role, which owns the pgboss schema. */
+  QUEUE_DATABASE_URL: string;
+  /** Job handlers: librehr_worker in production, bound by RLS. */
+  RUNTIME_DATABASE_URL: string;
   LOG_LEVEL: string;
   /** HMAC key of the time-event chain (TIM-002); required in production. */
   TIME_CHAIN_KEY: string;
@@ -160,7 +170,11 @@ export function loadWorkerEnv(
     timeChainKey = fs.readFileSync(parsed.TIME_CHAIN_KEY_FILE, "utf-8").trim();
   }
 
-  for (const key of ["DATABASE_MIGRATION_URL", "DATABASE_URL"] as const) {
+  for (const key of [
+    "DATABASE_MIGRATION_URL",
+    "DATABASE_URL",
+    "WORKER_DATABASE_URL",
+  ] as const) {
     const value = parsed[key];
     if (value !== undefined && !isPostgresUrl(value)) {
       // Name the variable only: the URL carries a password.
@@ -175,9 +189,25 @@ export function loadWorkerEnv(
     if (!parsed.DATABASE_MIGRATION_URL && !parsed.DATABASE_URL) {
       problems.push("DATABASE_URL (or DATABASE_MIGRATION_URL) is required");
     }
+    if (!parsed.WORKER_DATABASE_URL) {
+      problems.push(
+        "WORKER_DATABASE_URL is required: job handlers connect as librehr_worker, never as the owner (see docs/guides/upgrading.md)",
+      );
+    } else if (
+      connectsAsNonRuntimeUser(parsed.WORKER_DATABASE_URL, {
+        privilegedUrls: [parsed.DATABASE_MIGRATION_URL, parsed.DATABASE_URL],
+        postgresUser: parsed.POSTGRES_USER,
+      })
+    ) {
+      // Never echo the user name: name the variable and the expected role.
+      problems.push(
+        "WORKER_DATABASE_URL connects as the owner/migration, pg-boss or bootstrap role; job handlers must connect as librehr_worker so row-level security and the append-only rules apply",
+      );
+    }
     for (const key of [
       "DATABASE_MIGRATION_URL",
       "DATABASE_URL",
+      "WORKER_DATABASE_URL",
       "SMTP_USER",
       "SMTP_PASS",
     ] as const) {
@@ -197,16 +227,20 @@ export function loadWorkerEnv(
     }
   }
 
-  const databaseUrl =
+  const queueDatabaseUrl =
     parsed.DATABASE_MIGRATION_URL ??
     parsed.DATABASE_URL ??
     DEV_DEFAULTS.DATABASE_URL;
+  // Outside production a missing handler URL keeps the old single-URL layout
+  // (decision D2); production refused it above.
+  const runtimeDatabaseUrl = parsed.WORKER_DATABASE_URL ?? queueDatabaseUrl;
   const smtpHost =
     parsed.SMTP_HOST ?? (isProd ? undefined : DEV_DEFAULTS.SMTP_HOST);
 
   return {
     NODE_ENV: parsed.NODE_ENV,
-    DATABASE_URL: databaseUrl,
+    QUEUE_DATABASE_URL: queueDatabaseUrl,
+    RUNTIME_DATABASE_URL: runtimeDatabaseUrl,
     LOG_LEVEL: parsed.LOG_LEVEL,
     TIME_CHAIN_KEY: timeChainKey ?? DEV_DEFAULTS.TIME_CHAIN_KEY,
     SMTP: smtpHost
