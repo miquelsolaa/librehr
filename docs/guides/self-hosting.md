@@ -265,7 +265,7 @@ The API refuses an oversized request body with `413 Payload Too Large` (an `appl
 | `POST /v1/employees/import`        | 5 MiB                                                                                   |
 | Every other request                | 1 MiB                                                                                   |
 
-The upload limit is derived from the 15 MiB document limit, so the two cannot drift apart. A body sent without `Content-Length` (chunked) is counted while it arrives and refused as soon as it passes the limit. Your reverse proxy may set its own, larger limit (Caddy `request_body { max_size 60MB }`); it must not be smaller than 50 MiB, or bulk payslip uploads fail at the proxy.
+The upload limit is derived from the 15 MiB document limit, so the two cannot drift apart. A body sent without `Content-Length` (chunked) is counted while it arrives and refused as soon as it passes the limit. The bundled `infra/compose/Caddyfile.example` also caps `/v1/*` bodies at the proxy (`request_body { max_size 60MB }`), so oversized bodies stop before they reach the API. If you use another proxy, you may set a similar limit; it must not be smaller than 50 MiB, or bulk payslip uploads fail at the proxy.
 
 ### Document uploads
 

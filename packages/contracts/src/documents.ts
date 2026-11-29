@@ -42,9 +42,6 @@ export const DOCUMENT_ALLOWED_MIME_TYPES = [
   "image/webp",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ] as const;
-/** Longest base64 string that can decode to DOCUMENT_MAX_FILE_BYTES. */
-export const DOCUMENT_MAX_BASE64_LENGTH =
-  Math.ceil(DOCUMENT_MAX_FILE_BYTES / 3) * 4;
 /** DOC-005: files per bulk payslip request; the web client batches. */
 export const BULK_PAYSLIP_MAX_FILES = 100;
 
@@ -62,10 +59,10 @@ export const CreateDocumentRequestSchema = z.object({
   // Free text rather than an enum: aliases such as image/jpg are normalised
   // and an unsupported type is answered with 415, not a schema error.
   mimeType: z.string().min(1).max(255),
-  fileDataBase64: z
-    .string()
-    .min(1, "File content is required")
-    .max(DOCUMENT_MAX_BASE64_LENGTH, "File exceeds the 15 MB limit"),
+  // No schema max: the route's body limit caps the string, and the upload
+  // check works out the decoded size from its length before decoding, so an
+  // oversized file gets 400 FILE_VALIDATION_ERROR rather than a generic 422.
+  fileDataBase64: z.string().min(1, "File content is required"),
 });
 export type CreateDocumentRequest = z.infer<typeof CreateDocumentRequestSchema>;
 
