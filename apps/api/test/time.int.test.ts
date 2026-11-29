@@ -1,90 +1,51 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { getTestDatabase, type TestDatabase } from "@librehr/testing";
+import {
+  getTestDatabase,
+  seedScopedOrg,
+  type ScopedOrgFixture,
+  type TestDatabase,
+} from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
+import type { ProblemDetails } from "@librehr/contracts";
 import { createApp } from "../src/app.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
-import type { AuthPort, AuthSession } from "../src/ports/auth.js";
-import type { AuthUser, ProblemDetails } from "@librehr/contracts";
-
-class MockAuthPort implements AuthPort {
-  private sessions = new Map<string, AuthSession>();
-
-  async verifyCredentials(): Promise<AuthUser | null> {
-    return null;
-  }
-
-  async createSession(user: AuthUser): Promise<AuthSession> {
-    const session: AuthSession = {
-      user,
-      token: `token_${user.id}`,
-      expiresAt: new Date(Date.now() + 3600000),
-    };
-    this.sessions.set(session.token, session);
-    return session;
-  }
-
-  async getSession(token: string): Promise<AuthSession | null> {
-    return this.sessions.get(token) ?? null;
-  }
-
-  async revokeSession(token: string): Promise<void> {
-    this.sessions.delete(token);
-  }
-}
+import { as, fixtureAuthPort } from "./support/fixture-app.js";
 
 describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
   let db: TestDatabase;
-  let authPort: MockAuthPort;
   let app: ReturnType<typeof createApp>;
-
-  const orgId = "00000000-0000-0000-0000-000000000001";
-  const adminUser: AuthUser = {
-    id: "11111111-1111-1111-1111-111111111111",
-    email: "admin@librehr.test",
-    name: "Admin User",
-    role: "admin",
-    organizationId: orgId,
-  };
-
-  const staffUser: AuthUser = {
-    id: "22222222-2222-2222-2222-222222222222",
-    email: "staff@librehr.test",
-    name: "Staff User",
-    role: "employee",
-    organizationId: orgId,
-  };
-
-  let adminToken: string;
-  let staffToken: string;
-  let auditorToken: string;
-
-  const auditorUser: AuthUser = {
-    id: "33333333-3333-3333-3333-333333333333",
-    email: "inspector@librehr.test",
-    name: "Labour Inspector",
-    role: "auditor",
-    organizationId: orgId,
-  };
+  // Seeded rows so the success paths run on the real DB under RLS: a fake
+  // SQL double or a missing employee would let them pass as 404.
+  let org: ScopedOrgFixture;
 
   beforeAll(async () => {
-    authPort = new MockAuthPort();
-    const adminSession = await authPort.createSession(adminUser);
-    const staffSession = await authPort.createSession(staffUser);
-    const auditorSession = await authPort.createSession(auditorUser);
-    adminToken = adminSession.token;
-    staffToken = staffSession.token;
-    auditorToken = auditorSession.token;
-
-    // A fake SQL double would let these tests pass without RLS or data.
     const database = await getTestDatabase();
     if (!database) throw new Error("Docker is required for this suite");
     db = database;
     await runMigrations(db.connectionString);
+    org = await seedScopedOrg(db.sql, "time-int");
     app = createApp({
       sql: await db.appSql(),
       rateLimitStore: isolatedRateLimitStore(await db.appSql()),
-      authPort,
+      authPort: fixtureAuthPort([org.admin, org.peer, org.auditor]),
     });
+    // A timesheet needs a working-time schedule; without one it is a 409.
+    const res = await app.request("/v1/schedules/assignments", {
+      method: "POST",
+      headers: as(org.admin, true),
+      body: JSON.stringify({
+        employeeId: org.peer.employeeId,
+        name: "Office",
+        effectiveFrom: "2026-01-01",
+        minimumDailyRestHours: 12,
+        rules: Array.from({ length: 7 }, (_, i) => ({
+          dayOfWeek: i + 1,
+          expectedHours: i < 5 ? 8 : 0,
+          breakMinutes: 0,
+        })),
+      }),
+    });
+    expect(res.status).toBe(201);
   }, 60000);
 
   afterAll(async () => {
@@ -93,16 +54,16 @@ describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
     }
   });
 
-  it("validates clocking parameters and rejects invalid event types", async () => {
-    const res = await app.request("/v1/time/clock", {
+  const post = (path: string, who: ScopedOrgFixture["admin"], body: unknown) =>
+    app.request(path, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${staffToken}`,
-      },
-      body: JSON.stringify({
-        eventType: "invalid_clock_type",
-      }),
+      headers: as(who, true),
+      body: JSON.stringify(body),
+    });
+
+  it("validates clocking parameters and rejects invalid event types", async () => {
+    const res = await post("/v1/time/clock", org.peer, {
+      eventType: "invalid_clock_type",
     });
 
     expect(res.status).toBe(400);
@@ -111,13 +72,8 @@ describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
   });
 
   it("forbids an auditor from recording clock events (TIM-008, #107)", async () => {
-    const res = await app.request("/v1/time/clock", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${auditorToken}`,
-      },
-      body: JSON.stringify({ eventType: "clock_in" }),
+    const res = await post("/v1/time/clock", org.auditor, {
+      eventType: "clock_in",
     });
 
     expect(res.status).toBe(403);
@@ -126,15 +82,10 @@ describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
   });
 
   it("still lets roles holding time.clock reach the clock route (#107)", async () => {
-    for (const token of [staffToken, adminToken]) {
+    for (const who of [org.peer, org.admin]) {
       // An invalid body proves the permission check passed without writing.
-      const res = await app.request("/v1/time/clock", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ eventType: "invalid_clock_type" }),
+      const res = await post("/v1/time/clock", who, {
+        eventType: "invalid_clock_type",
       });
       expect(res.status).toBe(400);
     }
@@ -143,11 +94,7 @@ describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
   it("validates timesheet query parameters", async () => {
     const res = await app.request(
       "/v1/time/timesheet?startDate=invalid&endDate=2026-11-30",
-      {
-        headers: {
-          Authorization: `Bearer ${staffToken}`,
-        },
-      },
+      { headers: as(org.peer) },
     );
 
     expect(res.status).toBe(400);
@@ -157,77 +104,45 @@ describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
 
   it("enforces permission check when employee attempts to view another employee's timesheet", async () => {
     const res = await app.request(
-      "/v1/time/timesheet?startDate=2026-11-01&endDate=2026-11-30&employeeId=33333333-3333-3333-3333-333333333333",
-      {
-        headers: {
-          Authorization: `Bearer ${staffToken}`,
-        },
-      },
+      `/v1/time/timesheet?startDate=2026-11-01&endDate=2026-11-30&employeeId=${org.report.employeeId}`,
+      { headers: as(org.peer) },
     );
 
-    // 403 from the scope check, or 404 when the employee does not exist.
-    expect([403, 404]).toContain(res.status);
+    expect(res.status).toBe(403);
   });
 
   it("validates and handles kiosk clock request (TIM-010)", async () => {
     // Missing identifier and PIN
-    const invalidRes = await app.request("/v1/time/kiosk/clock", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        eventType: "clock_in",
-      }),
+    const invalidRes = await post("/v1/time/kiosk/clock", org.admin, {
+      eventType: "clock_in",
     });
     expect(invalidRes.status).toBe(400);
 
     // Valid schema with unknown identifier
-    const unauthRes = await app.request("/v1/time/kiosk/clock", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        identifier: "unknown@example.com",
-        pin: "1234",
-        eventType: "clock_in",
-      }),
+    const unauthRes = await post("/v1/time/kiosk/clock", org.admin, {
+      identifier: "unknown@example.invalid",
+      pin: "1234",
+      eventType: "clock_in",
     });
     expect(unauthRes.status).toBe(401);
   });
 
   it("handles setting employee kiosk PIN (TIM-010)", async () => {
-    const empId = "22222222-2222-2222-2222-222222222222";
+    const pinPath = `/v1/people/${org.peer.employeeId}/pin`;
+    const patch = (body: unknown) =>
+      app.request(pinPath, {
+        method: "PATCH",
+        headers: as(org.admin, true),
+        body: JSON.stringify(body),
+      });
 
     // Invalid PIN format (< 4 digits)
-    const badRes = await app.request(`/v1/people/${empId}/pin`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        pin: "12",
-      }),
-    });
-    expect(badRes.status).toBe(400);
+    expect((await patch({ pin: "12" })).status).toBe(400);
 
     // Valid PIN format
-    const validRes = await app.request(`/v1/people/${empId}/pin`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        pin: "1234",
-        badgeId: "RFID-9942",
-      }),
-    });
-    expect([200, 404]).toContain(validRes.status);
+    expect((await patch({ pin: "1234", badgeId: "RFID-9942" })).status).toBe(
+      200,
+    );
   });
 
   it("handles time bank balance and entries (TIM-012)", async () => {
@@ -239,43 +154,26 @@ describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
 
     // Authenticated query for employee's time bank
     const authRes = await app.request("/v1/time/time-bank", {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${staffToken}`,
-      },
+      headers: as(org.peer),
     });
-    expect([200, 404]).toContain(authRes.status);
+    expect(authRes.status).toBe(200);
 
-    // Add entry validation
-    const entryRes = await app.request("/v1/time/time-bank/entries", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        employeeId: "22222222-2222-2222-2222-222222222222",
-        type: "overtime_accrual",
-        minutes: 120,
-        referenceDate: "2026-11-01",
-        notes: "Project launch overtime",
-      }),
+    const entryRes = await post("/v1/time/time-bank/entries", org.admin, {
+      employeeId: org.peer.employeeId,
+      type: "overtime_accrual",
+      minutes: 120,
+      referenceDate: "2026-11-01",
+      notes: "Project launch overtime",
     });
-    expect([201, 404]).toContain(entryRes.status);
+    expect(entryRes.status).toBe(201);
   });
 
   it("allows labour inspector / auditor role to view timesheets (TIM-008)", async () => {
     const res = await app.request(
-      "/v1/time/timesheet?startDate=2026-11-01&endDate=2026-11-30&employeeId=22222222-2222-2222-2222-222222222222",
-      {
-        headers: {
-          Authorization: `Bearer ${auditorToken}`,
-        },
-      },
+      `/v1/time/timesheet?startDate=2026-11-01&endDate=2026-11-30&employeeId=${org.peer.employeeId}`,
+      { headers: as(org.auditor) },
     );
 
-    // Auditor is authorized (not 403)
-    expect([200, 404]).toContain(res.status);
-    expect(res.status).not.toBe(403);
+    expect(res.status).toBe(200);
   });
 });
