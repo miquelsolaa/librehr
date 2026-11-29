@@ -8,14 +8,15 @@ import { MissingPolicyError } from "../src/lib/job-errors.js";
 
 describe("leave.accrue (LEA-002)", () => {
   let db: TestDatabase;
-  let app: Sql;
+  // Handlers run as librehr_worker, as in production.
+  let worker: Sql;
 
   beforeAll(async () => {
     const database = await getTestDatabase();
     if (!database) throw new Error("Docker is required for leave accrual");
     db = database;
     await runMigrations(db.connectionString);
-    app = await db.appSql();
+    worker = await db.workerSql();
   }, 90000);
 
   afterAll(async () => {
@@ -109,7 +110,7 @@ describe("leave.accrue (LEA-002)", () => {
       logger,
       result: handleLeaveAccrue(
         { id: "job-1", data: { organizationId, runDate } },
-        { sql: app, logger },
+        { sql: worker, logger },
       ),
     };
   };

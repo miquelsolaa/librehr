@@ -8,6 +8,7 @@ import {
   DepartmentCoverageSchema,
 } from "@librehr/contracts";
 import { withTenant, DepartmentRepository, AuditRepository } from "@librehr/db";
+import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 
@@ -54,25 +55,15 @@ export function createDepartmentRoutes(sql: Sql) {
       });
     }
 
-    const body = await c.req.json();
-    const parse = CreateDepartmentRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, CreateDepartmentRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const created = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        return departmentRepo.create(tx, parse.data);
+        return departmentRepo.create(tx, input);
       },
     );
 
@@ -103,10 +94,7 @@ export function createDepartmentRoutes(sql: Sql) {
       );
     }
     const id = z.guid().safeParse(c.req.param("id"));
-    const body = DepartmentCoverageSchema.safeParse(
-      await c.req.json().catch(() => null),
-    );
-    if (!id.success || !body.success) {
+    if (!id.success) {
       return c.json(
         createProblemDetails({
           status: 400,
@@ -118,6 +106,10 @@ export function createDepartmentRoutes(sql: Sql) {
         { "Content-Type": "application/problem+json" },
       );
     }
+    const body = await parseJsonBody(c, DepartmentCoverageSchema, {
+      code: "VALIDATION_FAILED",
+      detail: "Invalid department coverage",
+    });
     const updated = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -125,7 +117,7 @@ export function createDepartmentRoutes(sql: Sql) {
         const result = await departmentRepo.setCoverage(
           tx,
           id.data,
-          body.data.minPresencePercent,
+          body.minPresencePercent,
         );
         if (result)
           await auditRepo.log(tx, {
@@ -133,7 +125,7 @@ export function createDepartmentRoutes(sql: Sql) {
             action: "department.coverage.update",
             resourceType: "department",
             resourceId: id.data,
-            metadata: { minPresencePercent: body.data.minPresencePercent },
+            metadata: { minPresencePercent: body.minPresencePercent },
           });
         return result;
       },
@@ -149,7 +141,7 @@ export function createDepartmentRoutes(sql: Sql) {
         404,
         { "Content-Type": "application/problem+json" },
       );
-    return c.json(body.data);
+    return c.json(body);
   });
 
   return router;

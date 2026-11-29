@@ -16,6 +16,7 @@ import {
 import { businessToday } from "../lib/business-date.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
+import { can, roleContext } from "../policies/can.js";
 
 export function createEmployeeImportRoutes(sql: Sql) {
   const router = new Hono();
@@ -28,7 +29,9 @@ export function createEmployeeImportRoutes(sql: Sql) {
   router.post("/employees/import", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin") {
+    // Creates records across the organization, so it needs organization-wide
+    // employee.write (ADM-001).
+    if (!can(roleContext(user), "employee.write")) {
       return c.json(
         createProblemDetails({
           status: 403,

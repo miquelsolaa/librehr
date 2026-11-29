@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { PolicyUserContext } from "../src/policies/can.js";
 import type { ScopedEmployee } from "../src/policies/context.js";
 import {
+  approvesForOthers,
   canDecideCorrection,
   canDecideLeave,
   hasOtherLeaveDecider,
+  honouredDelegations,
 } from "../src/policies/approvals.js";
 
 describe("approval predicates (LEA-004, LEA-008, TIM-003)", () => {
@@ -77,12 +79,18 @@ describe("hasOtherLeaveDecider (LEA-004 sole-approver exception)", () => {
   const member = (
     id: string,
     role: string,
-    flags: { isManager?: boolean; isDelegate?: boolean } = {},
+    flags: {
+      isManager?: boolean;
+      isDelegate?: boolean;
+      delegatorRole?: string | null;
+    } = {},
   ) => ({
     userId: `user-${id}`,
     role,
     isManager: flags.isManager ?? false,
     isDelegate: flags.isDelegate ?? false,
+    delegatorRole:
+      flags.delegatorRole === undefined ? "manager" : flags.delegatorRole,
   });
 
   it("is false for a sole admin with no manager and no delegate", () => {
@@ -129,5 +137,42 @@ describe("hasOtherLeaveDecider (LEA-004 sole-approver exception)", () => {
         member("joan", "employee", { isDelegate: true }),
       ]),
     ).toBe(true);
+  });
+
+  it("ignores a delegate whose delegating manager no longer approves for others", () => {
+    // Same rule as honouredDelegations: an employee-role manager of record,
+    // a downgraded manager, or one who can no longer sign in (null).
+    for (const delegatorRole of ["employee", "auditor", null]) {
+      expect(
+        hasOtherLeaveDecider(caller, [
+          member("joan", "employee", { isDelegate: true, delegatorRole }),
+        ]),
+      ).toBe(false);
+    }
+  });
+});
+
+describe("delegation policy (LEA-008)", () => {
+  it("lets only roles that approve for others delegate", () => {
+    expect(approvesForOthers("admin")).toBe(true);
+    expect(approvesForOthers("manager")).toBe(true);
+    expect(approvesForOthers("employee")).toBe(false);
+    expect(approvesForOthers("auditor")).toBe(false);
+    expect(approvesForOthers("unknown-role")).toBe(false);
+    expect(approvesForOthers(null)).toBe(false);
+  });
+
+  it("honours a delegation only while the delegator still approves for others", () => {
+    expect(
+      honouredDelegations([
+        { managerEmployeeId: "pere", managerRole: "manager" },
+        { managerEmployeeId: "marta", managerRole: "admin" },
+        // An employee-role user with reports, or a downgraded manager.
+        { managerEmployeeId: "laia", managerRole: "employee" },
+        { managerEmployeeId: "anna", managerRole: "auditor" },
+        // No linked user or membership left.
+        { managerEmployeeId: "gone", managerRole: null },
+      ]),
+    ).toEqual(["pere", "marta"]);
   });
 });
