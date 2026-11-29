@@ -46,7 +46,8 @@ describe("scheduling authorization matrix", () => {
       method: "GET",
       route,
       path: () => route,
-      // Pinned today: no permission check (roles follow-up, sec-tests plan).
+      // Pinned today: no permission check, so every role (auditor included)
+      // lists every row. Role rule tracked in https://github.com/miquelsolaa/librehr/issues/295
       allow: PERSONAS,
       deny: [],
       success: {
@@ -276,7 +277,7 @@ describe("scheduling authorization matrix", () => {
     });
     // Any member with an employee profile may ask for a swap. The auditor is
     // pinned as allowed today: seedScopedOrg gives it a legacy employee row
-    // (roles follow-up). The admin is the target, so it is checked below.
+    // (https://github.com/miquelsolaa/librehr/issues/295). The admin is the target, so it is checked below.
     describeEndpoint(get, {
       method: "POST",
       route: "/v1/shifts/swaps",
