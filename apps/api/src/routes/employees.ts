@@ -40,7 +40,7 @@ import {
   endSecondariesInNewPrimary,
   requireDepartmentInTenant,
 } from "../lib/primary-department.js";
-import { IdParamSchema, parseParams } from "../lib/validate.js";
+import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { businessToday } from "../lib/business-date.js";
 import { clientIp } from "../lib/client-ip.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -142,21 +142,9 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = CreateEmployeeRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    const data = parse.data;
+    const data = await parseJsonBody(c, CreateEmployeeRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     // Domain validation for Spanish DNI/NIE and IBAN
     if (data.nationalId && !validateSpanishId(data.nationalId).valid) {
@@ -279,21 +267,9 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = UpdateEmployeeRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    const data = parse.data;
+    const data = await parseJsonBody(c, UpdateEmployeeRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     if (data.nationalId && !validateSpanishId(data.nationalId).valid) {
       const problem = createProblemDetails({
@@ -389,19 +365,9 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = TerminateEmployeeRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, TerminateEmployeeRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const terminated = await withTenant(
       sql,
@@ -419,7 +385,7 @@ export function createEmployeeRoutes(
         ) {
           throw new SsoBreakGlassRequiredError();
         }
-        const result = await employeeRepo.terminate(tx, id, parse.data);
+        const result = await employeeRepo.terminate(tx, id, input);
         // EMP-007: when the date is today or past (org time zone) the user's
         // sessions and tokens in this org go now; a future date is enforced
         // by the identity lookups once it arrives.
@@ -430,8 +396,8 @@ export function createEmployeeRoutes(
           resourceType: "employee",
           resourceId: id,
           metadata: {
-            reason: parse.data.terminationReason,
-            date: parse.data.terminationDate,
+            reason: input.terminationReason,
+            date: input.terminationDate,
             accessRevoked: access.revoked,
             sessionsRevoked: access.sessions,
             tokensRevoked: access.tokens,
@@ -473,21 +439,11 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = RevealFieldRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, RevealFieldRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
-    const field = parse.data.field;
+    const field = input.field;
 
     const value = await withTenant(
       sql,
@@ -607,19 +563,9 @@ export function createEmployeeRoutes(
       detail: "Employee not found",
     });
 
-    const body = await c.req.json();
-    const parse = CreateEmergencyContactSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, CreateEmergencyContactSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const contact = await withTenant(
       sql,
@@ -628,7 +574,7 @@ export function createEmployeeRoutes(
         await requireContactAccess(c, tx, employeeId, "employee.write");
         const created = await emergencyRepo.create(tx, {
           employeeId,
-          ...parse.data,
+          ...input,
         });
 
         // Ids only: the contact's name is third-party personal data.
@@ -686,19 +632,9 @@ export function createEmployeeRoutes(
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const employeeId = c.req.param("id");
 
-    const body = await c.req.json();
-    const parse = SelfServiceUpdateSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, SelfServiceUpdateSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const updated = await withTenant(
       sql,
@@ -719,11 +655,7 @@ export function createEmployeeRoutes(
           return "FORBIDDEN";
         }
 
-        const res = await employeeRepo.updateSelfService(
-          tx,
-          employeeId,
-          parse.data,
-        );
+        const res = await employeeRepo.updateSelfService(tx, employeeId, input);
 
         await auditRepo.log(tx, {
           actorId: user.id,
@@ -732,7 +664,7 @@ export function createEmployeeRoutes(
           resourceId: employeeId,
           // Field names only: the values are contact data (PII).
           metadata: {
-            fields: Object.keys(parse.data),
+            fields: Object.keys(input),
             isSelf,
           },
         });
@@ -772,23 +704,12 @@ export function createEmployeeRoutes(
   router.patch("/people/:id/pin", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const employeeId = c.req.param("id");
-    const body = await c.req.json().catch(() => null);
-    const parse = SetEmployeePinSchema.safeParse(body);
-
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, SetEmployeePinSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     // scrypt is deliberately slow: hash before opening the transaction.
-    const pinHash = await hashKioskPin(parse.data.pin);
+    const pinHash = await hashKioskPin(input.pin);
 
     const result = await withTenant(
       sql,
