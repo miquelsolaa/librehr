@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -173,4 +173,13 @@ export function createHeartbeat(deps: HeartbeatDeps): Heartbeat {
 /** Touches the heartbeat file; its mtime is what the healthcheck reads. */
 export function touchHeartbeatFile(file: string): () => Promise<void> {
   return () => writeFile(file, `${Date.now()}\n`);
+}
+
+/**
+ * Removes a heartbeat left by a previous process. The file lives in the
+ * container's /tmp, which survives a restart, so without this a freshly
+ * restarted worker could report healthy before its queues are registered.
+ */
+export async function clearHeartbeatFile(file: string): Promise<void> {
+  await rm(file, { force: true });
 }
