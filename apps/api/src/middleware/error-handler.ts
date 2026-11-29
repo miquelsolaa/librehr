@@ -1,6 +1,7 @@
 import type { ErrorHandler } from "hono";
 import { ZodError } from "zod";
 import { createProblemDetails, type ProblemDetails } from "@librehr/contracts";
+import { EncryptedColumnError } from "@librehr/db";
 import { AppError } from "../errors/index.js";
 import { logger } from "./logger.js";
 
@@ -51,7 +52,24 @@ export const errorHandler: ErrorHandler = (err, c) => {
     );
   }
 
-  // 3. Default Internal Server Error (HTTP 500)
+  // 3. A stored value that does not decrypt (EMP-004, decision D8): moved to
+  // another row, tampered with, or under a key that is not configured. The
+  // client gets the generic 500; the log names where, never the value.
+  if (err instanceof EncryptedColumnError) {
+    logger.warn({
+      requestId: traceId,
+      method: c.req.method,
+      path: c.req.path,
+      errorName: err.name,
+      errorCode: err.code,
+      table: err.table,
+      column: err.column,
+      rowId: err.rowId,
+    });
+    return problemResponse(internalError(traceId, c.req.path));
+  }
+
+  // 4. Default Internal Server Error (HTTP 500)
   // Never leak stack traces or internal messages to clients. The log keeps
   // only the error class and driver code: messages may embed PII from SQL
   // parameters or constraint details.
@@ -64,14 +82,19 @@ export const errorHandler: ErrorHandler = (err, c) => {
     errorCode: typeof code === "string" ? code : undefined,
   });
 
-  return problemResponse(
-    createProblemDetails({
-      status: 500,
-      title: "Internal Server Error",
-      detail: "An unexpected internal server error occurred",
-      code: "INTERNAL_ERROR",
-      traceId,
-      instance: c.req.path,
-    }),
-  );
+  return problemResponse(internalError(traceId, c.req.path));
 };
+
+function internalError(
+  traceId: string | undefined,
+  instance: string,
+): ProblemDetails {
+  return createProblemDetails({
+    status: 500,
+    title: "Internal Server Error",
+    detail: "An unexpected internal server error occurred",
+    code: "INTERNAL_ERROR",
+    traceId,
+    instance,
+  });
+}
