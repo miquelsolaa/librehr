@@ -214,4 +214,6 @@ production stack: `down -v` deletes its volumes.
 
 `pnpm run doctor` (from a source checkout) also connects to `DATABASE_URL`
 and fails if a tenant table lacks enabled and forced row-level security. It
-prints the host and database, never the password.
+prints the host and database, never the password. It cannot reach a compose
+deployment's database from the host as is; see
+[Checking an install with `pnpm doctor`](self-hosting.md#checking-an-install-with-pnpm-doctor).
