@@ -1,11 +1,15 @@
 import type { PendingQuery, Row } from "postgres";
 import type { TenantTx } from "../with-tenant.js";
-import { encryptEnvelope, decryptEnvelope } from "../crypto/envelope.js";
+import crypto from "node:crypto";
+import { openColumn, sealColumn } from "../crypto/encrypted-columns.js";
 import {
   EFFECTIVE_EMPLOYMENT_END,
   loadEmploymentPeriods,
   type EmploymentSpan,
 } from "./employment-periods.js";
+
+/** The envelope-encrypted columns of employees (EMP-004). */
+type SensitiveColumn = "national_id_encrypted" | "iban_encrypted";
 
 /** A WHERE fragment for the kiosk lookup steps. */
 type Fragment = PendingQuery<Row[]>;
@@ -492,18 +496,33 @@ export class EmployeeRepository {
     tx: TenantTx,
     data: CreateEmployeeData,
   ): Promise<EmployeeProfile> {
-    const nationalIdEncrypted = data.nationalId
-      ? encryptEnvelope(data.nationalId)
-      : null;
-    const ibanEncrypted = data.iban ? encryptEnvelope(data.iban) : null;
+    // The id is chosen here so the encrypted fields can be bound to the row
+    // (AAD) before it exists.
+    const id = crypto.randomUUID();
+    const organizationId = tx.__tenantContext.organizationId;
+    const seal = (
+      column: SensitiveColumn,
+      value: string | null | undefined,
+    ): string | null =>
+      value
+        ? sealColumn(value, {
+            table: "employees",
+            column,
+            organizationId,
+            rowId: id,
+          })
+        : null;
+    const nationalIdEncrypted = seal("national_id_encrypted", data.nationalId);
+    const ibanEncrypted = seal("iban_encrypted", data.iban);
 
     const inserted = await tx<EmployeeRow[]>`
       INSERT INTO employees (
-        user_id, department_id, manager_id, location_id,
+        id, user_id, department_id, manager_id, location_id,
         first_name, last_name, preferred_name, email,
         phone, address, birth_date, status,
         national_id_encrypted, iban_encrypted
       ) VALUES (
+        ${id},
         ${data.userId ?? null},
         ${data.departmentId ?? null},
         ${data.managerId ?? null},
@@ -580,13 +599,23 @@ export class EmployeeRepository {
     if (data.managerId !== undefined) updates["manager_id"] = data.managerId;
     if (data.locationId !== undefined) updates["location_id"] = data.locationId;
     if (data.status !== undefined) updates["status"] = data.status;
-    if (data.nationalId !== undefined) {
-      updates["national_id_encrypted"] = data.nationalId
-        ? encryptEnvelope(data.nationalId)
-        : null;
-    }
-    if (data.iban !== undefined) {
-      updates["iban_encrypted"] = data.iban ? encryptEnvelope(data.iban) : null;
+    const organizationId = tx.__tenantContext.organizationId;
+    for (const [column, value] of [
+      ["national_id_encrypted", data.nationalId],
+      ["iban_encrypted", data.iban],
+    ] as const) {
+      if (value === undefined) continue;
+      if (!value) {
+        updates[column] = null;
+        continue;
+      }
+      // RLS limits the UPDATE to the tenant's rows, so this is the row's.
+      updates[column] = sealColumn(value, {
+        table: "employees",
+        column,
+        organizationId,
+        rowId: id,
+      });
     }
 
     if (Object.keys(updates).length > 0) {
@@ -624,24 +653,33 @@ export class EmployeeRepository {
     id: string,
     field: "nationalId" | "iban",
   ): Promise<string | null> {
+    type Stored = { val: string | null; organizationId: string }[];
     const rows =
       field === "nationalId"
-        ? await tx<{ val: string | null }[]>`
-            SELECT national_id_encrypted as val
+        ? await tx<Stored>`
+            SELECT national_id_encrypted as val,
+                   organization_id as "organizationId"
             FROM employees
             WHERE id = ${id}
             LIMIT 1
           `
-        : await tx<{ val: string | null }[]>`
-            SELECT iban_encrypted as val
+        : await tx<Stored>`
+            SELECT iban_encrypted as val,
+                   organization_id as "organizationId"
             FROM employees
             WHERE id = ${id}
             LIMIT 1
           `;
 
-    const encrypted = rows[0]?.val;
-    if (!encrypted) return null;
-    return decryptEnvelope(encrypted);
+    const row = rows[0];
+    if (!row?.val) return null;
+    return openColumn(row.val, {
+      table: "employees",
+      column:
+        field === "nationalId" ? "national_id_encrypted" : "iban_encrypted",
+      organizationId: row.organizationId,
+      rowId: id,
+    });
   }
 
   async findOrgChartItems(tx: TenantTx): Promise<

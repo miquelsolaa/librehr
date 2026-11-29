@@ -80,6 +80,22 @@ downloading it answers "not found". Outside Docker, set `STORAGE_LOCAL_DIR`
 to the directory that already holds your files (by default `./data/storage`
 relative to where the API starts), or move them there.
 
+## Encrypted fields are bound to their row
+
+National ids, IBANs, two-factor secrets and SSO client secrets are now written
+as version 2 envelopes, bound to the table, column, organization and row they
+belong to. A value copied to another employee, user, column or organization
+(for example by a manual `UPDATE`) no longer decrypts: the API answers that
+request with a generic 500 and logs a warning naming the table, column and row
+id, never the value. Values written by earlier releases (version 1) keep
+decrypting, and a version 1 SSO client secret is rewritten as version 2 the
+next time the configuration is saved. Uploaded document files are not bound to
+their row yet.
+
+Before upgrading, take a database backup: an earlier release cannot read the
+version 2 values this release writes, so rolling back means restoring that
+backup (values entered since the upgrade are then lost).
+
 ## Encryption keys must be 32 bytes in production (`ENVELOPE_MASTER_KEY`)
 
 In production the API now refuses to start unless `ENVELOPE_MASTER_KEY` is

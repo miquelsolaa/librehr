@@ -176,7 +176,10 @@ export async function ssoConsume(
     provider: row.provider,
     issuerUrl: row.issuerUrl,
     clientId: row.clientId,
-    clientSecret: decryptStoredClientSecret(row.clientSecret),
+    clientSecret: decryptStoredClientSecret(row.clientSecret, {
+      organizationId: row.organizationId,
+      configId: row.ssoConfigurationId,
+    }),
     allowedDomains: jsonStringArray(row.allowedDomains),
     nonce: row.nonce,
     codeVerifier: row.codeVerifier,
