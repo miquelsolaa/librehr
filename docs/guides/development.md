@@ -45,3 +45,27 @@ pnpm verify
 ```
 
 This runs typecheck, lint, unit tests, integration tests, i18n key consistency checks, and production builds across all packages.
+
+## End-to-end tests against the real API
+
+`pnpm test:e2e` runs the main Playwright suite, which mocks the API. A second, smaller suite in `apps/web/e2e/real/` uses the real stack: the built web app (`next start` on port 3000) and the API (port 3001) against Postgres and Mailpit, with nothing mocked. It covers the first-run setup wizard (ORG-001) and sign-in (AUTH-001). CI runs it in the `e2e-real` job.
+
+Before each run, the suite **drops and recreates the database schema** and applies the migrations without the dev seed, because the setup wizard only runs on an empty instance. It refuses to start unless you set `E2E_ALLOW_DB_RESET=1`.
+
+```bash
+pnpm infra:up
+pnpm turbo run build --filter=web   # leave NEXT_PUBLIC_API_URL unset
+E2E_ALLOW_DB_RESET=1 pnpm test:e2e:real
+```
+
+By default this wipes your local dev database, so run `pnpm db:reset` afterwards to get the seed data back. To keep your dev data, point the suite at a throwaway Postgres (initialised with `infra/postgres/init/00-roles.sh`) and Mailpit instead:
+
+| Variable                     | Default                                                                |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `E2E_DATABASE_URL`           | `postgres://librehr_app:librehr_dev_password@localhost:5432/librehr`   |
+| `E2E_DATABASE_MIGRATION_URL` | `postgres://librehr_owner:librehr_dev_password@localhost:5432/librehr` |
+| `E2E_SMTP_PORT`              | `1025`                                                                 |
+| `E2E_MAILPIT_URL`            | `http://127.0.0.1:8025`                                                |
+| `PLAYWRIGHT_WEB_PORT`        | `3000`                                                                 |
+
+The suite starts its own API and web servers and fails if ports 3000 or 3001 are already in use, so stop `pnpm dev` first. Traces of failed tests are saved under `apps/web/e2e/real/test-results/`.

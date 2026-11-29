@@ -8,6 +8,8 @@ const baseURL = `http://localhost:${port}`;
 
 export default defineConfig({
   testDir: "./",
+  // The real-API suite has its own config (real/playwright.real.config.ts).
+  testIgnore: ["real/**"],
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,

@@ -183,6 +183,55 @@ jobs:
           pnpm --filter web exec playwright install --with-deps chromium
           pnpm --filter web test:e2e
 
+  e2e-real:
+    # ORG-001 / AUTH-001 through the real stack: the built web app and the
+    # API against Postgres and Mailpit from the dev compose, nothing mocked.
+    # The Verify job's Playwright suite mocks or never reaches the API.
+    # Not a required check yet: watch its pass rate first.
+    name: E2E against the real API
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Start Postgres and Mailpit
+        # The dev compose minus MinIO, which nothing uses yet.
+        run: docker compose -f infra/compose/docker-compose.dev.yml up -d --wait postgres mailpit
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the web app
+        # NEXT_PUBLIC_API_URL stays unset so the build calls localhost:3001,
+        # where the suite starts the API.
+        run: pnpm turbo run build --filter=web
+
+      - name: Run the real-API suite
+        env:
+          # The runner's database is throwaway: let the suite empty it.
+          E2E_ALLOW_DB_RESET: "1"
+        run: |
+          pnpm --filter web exec playwright install --with-deps chromium
+          pnpm test:e2e:real
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-real-traces
+          path: apps/web/e2e/real/test-results/
+          retention-days: 7
+
   compose-smoke:
     # NFR-8 (single-node Docker): build the production images from this
     # checkout (the build override) and start the production compose file as
