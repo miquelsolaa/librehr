@@ -1,62 +1,5 @@
 # Self-Hosting LibreHR
 
-Two-factor sign-in challenges require a unique `SESSION_SECRET` of at least
-32 characters. Set it in the environment used by Docker Compose before
-starting the API. Use the same secret on every API instance; rotating it
-invalidates outstanding two-factor challenges. If it is missing or too short,
-the API refuses to issue challenges rather than using a known default.
-
-## Recover an account with a legacy plaintext password
-
-Older versions stored some passwords without hashing. Those credentials are
-rejected by the current sign-in implementation. An authorized instance
-operator can assign a new password from an interactive terminal after verifying
-the account owner's identity. Back up the database first, protect and expire
-the backup according to your retention policy, and upgrade the API to the
-current release (or rebuild it from source with the build override). Then run:
-
-```bash
-docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/recover-account.ts
-```
-
-The command uses the API container's configured `DATABASE_URL`. It requires a
-TTY, asks for the exact account email and confirmation, and reads the new
-password twice without echoing it. Do not put the password in a command, an
-environment variable, a ticket, or a log. The password must have at least
-eight characters. The update and revocation of **all sessions for that user**,
-including sessions in other organizations, occur in one transaction. Personal
-access tokens and two-factor settings are unchanged; separately review or
-revoke tokens as needed. This operator action does not create an in-app audit
-entry, so record its authorization in your operator procedures without storing
-the password. Resetting a password does not remove plaintext credentials from
-old backups; secure and expire those backups under your retention policy.
-
-This tool requires a database role permitted to update users and delete
-sessions. Recovery is an operator procedure for accounts that cannot use the
-self-service reset. Everyone else resets their own password from the sign-in
-page ("Forgot your password?"): the emailed link expires in 1 hour, works
-once, signs the account out everywhere and revokes its personal access
-tokens, and the reset is recorded in the audit log of each organization the
-account belongs to. Reset links older than 30 days are deleted whenever a new
-one is requested. Self-service reset
-needs `SMTP_HOST` and `APP_URL`; without them, requests are accepted but no
-email is sent.
-
-Email verification (AUTH-001). The administrator created by the setup wizard
-starts with an unverified address and is emailed a confirmation link (valid
-24 hours, works once, no sign-in needed to open it, but confirming asks for
-the account password, so a link that reached a mistyped address is useless to
-whoever received it). Unverified users keep
-full access and see a banner in the app with a button that asks for a new
-link. People who join through
-an invitation are verified by accepting it. Password reset links go only to
-verified addresses, so an administrator who never confirmed their address
-recovers access with the `recover-account` command above. Verification links
-older than 30 days are deleted whenever a new one is requested. Without
-`SMTP_HOST` and `APP_URL` no link is sent and asking for one answers 503
-`EMAIL_UNAVAILABLE`; the banner then tells the user that the server cannot
-send email yet.
-
 LibreHR is designed to be easily self-hostable on any standard Linux server, VPS, or cloud instance running Docker.
 
 ## System Requirements
@@ -76,7 +19,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    ```bash
    git clone https://github.com/miquelsolaa/librehr.git
    cd librehr
-   git checkout v0.1.0   # the release you run: compose file, Caddyfile, scripts
+   # Once releases are published, check out the tag you run, for example:
+   # git checkout v0.1.0
    ```
 
    The checkout provides the compose file, the Caddyfile, the Postgres init
@@ -107,32 +51,47 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    start with an unparseable database URL (the error names the variable, never
    its value).
 
-   | Variable                  | Required | Purpose                                                                                                                                                |
-   | ------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | `LIBREHR_VERSION`         | yes      | Release whose images to run, e.g. `0.1.0` (no `latest`); see [Container images](#container-images)                                                     |
-   | `LIBREHR_IMAGE_PREFIX`    | yes      | Registry path of the images, from the release notes (no default); see [Container images](#container-images)                                            |
-   | `POSTGRES_PASSWORD`       | yes      | Bootstrap superuser of the Postgres container (hex)                                                                                                    |
-   | `LIBREHR_OWNER_PASSWORD`  | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker's pg-boss queue (hex)                                                            |
-   | `LIBREHR_APP_PASSWORD`    | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                                             |
-   | `LIBREHR_WORKER_PASSWORD` | yes      | `librehr_worker` role: runtime role for worker job handlers; inherits `librehr_app` plus a few export grants, bound by RLS (hex)                       |
-   | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                                      |
-   | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges; the first-run setup token is derived from it                                                                      |
-   | `SETUP_TOKEN`             | no       | Your own first-run setup token (32+ characters) instead of the derived one; see [First-run setup token](#first-run-setup-token)                        |
-   | `ENVELOPE_MASTER_KEY`     | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                                           |
-   | `ENVELOPE_KEY_ID`         | no       | Id of the active `ENVELOPE_MASTER_KEY`, stored with each encrypted value (default `v1`); change it only to rotate                                      |
-   | `ENVELOPE_PREVIOUS_KEYS`  | no       | Rotated-out keys as `id:key,id:key`; they only decrypt. See [key rotation](#rotating-the-encryption-key)                                               |
-   | `TIME_CHAIN_KEY`          | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**                          |
-   | `BETTER_AUTH_URL`         | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)                             |
-   | `APP_URL`                 | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                                      |
-   | `DOMAIN`                  | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                                                    |
-   | `PUBLIC_API_URL`          | no       | Build override only: browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
-   | `SMTP_HOST`               | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                                      |
-   | `SCHEDULER_*`             | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                                                   |
-   | `STORAGE_LOCAL_DIR`       | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up                                 |
+   | Variable                  | Required | Purpose                                                                                                                                                                                                                                                    |
+   | ------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `LIBREHR_VERSION`         | yes      | Release whose images to run, e.g. `0.1.0` (no `latest`); see [Container images](#container-images)                                                                                                                                                         |
+   | `LIBREHR_IMAGE_PREFIX`    | yes      | Registry path of the images, from the release notes (no default); see [Container images](#container-images)                                                                                                                                                |
+   | `POSTGRES_PASSWORD`       | yes      | Bootstrap superuser of the Postgres container (hex)                                                                                                                                                                                                        |
+   | `LIBREHR_OWNER_PASSWORD`  | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker's pg-boss queue (hex)                                                                                                                                                                |
+   | `LIBREHR_APP_PASSWORD`    | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                                                                                                                                                 |
+   | `LIBREHR_WORKER_PASSWORD` | yes      | `librehr_worker` role: runtime role for worker job handlers; inherits `librehr_app` plus a few export grants, bound by RLS (hex)                                                                                                                           |
+   | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                                                                                                                                          |
+   | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges and keys the rate-limit counters; the first-run setup token is derived from it. Use the same value on every API replica; changing it invalidates pending two-factor challenges and resets every rate limit and lockout |
+   | `SETUP_TOKEN`             | no       | Your own first-run setup token (32+ characters) instead of the derived one; see [First-run setup token](#first-run-setup-token)                                                                                                                            |
+   | `ENVELOPE_MASTER_KEY`     | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                                                                                                                                               |
+   | `ENVELOPE_KEY_ID`         | no       | Id of the active `ENVELOPE_MASTER_KEY`, stored with each encrypted value (default `v1`); change it only to rotate; see [key rotation](#rotating-the-encryption-key)                                                                                        |
+   | `ENVELOPE_PREVIOUS_KEYS`  | no       | Rotated-out keys as `id:key,id:key`; they only decrypt. See [key rotation](#rotating-the-encryption-key)                                                                                                                                                   |
+   | `TIME_CHAIN_KEY`          | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**                                                                                                                              |
+   | `BETTER_AUTH_URL`         | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)                                                                                                                                 |
+   | `APP_URL`                 | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                                                                                                                                          |
+   | `DOMAIN`                  | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                                                                                                                                                        |
+   | `PUBLIC_API_URL`          | no       | Build override only: browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy)                                                                                                     |
+   | `POSTGRES_DB`             | no       | Database name (default `librehr`)                                                                                                                                                                                                                          |
+   | `POSTGRES_USER`           | no       | Bootstrap superuser name (default `librehr`); the API refuses a `DATABASE_URL` that connects as it                                                                                                                                                         |
+   | `SMTP_HOST`               | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                                                                                                                                          |
+   | `CORS_ORIGINS`            | no       | Further browser origins allowed to call the API with credentials, comma-separated. `APP_URL` is always allowed. Not needed with the bundled Caddyfile                                                                                                      |
+   | `TRUST_PROXY`             | no       | Number of reverse proxies in front of the API; the compose file defaults it to `1` for Caddy (the API alone defaults to `0`). See below                                                                                                                    |
+   | `LIBREHR_LICENSE_KEY`     | no       | Business licence key; empty runs the Community edition. See [Editions and licence key](#2a-editions-and-licence-key)                                                                                                                                       |
+   | `LIBREHR_EDITION`         | no       | Build override only: `business` builds the images with `ee/` (default `community`)                                                                                                                                                                         |
+   | `SCHEDULER_*`             | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                                                                                                                                                       |
+   | `TIME_EXPORT_*`           | no       | Worker: `TIME_EXPORT_FILE_TTL_HOURS` (default 168) and `TIME_EXPORT_MAX_FILE_MB` (default 100); see [Background export files](#background-export-files)                                                                                                    |
+   | `STORAGE_DRIVER`          | no       | Only `local` is accepted (the compose file sets it); any other value makes the API refuse to start. S3-compatible storage is planned, not built                                                                                                            |
+   | `STORAGE_LOCAL_DIR`       | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up                                                                                                                                     |
+   | `LOG_LEVEL`               | no       | pino log level of the API and worker (default `info`). Not passed by the bundled compose file: add it to the `api` and `worker` environment to change it                                                                                                   |
 
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser
    (`postgres` or `POSTGRES_USER`): requests must run as `librehr_app`.
+
+   The compose file sets `NODE_ENV`, `PORT`, `DATABASE_URL` and
+   `DATABASE_MIGRATION_URL` itself from the values above.
+   `WEBHOOKS_ALLOW_PRIVATE` and `LIBREHR_LICENSE_PUBLIC_KEY` are for
+   development only: the API refuses to start in production with webhooks to
+   private addresses enabled or with a licence public key set.
 
    In production `ENVELOPE_MASTER_KEY` must be base64 of exactly 32 bytes
    (`openssl rand -base64 32`). An install that already encrypted data under a
@@ -141,9 +100,10 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
 
    The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
    or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets, the
-   previous-key list and `SETUP_TOKEN`, to use Docker secrets instead of plain
-   environment variables. The bundled compose file passes plain variables;
-   adapt it if you switch to `_FILE`.
+   previous-key list and `SETUP_TOKEN`, and the worker accepts
+   `TIME_CHAIN_KEY_FILE`, to use Docker secrets instead of plain environment
+   variables. The bundled compose file passes plain variables; adapt it if you
+   switch to `_FILE`.
 
    Compose derives the database URLs from these passwords: the API serves
    requests as `librehr_app` (`DATABASE_URL`) and runs migrations as
@@ -554,8 +514,10 @@ the database and its backups on encrypted storage.
 ## 4. Upgrading from Postgres 16 to Postgres 18
 
 > [!WARNING]
-> Releases before this one ran Postgres 16. This release runs Postgres 18 and
-> stores its data in a **new volume** (`postgres18_data`). Postgres does not
+> This applies to installs deployed from `main` before 2026-11-26 (commit
+> `ad9f145`, "run Postgres 18 everywhere"), which ran Postgres 16. LibreHR now
+> runs Postgres 18 and stores its data in a **new volume** (`postgres18_data`).
+> Any future tagged release runs Postgres 18. Postgres does not
 > read the data of an older major version, so your data does not move by
 > itself. If you only pull and run `up -d`, LibreHR starts on an **empty
 > database** and the API creates a new, empty schema in it. Your old data
@@ -571,7 +533,7 @@ COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml"
 ```
 
 1. **Dump everything from the Postgres 16 container.** Do this **before** you
-   pull the new release, while the old stack still runs. Stop the
+   update your checkout, while the old stack still runs. Stop the
    application first, so nothing writes during the dump:
 
    ```bash
@@ -596,9 +558,11 @@ COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml"
    $COMPOSE down
    ```
 
-3. **Switch to the new release.** Pull the code (or release tag) that runs
-   Postgres 18. It changes the image to `postgres:18-alpine` and mounts the
-   new volume at `/var/lib/postgresql`.
+3. **Update the checkout** to a version that runs Postgres 18: the current
+   `main`, or the release tag you are upgrading to once releases are published
+   (see [upgrading.md](upgrading.md), step 3). It
+   changes the image to `postgres:18-alpine` and mounts the new volume at
+   `/var/lib/postgresql`.
 
    ```bash
    git pull origin main
@@ -641,7 +605,7 @@ COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml"
    Sign in and open a few employees, time records and leave balances.
 
 7. **Clean up.** Keep the old volume until you are sure. To roll back, check
-   out the previous release and start it: it still uses the old volume. When
+   out the commit you ran before and start it: it still uses the old volume. When
    you no longer need it, find it with `docker volume ls` (the name ends in
    `postgres_data`) and remove it with `docker volume rm`. Delete
    `librehr-pg16.sql` as well.
@@ -659,3 +623,73 @@ clusters, and `pg_upgrade` needs both clusters to match: initialise the new
 cluster with `--no-data-checksums`, or turn checksums on in the old cluster
 first with `pg_checksums`. Follow the Postgres documentation for
 `pg_upgrade` and take a dump first either way.
+
+## 5. Account operations
+
+### Email verification and password reset
+
+Email verification (AUTH-001). The administrator created by the setup wizard
+starts with an unverified address and is emailed a confirmation link (valid
+24 hours, works once, no sign-in needed to open it, but confirming asks for
+the account password, so a link that reached a mistyped address is useless to
+whoever received it). Unverified users keep full access and see a banner in
+the app with a button that asks for a new link. People who join through an
+invitation are verified by accepting it. Verification links older than 30
+days are deleted whenever a new one is requested.
+
+Everyone resets their own password from the sign-in page ("Forgot your
+password?"): the emailed link expires in 1 hour, works once, signs the
+account out everywhere and revokes its personal access tokens, and the reset
+is recorded in the audit log of each organization the account belongs to.
+Reset links older than 30 days are deleted whenever a new one is requested.
+Reset links go only to verified addresses, so an administrator who never
+confirmed their address recovers access with the `recover-account` command
+below.
+
+Both need `SMTP_HOST` and `APP_URL`. Without them, password reset requests
+are accepted but no email is sent, and asking for a verification link
+answers 503 `EMAIL_UNAVAILABLE`; the banner then tells the user that the
+server cannot send email yet.
+
+### Recover an account with a legacy plaintext password
+
+Older versions stored some passwords without hashing. Those credentials are
+rejected by the current sign-in implementation. An authorized instance
+operator can assign a new password from an interactive terminal after
+verifying the account owner's identity. The same command recovers an account
+that cannot use the self-service reset (for example an administrator whose
+address was never verified). Back up the database first, protect and expire
+the backup according to your retention policy, and run the current API image
+(or rebuild it from source with the build override). Then run:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/recover-account.ts
+```
+
+The command uses the API container's configured `DATABASE_URL`. It requires a
+TTY, asks for the exact account email and confirmation, and reads the new
+password twice without echoing it. Do not put the password in a command, an
+environment variable, a ticket, or a log. The password must have at least
+eight characters. The update and revocation of **all sessions for that user**,
+including sessions in other organizations, occur in one transaction. Personal
+access tokens and two-factor settings are unchanged; separately review or
+revoke tokens as needed. This operator action does not create an in-app audit
+entry, so record its authorization in your operator procedures without storing
+the password. Resetting a password does not remove plaintext credentials from
+old backups; secure and expire those backups under your retention policy.
+
+This tool requires a database role permitted to update users and delete
+sessions.
+
+### Checking an install with `pnpm doctor`
+
+`pnpm run doctor` is a development tool: it needs a source checkout with its
+development dependencies installed (`pnpm install`), and it reads
+`DATABASE_URL` and `BETTER_AUTH_SECRET` from the environment of the shell
+that runs it. The production compose file publishes no Postgres port, so it
+cannot reach a compose deployment's database from the host as is. On a
+compose deployment, check row-level security with
+`infra/scripts/verify-restore.sql` through `docker compose exec` instead (see
+[Backup and Restore](backup-restore.md#5-restoring)). If you want to run
+doctor against it anyway, publish the Postgres port to `127.0.0.1` only, for
+the duration of the check, and point `DATABASE_URL` at it.

@@ -5,8 +5,8 @@ All LibreHR database migrations are designed to be forward-only and safe to run 
 ## Standard Upgrade Workflow
 
 > [!WARNING]
-> **Upgrading from a release that ran Postgres 16?** That upgrade needs a manual
-> dump and restore before anything else. Follow
+> **Deployed from `main` before 2026-11-26, when LibreHR still ran Postgres
+> 16?** That upgrade needs a manual dump and restore before anything else. Follow
 > [Upgrading from Postgres 16 to Postgres 18](self-hosting.md#4-upgrading-from-postgres-16-to-postgres-18)
 > first; the steps below assume the database already runs Postgres 18.
 
@@ -39,11 +39,25 @@ All LibreHR database migrations are designed to be forward-only and safe to run 
 
    The API runs the pending database migrations when it starts, before it
    serves requests. They use a PostgreSQL advisory lock, so several API
-   instances never run them twice. There is no separate migration step.
+   instances never run them twice. There is no separate migration step, and
+   no `pnpm db:migrate` on the host (the production compose file publishes no
+   Postgres port). If a migration fails, the API exits instead of serving and
+   never becomes healthy; the error is in its log:
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml logs api
+   ```
 
 5. **Verify health:** `docker compose --env-file .env -f infra/compose/docker-compose.yml ps`
    shows every service `healthy`, and `curl -f https://hr.example.com/readyz`
-   answers.
+   answers. That request goes through Caddy: the API publishes no port of its
+   own, so `localhost:3001` is not reachable from the host. To ask the API
+   directly, run the check inside its container:
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api \
+     wget -qO- http://localhost:3001/readyz
+   ```
 
 **Building from source** (the build override, see
 [self-hosting](self-hosting.md#container-images)): update the checkout, then
