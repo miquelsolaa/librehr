@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { getTestDatabase, type TestDatabase } from "@librehr/testing";
+import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
 import type { AuthPort, AuthSession } from "../src/ports/auth.js";
 import type { AuthUser } from "@librehr/contracts";
-
-import type { Sql } from "postgres";
 
 class MockAuthPort implements AuthPort {
   private sessions = new Map<string, AuthSession>();
@@ -32,6 +32,7 @@ class MockAuthPort implements AuthPort {
 }
 
 describe("Shifts & Municipal Holidays API (LEA-003, TIM-004, TIM-005)", () => {
+  let db: TestDatabase;
   let authPort: MockAuthPort;
   let app: ReturnType<typeof createApp>;
 
@@ -62,13 +63,17 @@ describe("Shifts & Municipal Holidays API (LEA-003, TIM-004, TIM-005)", () => {
     adminToken = adminSession.token;
     staffToken = staffSession.token;
 
-    // Use a lightweight mock SQL adapter for route verification
-    const fakeSql = (async () => []) as unknown as Sql;
+    // A fake SQL double would let these tests pass without RLS or data.
+    const database = await getTestDatabase();
+    if (!database) throw new Error("Docker is required for this suite");
+    db = database;
+    await runMigrations(db.connectionString);
+    await db.sql`INSERT INTO organizations (id, name, slug) VALUES (${orgId}, 'Shifts API test', 'shifts-api-test') ON CONFLICT (id) DO NOTHING`;
+    app = createApp({ sql: await db.appSql(), authPort });
+  }, 60000);
 
-    app = createApp({
-      sql: fakeSql,
-      authPort,
-    });
+  afterAll(async () => {
+    if (db) await db.close();
   });
 
   it("requires authentication for shift endpoints", async () => {

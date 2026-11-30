@@ -12,6 +12,24 @@ type ParseOptions = Omit<ValidationErrorOptions, "issues">;
 export const IdParamSchema = z.object({ id: z.guid() });
 
 /**
+ * Reads a JSON request body without validating it. Malformed JSON becomes a
+ * 400 `MALFORMED_JSON` ValidationError with a fixed detail (the parser
+ * message echoes input). For routes that keep their own schema handling;
+ * prefer `parseJsonBody`.
+ */
+export async function readJsonBody(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new ValidationError({
+      status: 400,
+      code: "MALFORMED_JSON",
+      detail: "Request body must be valid JSON",
+    });
+  }
+}
+
+/**
  * Reads and validates a JSON request body. Malformed JSON and schema failures
  * both become a 400 ValidationError (or the status given in `options`), so a
  * bad payload can never surface as a 500.
@@ -21,17 +39,7 @@ export async function parseJsonBody<S extends z.ZodTypeAny>(
   schema: S,
   options: ParseOptions = {},
 ): Promise<z.output<S>> {
-  let raw: unknown;
-  try {
-    raw = await c.req.json();
-  } catch {
-    throw new ValidationError({
-      status: 400,
-      code: "MALFORMED_JSON",
-      detail: "Request body must be valid JSON",
-    });
-  }
-  const parsed = schema.safeParse(raw);
+  const parsed = schema.safeParse(await readJsonBody(c));
   if (!parsed.success) throw ValidationError.fromZod(parsed.error, options);
   return parsed.data;
 }
