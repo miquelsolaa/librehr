@@ -37,7 +37,8 @@
     "test": "vitest run --exclude '**/*.int.test.ts'",
     "test:int": "vitest run int.test.ts --fileParallelism=false",
     "start": "node --import tsx src/index.ts",
-    "setup-token": "tsx src/cli/setup-token.ts"
+    "setup-token": "tsx src/cli/setup-token.ts",
+    "crypto:rewrap": "tsx src/cli/crypto-rewrap.ts"
   },
   "optionalDependencies": {
     "@librehr/ee": "workspace:*"

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { storableText } from "./common.js";
+import { TimeCorrectionStatusSchema } from "./time-queries.js";
 import { TimesheetClosureInfoSchema } from "./time-closures.js";
 
 export const TimeEventTypeSchema = z.enum([
@@ -84,9 +85,13 @@ export const KioskClockResponseSchema = z.object({
 });
 export type KioskClockResponse = z.infer<typeof KioskClockResponseSchema>;
 
+/**
+ * TIM-010: the PIN only. Badges are assigned by HR/admin through
+ * `PUT /v1/people/:id/badge`; a `badgeId` sent here by older clients is
+ * stripped and ignored, so a PIN reset never touches the badge.
+ */
 export const SetEmployeePinSchema = z.object({
   pin: z.string().regex(/^\d{4,8}$/, "PIN must be 4 to 8 numeric digits"),
-  badgeId: z.string().optional(),
 });
 export type SetEmployeePin = z.infer<typeof SetEmployeePinSchema>;
 
@@ -149,14 +154,21 @@ export const TimesheetQuerySchema = z.object({
 });
 export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
 
-export const CreateTimeCorrectionSchema = z.object({
-  refEventId: z.guid().optional(),
-  proposedEventType: TimeEventTypeSchema,
-  proposedOccurredAt: z.string().datetime(),
-  reason: storableText(
-    z.string().min(5, "Reason is mandatory for audit trail"),
-  ),
-});
+export const CreateTimeCorrectionSchema = z
+  .object({
+    refEventId: z.guid().optional(),
+    proposedEventType: TimeEventTypeSchema,
+    proposedOccurredAt: z.string().datetime(),
+    reason: storableText(
+      z.string().min(5, "Reason is mandatory for audit trail"),
+    ),
+  })
+  // TIM-003: a 'correction' event only amends another event; without a
+  // reference it cannot be resolved into the timesheet.
+  .refine((v) => v.proposedEventType !== "correction" || !!v.refEventId, {
+    message: "A correction must reference the event it corrects",
+    path: ["refEventId"],
+  });
 export type CreateTimeCorrection = z.infer<typeof CreateTimeCorrectionSchema>;
 
 export const DecideTimeCorrectionSchema = z.object({
@@ -173,7 +185,7 @@ export const TimeCorrectionItemSchema = z.object({
   proposedEventType: TimeEventTypeSchema,
   proposedOccurredAt: z.string().datetime(),
   reason: z.string(),
-  status: z.enum(["pending", "approved", "rejected"]),
+  status: TimeCorrectionStatusSchema,
   approverId: z.guid().nullable().optional(),
   approverName: z.string().nullable().optional(),
   decidedAt: z.string().datetime().nullable().optional(),

@@ -32,7 +32,7 @@ describe("organization security settings API", () => {
     a = await seedScopedOrg(db.sql, "sec-a");
     b = await seedScopedOrg(db.sql, "sec-b");
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin, a.report]),
     });
   }, 60000);

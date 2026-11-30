@@ -39,7 +39,7 @@ describe("personal access token scope enforcement", () => {
     a = await seedScopedOrg(db.sql, "pat-a");
     b = await seedScopedOrg(db.sql, "pat-b");
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin, a.report]),
     });
   }, 60000);

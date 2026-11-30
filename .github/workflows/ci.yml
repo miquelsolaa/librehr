@@ -240,7 +240,7 @@ jobs:
             echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
             echo "SMTP_HOST=localhost"
           } > "${SMOKE_ENV_FILE}"
-          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD; do
+          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD LIBREHR_WORKER_PASSWORD; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::${value}"
             echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
