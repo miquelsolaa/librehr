@@ -1,17 +1,31 @@
 name: Nightly Backup & Restore Drill
 
-# The automated drill (pg_dump -> restore into an ephemeral Postgres ->
-# verify row counts/checksums) is NOT implemented yet. Until it is:
-#   - the nightly schedule is disabled, so the Actions tab never shows a
-#     green "drill passed" that verified nothing, and no known-red nightly
-#     run trains people to ignore failures;
-#   - a manual run fails loudly with the reason below.
-# Re-enable the schedule in the same PR that implements the drill
-# (PRD.md, non-functional requirements: "documented backup/restore").
+# NFR-8 "documented backup/restore (Postgres + object storage)": the drill
+# runs the operator scripts against the production compose stack and proves
+# that the restored instance is the one that was backed up, and that it works
+# (docs/guides/backup-restore.md).
+#
+#   seed (real API) -> backup.sh -> compose down -v -> fresh postgres
+#   -> restore.sh -> up --wait -> verify-drill.sh
+#
+# Besides the nightly run, it runs on pull requests that change the backup
+# scripts, the database roles or the migrations: a migration that adds grants
+# or SECURITY DEFINER functions is exactly what can break a restore.
 on:
-  # schedule:
-  #   - cron: '0 3 * * *' # Every night at 03:00 UTC
+  schedule:
+    - cron: "0 3 * * *" # Every night at 03:00 UTC
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/scripts/**"
+      - "infra/postgres/**"
+      - "packages/db/migrations/**"
+      - ".github/workflows/nightly-restore-test.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -20,11 +34,111 @@ jobs:
   backup-restore-drill:
     name: Backup and Restore Verification
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # *.localhost resolves to loopback and Caddy serves it with its local
+      # CA, as in the compose smoke job (ci.yml).
+      DRILL_DOMAIN: librehr.localhost
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Run Backup & Restore Drill
+      - name: Generate throwaway secrets
+        shell: bash
         run: |
-          echo "::error::Restore drill not implemented: infra/scripts/backup.sh and restore.sh exist, but no job yet provisions a database, restores the dump and verifies it."
-          exit 1
+          # The runner context is not available in job-level env.
+          {
+            echo "DRILL_ENV_FILE=${RUNNER_TEMP}/drill.env"
+            echo "DRILL_STATE=${RUNNER_TEMP}/drill-state"
+            echo "DRILL_BACKUPS=${RUNNER_TEMP}/drill-backups"
+            # The command backup.sh and restore.sh drive (backup-lib.sh).
+            echo "LIBREHR_COMPOSE=docker compose -p librehr-drill --env-file ${RUNNER_TEMP}/drill.env -f infra/compose/docker-compose.yml"
+          } >> "${GITHUB_ENV}"
+          DRILL_ENV_FILE="${RUNNER_TEMP}/drill.env"
+          umask 077
+          {
+            echo "DOMAIN=${DRILL_DOMAIN}"
+            echo "APP_URL=https://${DRILL_DOMAIN}"
+            echo "BETTER_AUTH_URL=https://${DRILL_DOMAIN}"
+            echo "SMTP_HOST=localhost"
+          } > "${DRILL_ENV_FILE}"
+          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "${DRILL_ENV_FILE}"
+          done
+          for name in BETTER_AUTH_SECRET ENVELOPE_MASTER_KEY SESSION_SECRET TIME_CHAIN_KEY; do
+            value="$(openssl rand -base64 32)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "${DRILL_ENV_FILE}"
+          done
+
+      - name: Build images and start the stack
+        run: ${LIBREHR_COMPOSE} up -d --build --wait --wait-timeout 300
+
+      - name: Seed through the API
+        run: ./infra/scripts/ci/seed-via-api.sh "${DRILL_STATE}"
+
+      - name: Back up
+        run: ./infra/scripts/backup.sh "${DRILL_BACKUPS}"
+
+      - name: Destroy the stack and its volumes
+        # The same .env (passwords and keys) on new, empty volumes: what an
+        # operator has after losing the server but keeping .env in escrow.
+        shell: bash
+        run: |
+          ${LIBREHR_COMPOSE} down -v
+          ${LIBREHR_COMPOSE} up -d --wait postgres
+
+      - name: Restore
+        shell: bash
+        run: |
+          archives=("${DRILL_BACKUPS}"/librehr_backup_*.tar)
+          if [ "${#archives[@]}" -ne 1 ] || [ ! -f "${archives[0]}" ]; then
+            echo "::error::expected exactly one backup archive"
+            exit 1
+          fi
+          ./infra/scripts/restore.sh "${archives[0]}"
+          ${LIBREHR_COMPOSE} up -d --wait --wait-timeout 300
+
+      - name: Verify the restored instance
+        run: ./infra/scripts/ci/verify-drill.sh "${DRILL_STATE}"
+
+      - name: Summary (counts only)
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Backup and restore drill"
+            echo
+            if [ -s "${DRILL_STATE}/snapshot-after.txt" ]; then
+              echo "| Table | Rows |"
+              echo "| --- | --- |"
+              # Tables with rows only; the md5 column stays out of the summary.
+              awk -F'|' '$2 > 0 { printf "| %s | %s |\n", $1, $2 }' "${DRILL_STATE}/snapshot-after.txt"
+            else
+              echo "The drill stopped before the restored tables were compared."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Dump container logs (secrets removed)
+        if: failure()
+        shell: bash
+        run: |
+          ${LIBREHR_COMPOSE} logs --no-color --timestamps \
+            | python3 -c '
+          import sys
+          pairs = [line.strip().split("=", 1) for line in open(sys.argv[1]) if "=" in line]
+          secrets = [v for k, v in pairs if k.endswith(("PASSWORD", "SECRET", "KEY")) and v]
+          for line in sys.stdin:
+              for s in secrets:
+                  line = line.replace(s, "[REDACTED]")
+              sys.stdout.write(line)
+          ' "${DRILL_ENV_FILE}"
+
+      - name: Tear down
+        if: always()
+        shell: bash
+        run: |
+          ${LIBREHR_COMPOSE} down -v --remove-orphans || true
+          rm -rf "${DRILL_STATE}" "${DRILL_BACKUPS}"
