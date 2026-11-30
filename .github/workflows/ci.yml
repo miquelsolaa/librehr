@@ -240,7 +240,7 @@ jobs:
             echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
             echo "SMTP_HOST=localhost"
           } > "${SMOKE_ENV_FILE}"
-          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD; do
+          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD LIBREHR_WORKER_PASSWORD; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::${value}"
             echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
@@ -269,11 +269,30 @@ jobs:
           compose ps -a
           compose exec -T api wget -qO- http://localhost:3001/readyz
           echo
-          compose exec -T web wget -qO- http://localhost:3000/api/healthz
+          compose exec -T web wget -qO- http://127.0.0.1:3000/api/healthz
           echo
           # Through Caddy, as a browser reaches the instance.
           curl -fsSk --resolve "${SMOKE_DOMAIN}:443:127.0.0.1" "https://${SMOKE_DOMAIN}/readyz"
           echo
+          # The web app through Caddy: / redirects to a locale, and the
+          # localized page and its static assets are served by the
+          # standalone server.
+          web() {
+            curl -sSk --resolve "${SMOKE_DOMAIN}:443:127.0.0.1" "$@"
+          }
+          root_status="$(web -o /dev/null -w '%{http_code}' "https://${SMOKE_DOMAIN}/")"
+          case "${root_status}" in
+            200|307|308) echo "GET / -> ${root_status}" ;;
+            *) echo "::error::GET / returned ${root_status}"; exit 1 ;;
+          esac
+          page="$(web -f "https://${SMOKE_DOMAIN}/en/sign-in")"
+          asset="$(printf '%s' "${page}" | grep -oE '/_next/static/[^"]+\.js' | head -n 1)"
+          if [ -z "${asset}" ]; then
+            echo "::error::the sign-in page references no /_next/static script"
+            exit 1
+          fi
+          web -fo /dev/null "https://${SMOKE_DOMAIN}${asset}"
+          echo "GET ${asset} -> 200"
           status=0
           for service in postgres api worker web; do
             health="$(compose ps --format '{{.Health}}' "${service}")"

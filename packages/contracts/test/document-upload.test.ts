@@ -101,15 +101,21 @@ describe("planBulkPayslipBatches", () => {
     const batches = planBulkPayslipBatches(files);
     expect(batches.length).toBeGreaterThan(1);
     for (const batch of batches) {
-      const body = JSON.stringify({
+      // Base64 needs no JSON escaping, so the body length is the envelope
+      // plus each file's base64 length; building the ~20 MiB strings made
+      // this test time out on CI runners.
+      const envelope = JSON.stringify({
         files: batch.map((f) => ({
           filename: f.name,
-          fileDataBase64: "A".repeat(Math.ceil(f.size / 3) * 4),
+          fileDataBase64: "",
           mimeType: f.type,
         })),
         dryRun: false,
-      });
-      expect(body.length).toBeLessThanOrEqual(BULK_PAYSLIP_MAX_REQUEST_BYTES);
+      }).length;
+      const base64 = batch.reduce((n, f) => n + Math.ceil(f.size / 3) * 4, 0);
+      expect(envelope + base64).toBeLessThanOrEqual(
+        BULK_PAYSLIP_MAX_REQUEST_BYTES,
+      );
     }
     expect(batches.flat()).toEqual(files);
   });
