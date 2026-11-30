@@ -72,16 +72,16 @@ BEGIN
   END LOOP;
 
   -- 2. Every tenant table (one with organization_id) has row-level security
-  --    enabled and forced, so even the owner role is bound by it. sessions and
-  --    sso_login_requests are global by design (migrations 0019 and 0044):
-  --    the API reads them only through SECURITY DEFINER lookups.
+  --    enabled and forced, so even the owner role is bound by it. sessions is
+  --    global by design (migration 0019): the API reads it only through
+  --    SECURITY DEFINER lookups. sso_login_requests has forced RLS since 0049.
   FOR item IN
     SELECT format('table %s has organization_id but row-level security is not enabled and forced', c.relname)
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'organization_id' AND NOT a.attisdropped
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-      AND c.relname NOT IN ('sessions', 'sso_login_requests')
+      AND c.relname <> 'sessions'
       AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
     ORDER BY 1
   LOOP
@@ -107,11 +107,17 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'organization_id' AND NOT a.attisdropped
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+      -- 0049: reached only through SECURITY DEFINER functions (checked below).
+      AND c.relname <> 'sso_login_requests'
       AND NOT has_table_privilege(app_role, c.oid, 'SELECT')
     ORDER BY 1
   LOOP
     problems := problems || item;
   END LOOP;
+  IF to_regclass('public.sso_login_requests') IS NOT NULL
+     AND has_table_privilege(app_role, 'public.sso_login_requests', 'SELECT') THEN
+    problems := problems || format('%s can SELECT from sso_login_requests directly (migration 0049 revokes it)', app_role);
+  END IF;
 
   -- 4. ...but cannot rewrite the append-only tables.
   FOR item IN

@@ -1,5 +1,11 @@
 import type { TenantTx } from "../with-tenant.js";
-import { decryptEnvelope, encryptEnvelope } from "../crypto/envelope.js";
+import crypto from "node:crypto";
+import {
+  openColumn,
+  sealColumn,
+  storedEnvelopeVersion,
+  type EncryptedColumnRef,
+} from "../crypto/encrypted-columns.js";
 import { jsonStringArray } from "./json-array.js";
 
 /**
@@ -44,31 +50,40 @@ export class SsoClientSecretRequiredError extends Error {
   }
 }
 
-// client_secret holds an envelope (encryptEnvelope's JSON). Rows written
-// before encryption hold the plaintext; they are re-encrypted on the next
-// save, and `getClientSecret` still reads them meanwhile.
-function isEnvelope(value: string): boolean {
-  if (!value.startsWith("{")) return false;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "keyId" in parsed &&
-      "encryptedDek" in parsed &&
-      "ciphertext" in parsed
-    );
-  } catch {
-    return false;
-  }
+// client_secret holds an envelope bound to its organization and
+// configuration (AAD). Rows written before encryption hold the plaintext and
+// rows written before AAD a version 1 envelope; both are re-encrypted on the
+// next save or by the operator rewrap command (crypto-rewrap.repository.ts),
+// and `getClientSecret` still reads them meanwhile.
+function clientSecretRef(
+  organizationId: string,
+  configId: string,
+): EncryptedColumnRef {
+  return {
+    table: "sso_configurations",
+    column: "client_secret",
+    organizationId,
+    rowId: configId,
+  };
+}
+
+/** Where a stored client secret lives: its organization and configuration. */
+export interface ClientSecretOwner {
+  organizationId: string;
+  configId: string;
 }
 
 /**
  * The plaintext of a stored client secret: an envelope is decrypted, a legacy
  * plaintext row is returned as it is. For the OIDC token exchange only.
  */
-export function decryptStoredClientSecret(stored: string): string {
-  return isEnvelope(stored) ? decryptEnvelope(stored) : stored;
+export function decryptStoredClientSecret(
+  stored: string,
+  owner: ClientSecretOwner,
+): string {
+  return storedEnvelopeVersion(stored) === null
+    ? stored
+    : openColumn(stored, clientSecretRef(owner.organizationId, owner.configId));
 }
 
 const COLUMNS = `
@@ -99,12 +114,16 @@ export class SsoRepository {
 
   /** The decrypted client secret, for the OIDC token exchange only. */
   async getClientSecret(tx: TenantTx): Promise<string | null> {
-    const rows = await tx<{ clientSecret: string }[]>`
-      SELECT client_secret AS "clientSecret" FROM sso_configurations LIMIT 1
+    const rows = await tx<
+      { clientSecret: string; organizationId: string; configId: string }[]
+    >`
+      SELECT client_secret AS "clientSecret",
+             organization_id AS "organizationId", id AS "configId"
+      FROM sso_configurations LIMIT 1
     `;
-    const stored = rows[0]?.clientSecret;
-    if (stored === undefined) return null;
-    return decryptStoredClientSecret(stored);
+    const row = rows[0];
+    if (row === undefined) return null;
+    return decryptStoredClientSecret(row.clientSecret, row);
   }
 
   /**
@@ -194,13 +213,15 @@ export class SsoRepository {
     const existing = await tx<
       {
         id: string;
+        organizationId: string;
         clientSecret: string;
         provider: string;
         clientId: string;
         issuerUrl: string;
       }[]
     >`
-      SELECT id, client_secret AS "clientSecret", provider,
+      SELECT id, organization_id AS "organizationId",
+             client_secret AS "clientSecret", provider,
              client_id AS "clientId", issuer_url AS "issuerUrl"
       FROM sso_configurations LIMIT 1
     `;
@@ -213,13 +234,26 @@ export class SsoRepository {
       current.clientId === data.clientId &&
       current.issuerUrl === data.issuerUrl;
 
+    // An update keeps the row (and so the context); an insert picks its id
+    // here so the secret can be bound to it.
+    const owner: ClientSecretOwner = {
+      organizationId:
+        current?.organizationId ?? tx.__tenantContext.organizationId,
+      configId: current?.id ?? crypto.randomUUID(),
+    };
+    const ref = clientSecretRef(owner.organizationId, owner.configId);
     let encryptedSecret: string;
     if (data.clientSecret !== undefined) {
-      encryptedSecret = encryptEnvelope(data.clientSecret);
+      encryptedSecret = sealColumn(data.clientSecret, ref);
     } else if (current && sameClient) {
-      encryptedSecret = isEnvelope(current.clientSecret)
-        ? current.clientSecret
-        : encryptEnvelope(current.clientSecret);
+      // A plaintext or version 1 secret is upgraded to version 2 on save.
+      encryptedSecret =
+        storedEnvelopeVersion(current.clientSecret) === 2
+          ? current.clientSecret
+          : sealColumn(
+              decryptStoredClientSecret(current.clientSecret, owner),
+              ref,
+            );
     } else {
       throw new SsoClientSecretRequiredError();
     }
@@ -244,9 +278,10 @@ export class SsoRepository {
 
     const rows = await tx<SsoConfigRow[]>`
       INSERT INTO sso_configurations (
-        provider, client_id, client_secret, issuer_url,
+        id, provider, client_id, client_secret, issuer_url,
         enabled, enforce_sso, allowed_domains
       ) VALUES (
+        ${owner.configId},
         ${data.provider},
         ${data.clientId},
         ${encryptedSecret},

@@ -45,3 +45,7 @@ pnpm verify
 ```
 
 This runs typecheck, lint, unit tests, integration tests, i18n key consistency checks, and production builds across all packages.
+
+Authorization and tenant-isolation tests follow
+[Testing authorization](testing-authorization.md). A new `/v1` route needs
+an authorization matrix suite, or the route inventory test fails.

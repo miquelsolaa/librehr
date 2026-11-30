@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalFilter } from "./common.js";
 
 export const DocumentCategorySchema = z.enum([
   "contracts",
@@ -8,6 +9,22 @@ export const DocumentCategorySchema = z.enum([
   "other",
 ]);
 export type DocumentCategory = z.infer<typeof DocumentCategorySchema>;
+
+export const ListDocumentsQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+  category: optionalFilter(DocumentCategorySchema),
+  isCompanyWide: optionalFilter(
+    z.enum(["true", "false"]).transform((v) => v === "true"),
+  ),
+});
+export type ListDocumentsQuery = z.infer<typeof ListDocumentsQuerySchema>;
+
+export const ListDocumentTemplatesQuerySchema = z.object({
+  category: optionalFilter(z.string().max(100)),
+});
+export type ListDocumentTemplatesQuery = z.infer<
+  typeof ListDocumentTemplatesQuerySchema
+>;
 
 export const DocumentItemSchema = z.object({
   id: z.guid(),
@@ -29,6 +46,22 @@ export const DocumentItemSchema = z.object({
 });
 export type DocumentItem = z.infer<typeof DocumentItemSchema>;
 
+/**
+ * Upload limits shared with the web client for pre-checks. They mirror
+ * MAX_FILE_SIZE_BYTES and ALLOWED_MIME_TYPES in @librehr/core (contracts may
+ * not import core); an API test keeps the two in step.
+ */
+export const DOCUMENT_MAX_FILE_BYTES = 15 * 1024 * 1024;
+export const DOCUMENT_ALLOWED_MIME_TYPES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+] as const;
+/** DOC-005: files per bulk payslip request; the web client batches. */
+export const BULK_PAYSLIP_MAX_FILES = 100;
+
 export const CreateDocumentRequestSchema = z.object({
   employeeId: z.guid().optional(),
   title: z.string().min(1, "Title is required"),
@@ -40,7 +73,12 @@ export const CreateDocumentRequestSchema = z.object({
   targetDepartmentId: z.guid().optional(),
   targetLocationId: z.guid().optional(),
   filename: z.string().min(1),
-  mimeType: z.string().min(1),
+  // Free text rather than an enum: aliases such as image/jpg are normalised
+  // and an unsupported type is answered with 415, not a schema error.
+  mimeType: z.string().min(1).max(255),
+  // No schema max: the route's body limit caps the string, and the upload
+  // check works out the decoded size from its length before decoding, so an
+  // oversized file gets 400 FILE_VALIDATION_ERROR rather than a generic 422.
   fileDataBase64: z.string().min(1, "File content is required"),
 });
 export type CreateDocumentRequest = z.infer<typeof CreateDocumentRequestSchema>;
@@ -50,7 +88,9 @@ export const BulkPayslipMatchItemSchema = z.object({
   matchedEmployeeId: z.guid().nullable(),
   employeeName: z.string().optional(),
   periodYearMonth: z.string().optional(),
-  status: z.enum(["matched", "unmatched", "ambiguous"]),
+  // "rejected": the file failed size/type validation and was not stored;
+  // rejected files count towards unmatchedCount.
+  status: z.enum(["matched", "unmatched", "ambiguous", "rejected"]),
   error: z.string().optional(),
 });
 export type BulkPayslipMatchItem = z.infer<typeof BulkPayslipMatchItemSchema>;
@@ -64,13 +104,15 @@ export const BulkPayslipReportSchema = z.object({
 export type BulkPayslipReport = z.infer<typeof BulkPayslipReportSchema>;
 
 export const BulkPayslipUploadRequestSchema = z.object({
-  files: z.array(
-    z.object({
-      filename: z.string(),
-      fileDataBase64: z.string(),
-      mimeType: z.string().default("application/pdf"),
-    }),
-  ),
+  files: z
+    .array(
+      z.object({
+        filename: z.string(),
+        fileDataBase64: z.string(),
+        mimeType: z.string().max(255).default("application/pdf"),
+      }),
+    )
+    .max(BULK_PAYSLIP_MAX_FILES),
   dryRun: z.boolean().default(false),
 });
 export type BulkPayslipUploadRequest = z.infer<
