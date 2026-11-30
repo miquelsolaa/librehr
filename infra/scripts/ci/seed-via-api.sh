@@ -4,7 +4,7 @@
 # records what the verify step compares after the restore.
 #
 # Usage, from the repository root, with the stack up and healthy:
-#   LIBREHR_COMPOSE="docker compose -p <project> --env-file <file> -f infra/compose/docker-compose.yml" \
+#   LIBREHR_COMPOSE="docker compose -p <project> --env-file <file> -f infra/compose/docker-compose.yml [-f infra/compose/docker-compose.build.yml]" \
 #     ./infra/scripts/ci/seed-via-api.sh <state_directory>
 #
 # Seeds: the first-run wizard (with the setup token), an employee with an

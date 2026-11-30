@@ -181,9 +181,11 @@ jobs:
           pnpm --filter web test:e2e
 
   compose-smoke:
-    # NFR-8 (single-node Docker): build the production images and start the
-    # production compose file exactly as the self-hosting guide does, so an
-    # image that cannot start fails the PR instead of an operator's install.
+    # NFR-8 (single-node Docker): build the production images from this
+    # checkout (the build override) and start the production compose file as
+    # the self-hosting guide does, so an image that cannot start fails the PR
+    # instead of an operator's install. Published images are smoke-tested by
+    # images.yml after a release tag.
     name: Compose smoke test (production images)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -239,6 +241,9 @@ jobs:
           SMOKE_ENV_FILE="${RUNNER_TEMP}/smoke.env"
           umask 077
           {
+            # Names the locally built images (docker-compose.build.yml).
+            echo "LIBREHR_VERSION=ci-smoke"
+            echo "LIBREHR_IMAGE_PREFIX=localhost/librehr"
             echo "DOMAIN=${SMOKE_DOMAIN}"
             echo "APP_URL=https://${SMOKE_DOMAIN}"
             echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
@@ -259,7 +264,7 @@ jobs:
         if: steps.changes.outputs.relevant == 'true'
         run: >-
           docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}"
-          -f infra/compose/docker-compose.yml
+          -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml
           up -d --build --wait --wait-timeout 300
 
       - name: Check health and readiness
@@ -268,7 +273,7 @@ jobs:
         run: |
           compose() {
             docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}" \
-              -f infra/compose/docker-compose.yml "$@"
+              -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml "$@"
           }
           compose ps -a
           compose exec -T api wget -qO- http://localhost:3001/readyz
@@ -316,7 +321,7 @@ jobs:
         run: |
           compose() {
             docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}" \
-              -f infra/compose/docker-compose.yml "$@"
+              -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml "$@"
           }
           worker="$(compose ps -q worker)"
           compose stop postgres
@@ -342,7 +347,7 @@ jobs:
         shell: bash
         run: |
           docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}" \
-            -f infra/compose/docker-compose.yml logs --no-color --timestamps \
+            -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml logs --no-color --timestamps \
             | python3 -c '
           import sys
           pairs = [line.strip().split("=", 1) for line in open(sys.argv[1]) if "=" in line]
@@ -357,4 +362,5 @@ jobs:
         if: always() && steps.changes.outputs.relevant == 'true'
         run: >-
           docker compose -p librehr-smoke --env-file "${SMOKE_ENV_FILE}"
-          -f infra/compose/docker-compose.yml down -v --remove-orphans
+          -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml
+          down -v --remove-orphans

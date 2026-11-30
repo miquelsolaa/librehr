@@ -48,7 +48,7 @@ What a Business feature stored is never hidden when its licence lapses (`LIC-003
 
 ## Builds and images
 
-A checkout with `ee/` deleted builds and runs as the Community edition; CI proves it on every pull request. The default API image (`infra/docker/api.Dockerfile`) is the AGPL Community image and does not contain `ee/`. Build the Business image with `--build-arg EDITION=business`.
+A checkout with `ee/` deleted builds and runs as the Community edition; CI proves it on every pull request. The default API image (`infra/docker/api.Dockerfile`) is the AGPL Community image and does not contain `ee/`. Build the Business image with `--build-arg EDITION=business`, or with `LIBREHR_EDITION=business` and the compose build override (`infra/compose/docker-compose.build.yml`). Only Community images are published (the image path is in each release's notes).
 
 ## Partner programme (outline)
 

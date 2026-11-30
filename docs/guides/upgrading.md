@@ -17,32 +17,60 @@ All LibreHR database migrations are designed to be forward-only and safe to run 
    ./infra/scripts/backup.sh /var/backups/librehr
    ```
 
-2. **Pull latest release / code:**
+2. **Read the release notes** of every version between yours and the new one
+   (`CHANGELOG.md`), including the sections of this guide they point to. Some
+   upgrades need the API stopped or a quiet window.
+
+3. **Update the checkout** (compose file, Caddyfile, scripts) to the new
+   release, and set the new version in `.env`:
 
    ```bash
-   git pull origin main
-   # or pull latest release container tags
+   git fetch --tags && git checkout v0.2.0
+   # in .env:
+   LIBREHR_VERSION=0.2.0
+   ```
+
+4. **Pull the new images and restart:**
+
+   ```bash
    docker compose --env-file .env -f infra/compose/docker-compose.yml pull
-   ```
-
-3. **Run database migrations:**
-
-   ```bash
-   pnpm db:migrate
-   ```
-
-   _Note: LibreHR migrations use PostgreSQL advisory locks to guarantee that multiple concurrent instances will not execute duplicate migrations simultaneously._
-
-4. **Restart services:**
-
-   ```bash
    docker compose --env-file .env -f infra/compose/docker-compose.yml up -d
    ```
 
-5. **Verify health:**
-   ```bash
-   curl -f http://localhost:3001/readyz
-   ```
+   The API runs the pending database migrations when it starts, before it
+   serves requests. They use a PostgreSQL advisory lock, so several API
+   instances never run them twice. There is no separate migration step.
+
+5. **Verify health:** `docker compose --env-file .env -f infra/compose/docker-compose.yml ps`
+   shows every service `healthy`, and `curl -f https://hr.example.com/readyz`
+   answers.
+
+**Building from source** (the build override, see
+[self-hosting](self-hosting.md#container-images)): update the checkout, then
+run `up -d --build` with
+`-f infra/compose/docker-compose.yml -f infra/compose/docker-compose.build.yml`
+instead of steps 3 and 4.
+
+## Published images and `LIBREHR_VERSION`
+
+From this release the production compose file runs published images
+(`<LIBREHR_IMAGE_PREFIX>-{api,worker,web}`) instead of building them, and
+refuses to start until `LIBREHR_VERSION` and `LIBREHR_IMAGE_PREFIX` are set
+in `.env`. If you upgrade a
+stack that was built from source:
+
+- To use the published images, add `LIBREHR_VERSION` (the release you check
+  out) and `LIBREHR_IMAGE_PREFIX` (the image path in its release notes) to
+  `.env`, then `pull` and `up -d` as above. Images you built earlier
+  are no longer used; remove them with `docker image prune` once the stack is
+  healthy.
+- To keep building from source (Business edition, a custom
+  `PUBLIC_API_URL`, or unreleased code), add
+  `-f infra/compose/docker-compose.build.yml` to every compose command, and
+  to `LIBREHR_COMPOSE` for the backup scripts. `LIBREHR_VERSION` and
+  `LIBREHR_IMAGE_PREFIX` are still required (any prefix, for example
+  `localhost/librehr`); the version only tags your local images. For a Business edition build,
+  set `LIBREHR_EDITION=business` in `.env`.
 
 ## Document files move to the storage volume (`STORAGE_LOCAL_DIR`)
 
@@ -390,8 +418,8 @@ usable sessions or invitation links. Migration `0026_hash_bearer_tokens.sql`
 rewrites the existing rows: signed-in users stay signed in and pending
 invitation links keep working.
 
-- **Stop the API (and worker) before step 3 for this release**, then migrate
-  and start the new version. If the old API keeps serving after the migration,
+- **Stop the API (and worker) before step 4 for this release**; the new API
+  then migrates when it starts. If the old API keeps serving after the migration,
   until the restart: it rejects every existing session (users see sign-in
   errors); sessions it creates are lost at the restart; a sign-out it handles
   does not delete the (hashed) session row; and invitations created in that
@@ -413,7 +441,7 @@ Migration `0027_time_events_export_indexes.sql` adds two indexes on
 `time_events` that speed up time-tracking exports (TIM-006). The migration
 runner applies each file in a transaction, so the indexes are built without
 `CONCURRENTLY`: while they build, clock-ins and corrections wait (reads are
-not affected). On small installs this takes moments; on large ones, run step 3
+not affected). On small installs this takes moments; on large ones, run step 4
 in a quiet window, outside working hours.
 
 ## Time-limited auditor access (migration 0029)
