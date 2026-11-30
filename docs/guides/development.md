@@ -52,7 +52,7 @@ an authorization matrix suite, or the route inventory test fails.
 
 ## End-to-end tests against the real API
 
-`pnpm test:e2e` runs the main Playwright suite, which mocks the API. A second, smaller suite in `apps/web/e2e/real/` uses the real stack: the built web app (`next start` on port 3000) and the API (port 3001) against Postgres and Mailpit, with nothing mocked. It covers the first-run setup wizard (ORG-001) and sign-in (AUTH-001). CI runs it in the `e2e-real` job.
+`pnpm test:e2e` runs the main Playwright suite, which mocks the API. A second, smaller suite in `apps/web/e2e/real/` uses the real stack: the built web app (`next start` on port 3000) and the API (port 3001) against Postgres and Mailpit, with nothing mocked. It covers the first-run setup wizard (ORG-001) and sign-in (AUTH-001) in `setup-sign-in.spec.ts`, then the core journey in `core-journey.spec.ts`: an employee invited through the Mailpit email clocks in and out (TIM-001) and requests leave, and the admin approves it (LEA-004). The journey runs as a Playwright project that depends on the setup project, so the wizard always sees an empty database first. CI runs both in the `e2e-real` job.
 
 Before each run, the suite **drops and recreates the database schema** and applies the migrations without the dev seed, because the setup wizard only runs on an empty instance. It refuses to start unless you set `E2E_ALLOW_DB_RESET=1`.
 
