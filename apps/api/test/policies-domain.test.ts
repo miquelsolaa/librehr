@@ -11,6 +11,10 @@ import {
   canReadDocument,
   isInDocumentAudience,
 } from "../src/policies/documents.js";
+import {
+  canManageBlackout,
+  mayManageBlackouts,
+} from "../src/policies/leave-blackouts.js";
 
 const org = "org-1";
 const ctx = (role: string, extra: Partial<PolicyUserContext> = {}) => ({
@@ -120,5 +124,51 @@ describe("checklist task policy (ONB-002)", () => {
     );
     expect(canToggleChecklistTask(ctx("employee"), task("admin"))).toBe(false);
     expect(canToggleChecklistTask(ctx("admin"), task("employee"))).toBe(true);
+  });
+});
+
+describe("blackout policy (LEA-007)", () => {
+  const led = {
+    id: "dept-led",
+    organizationId: org,
+    leadEmployeeId: "emp-manager",
+  };
+  const other = { id: "dept-other", organizationId: org, leadEmployeeId: null };
+  const ledByEmployee = { ...led, leadEmployeeId: "emp-employee" };
+
+  it("keeps org-wide blackouts to org.write holders", () => {
+    expect(canManageBlackout(ctx("admin"), null)).toBe(true);
+    expect(canManageBlackout(ctx("manager"), null)).toBe(false);
+    expect(canManageBlackout(ctx("employee"), null)).toBe(false);
+    expect(canManageBlackout(ctx("auditor"), null)).toBe(false);
+  });
+
+  it("lets a manager manage only the department they lead", () => {
+    expect(canManageBlackout(ctx("admin"), other)).toBe(true);
+    expect(canManageBlackout(ctx("manager"), led)).toBe(true);
+    expect(canManageBlackout(ctx("manager"), other)).toBe(false);
+    // Leading a department grants nothing without approve scope.
+    expect(canManageBlackout(ctx("employee"), ledByEmployee)).toBe(false);
+    expect(
+      canManageBlackout(ctx("auditor", { employeeId: "emp-manager" }), led),
+    ).toBe(false);
+    // A manager without a linked employee leads nothing.
+    expect(
+      canManageBlackout(ctx("manager", { employeeId: undefined }), led),
+    ).toBe(false);
+  });
+
+  it("never allows another organization's department", () => {
+    const foreign = { ...led, organizationId: "org-2" };
+    expect(canManageBlackout(ctx("admin"), foreign)).toBe(false);
+    expect(canManageBlackout(ctx("manager"), foreign)).toBe(false);
+  });
+
+  it("pre-filters roles that can never manage a blackout", () => {
+    expect(mayManageBlackouts({ role: "admin" })).toBe(true);
+    expect(mayManageBlackouts({ role: "manager" })).toBe(true);
+    expect(mayManageBlackouts({ role: "employee" })).toBe(false);
+    expect(mayManageBlackouts({ role: "auditor" })).toBe(false);
+    expect(mayManageBlackouts({ role: "hr" })).toBe(false);
   });
 });

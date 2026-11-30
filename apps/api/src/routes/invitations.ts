@@ -21,8 +21,14 @@ import {
   SsoBreakGlassRequiredError,
   UnauthorizedError,
 } from "../errors/index.js";
+import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireInteractiveSession } from "../middleware/pat-scopes.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import {
+  createInvitationRateLimiters,
+  type InvitationRateLimits,
+} from "./invitation-rate-limits.js";
 import { can } from "../policies/can.js";
 import type { AuthPort } from "../ports/auth.js";
 import type { MailPort } from "../ports/mail.js";
@@ -42,16 +48,26 @@ const INTERACTIVE_ONLY_INVITE_ROLES: ReadonlySet<string> = new Set([
   "auditor",
 ]);
 
+export type InvitationRouteOptions = SessionCookieOptions & {
+  /** Public web app URL (APP_URL), the base of invitation links. */
+  appUrl?: string | undefined;
+  /** Shared store of the rate limits (AUTH-001, AUTH-005). */
+  rateLimitStore: RateLimitStore;
+  /** Overrides of DEFAULT_INVITATION_RATE_LIMITS (tests). */
+  rateLimits?: Partial<InvitationRateLimits> | undefined;
+};
+
 export function createInvitationRoutes(
   sql: Sql,
   authPort: AuthPort,
-  mailPort?: MailPort,
-  cookieOptions: SessionCookieOptions & {
-    /** Public web app URL (APP_URL), the base of invitation links. */
-    appUrl?: string | undefined;
-  } = {},
+  mailPort: MailPort | undefined,
+  cookieOptions: InvitationRouteOptions,
 ) {
-  const { appUrl } = cookieOptions;
+  const { appUrl, rateLimitStore: store, trustProxy } = cookieOptions;
+  const limit = createInvitationRateLimiters(store, {
+    trustProxy,
+    limits: cookieOptions.rateLimits,
+  });
   if (mailPort && !appUrl) {
     logger.warn("invitation emails are off: APP_URL is not configured");
   }
@@ -63,7 +79,7 @@ export function createInvitationRoutes(
   const auditorRepo = new AuditorAccessRepository();
   const ssoRepo = new SsoRepository();
 
-  router.post("/invitations", requireAuth, async (c) => {
+  router.post("/invitations", requireAuth, limit.create, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
     const allowed = can(
@@ -87,25 +103,15 @@ export function createInvitationRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = CreateInvitationRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, CreateInvitationRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     // Inviting an admin or an auditor grants access, like the /v1/auditors
     // routes (TIM-008), so it needs an interactive session: never a personal
     // access token, even an admin one (issue #35). Manager and employee
     // invitations still accept admin-scoped tokens.
-    if (INTERACTIVE_ONLY_INVITE_ROLES.has(parse.data.role)) {
+    if (INTERACTIVE_ONLY_INVITE_ROLES.has(input.role)) {
       requireInteractiveSession(c);
     }
 
@@ -117,24 +123,24 @@ export function createInvitationRoutes(
         // (and none for other roles); it must also fit the organization's
         // window, and becomes the instant access ends in its time zone.
         const accessExpiresAt =
-          parse.data.accessUntil === undefined
+          input.accessUntil === undefined
             ? null
             : resolveAuditorAccessEnd(
-                parse.data.accessUntil,
+                input.accessUntil,
                 await auditorRepo.window(tx),
               );
 
         // ORG-007 (ADR 0008 decision 13): the invited employee's primary
         // department, checked against this tenant (schema: auditors none).
-        if (parse.data.departmentId !== undefined)
-          await requireDepartmentInTenant(tx, parse.data.departmentId);
+        if (input.departmentId !== undefined)
+          await requireDepartmentInTenant(tx, input.departmentId);
 
         const invite = await invitationRepo.create(tx, {
-          email: parse.data.email,
-          role: parse.data.role,
+          email: input.email,
+          role: input.role,
           invitedById: user.id,
           accessExpiresAt,
-          departmentId: parse.data.departmentId ?? null,
+          departmentId: input.departmentId ?? null,
         });
 
         // No PII in audit metadata: the invitation id identifies the invitee.
@@ -144,7 +150,7 @@ export function createInvitationRoutes(
           resourceType: "invitation",
           resourceId: invite.id,
           metadata: {
-            role: parse.data.role,
+            role: input.role,
             accessExpiresAt: accessExpiresAt?.toISOString() ?? null,
           },
         });
@@ -195,7 +201,7 @@ export function createInvitationRoutes(
     );
   });
 
-  router.get("/invitations/:token", async (c) => {
+  router.get("/invitations/:token", limit.lookup, async (c) => {
     const token = c.req.param("token");
 
     const invite = await identityRepo.invitation(sql, token);
@@ -263,22 +269,12 @@ export function createInvitationRoutes(
     });
   });
 
-  router.post("/invitations/accept", async (c) => {
-    const body = await c.req.json();
-    const parse = AcceptInvitationRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+  router.post("/invitations/accept", limit.accept, async (c) => {
+    const input = await parseJsonBody(c, AcceptInvitationRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
-    const { token, name, password } = parse.data;
+    const { token, name, password } = input;
     const invite = await identityRepo.invitation(sql, token);
     if (
       !invite ||

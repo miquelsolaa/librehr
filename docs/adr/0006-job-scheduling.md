@@ -33,7 +33,7 @@ each organization's time zone.
 4. **One narrow cross-tenant read.** Organizations are listed through the
    `SECURITY DEFINER` function `librehr_scheduler_organizations()` (migration
    0035), which returns only ids and time zones, has a pinned `search_path`,
-   and is executable only by its owner, `librehr_owner`, the worker's role.
+   and is executable only by its owner, `librehr_owner`, and (since migration 0051) `librehr_worker`, the role the worker's job handlers run as.
    No RLS is disabled and no role gets `BYPASSRLS`; all other reads use
    `withTenant`. `organizations` itself has no RLS and stays readable by
    `librehr_app`; the function narrows the worker's read, it does not hide

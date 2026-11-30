@@ -18,6 +18,12 @@ export const ProblemDetailsSchema = z.object({
 
 export type ProblemDetails = z.infer<typeof ProblemDetailsSchema>;
 
+/** 413 problem code: the request body is larger than the endpoint allows. */
+export const PAYLOAD_TOO_LARGE_CODE = "PAYLOAD_TOO_LARGE";
+
+/** 415 problem code: the file type is not allowed or its content does not match. */
+export const UNSUPPORTED_MEDIA_TYPE_CODE = "UNSUPPORTED_MEDIA_TYPE";
+
 export function createProblemDetails(params: {
   status: number;
   title: string;

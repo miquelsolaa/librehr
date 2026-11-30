@@ -199,7 +199,9 @@ describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-00
     expect(report.errors.length).toBeGreaterThan(0);
   });
 
-  it("prevents non-admin employee from accessing another employee's DSR dump", async () => {
+  // Someone else's existing record is a 403 (dsr.int.test.ts); an unknown
+  // id is a 404 for every caller, like any other employee route.
+  it("returns 404 for an unknown employee's DSR dump to a non-admin", async () => {
     const dummyApp = db
       ? app
       : createApp({ sql: {} as unknown as Sql, authPort });
@@ -213,10 +215,10 @@ describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-00
       },
     );
 
-    expect([403, 500]).toContain(res.status);
-    if (res.status === 403) {
+    expect([404, 500]).toContain(res.status);
+    if (res.status === 404) {
       const prob = (await res.json()) as ProblemDetails;
-      expect(prob.code).toBe("FORBIDDEN");
+      expect(prob.code).toBe("NOT_FOUND");
     }
   });
 

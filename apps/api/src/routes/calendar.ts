@@ -13,13 +13,9 @@ import {
   generateIcsCalendar,
   resolveLocationHolidays,
 } from "@librehr/core";
-import {
-  withTenant,
-  HolidayRepository,
-  LeaveRepository,
-  LocationRepository,
-} from "@librehr/db";
+import { withTenant, HolidayRepository, LeaveRepository } from "@librehr/db";
 import { businessToday } from "../lib/business-date.js";
+import { requireLocationInTenant } from "../lib/tenant-refs.js";
 import {
   IdParamSchema,
   parseJsonBody,
@@ -40,7 +36,6 @@ export function createCalendarRoutes(sql: Sql) {
   const router = new Hono();
   const holidayRepo = new HolidayRepository();
   const leaveRepo = new LeaveRepository();
-  const locationRepo = new LocationRepository();
 
   // 1. GET /calendar/holidays - List holidays for a location and year
   router.get("/calendar/holidays", requireAuth, async (c) => {
@@ -52,11 +47,14 @@ export function createCalendarRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        // LEA-003: a read has no side effects. A foreign or unknown location
+        // gets a 404, and a missing calendar reads as no holidays (the JOIN
+        // returns nothing); calendars are only created by org.write paths.
+        await requireLocationInTenant(tx, locationId);
         // The current year of the location's calendar, not of the server.
         const year =
           query.year ??
           Number((await businessToday(c, tx, locationId)).slice(0, 4));
-        await holidayRepo.ensureCalendarForLocation(tx, locationId, year);
         return holidayRepo.getHolidaysForLocation(tx, locationId, year);
       },
     );
@@ -95,6 +93,7 @@ export function createCalendarRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        await requireLocationInTenant(tx, locationId);
         const calendarId = await holidayRepo.ensureCalendarForLocation(
           tx,
           locationId,
@@ -186,9 +185,11 @@ export function createCalendarRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const loc = await locationRepo.findById(tx, locationId);
-        const region = data.region ?? loc?.region ?? "CT";
-        const city = data.city ?? loc?.city ?? "Barcelona";
+        // A foreign or unknown location gets a 404 and no calendar is
+        // seeded for it (it used to fall back to CT/Barcelona).
+        const loc = await requireLocationInTenant(tx, locationId);
+        const region = data.region ?? loc.region;
+        const city = data.city ?? loc.city;
 
         const statutory = resolveLocationHolidays({
           year,
