@@ -26,34 +26,45 @@ TIM-001..007, TIM-009, schedules, exports, daily missing-clock-out job, PWA offl
 
 - **Exit Status:** Completed. Compliant-by-design working time records (Real Decreto-ley 8/2019), immutable entry/break/exit events, SHA-256 tamper-evident hash chaining, timesheet correction requests and manager approvals (`/time/corrections`), labour inspection exports (`/time/export`), and scheduled midnight auto-close jobs.
 
-## [x] M4 - Documents and lifecycle (Completed)
+## [~] M4 - Documents and lifecycle (Partial)
 
 DOC-001..005, ONB-001..002, EMP-006, ADM-004/005.
 
-- **Exit Status:** Completed. Secure document repository (`/documents`) with AES-256-GCM metadata and S3 storage, bulk PDF payslip upload and employee NIF/NIE auto-matching, onboarding/offboarding lifecycle checklists (`/onboarding`), atomic bulk employee CSV import, and GDPR Article 15 DSR export tool (`GET /v1/people/:id/dsr-export`).
+- **Exit Status:** Partial. Document repository (`/documents`) with AES-256-GCM envelope-encrypted files on the local storage driver, bulk PDF payslip upload with employee NIF/NIE matching, onboarding/offboarding checklists (`/onboarding`), atomic bulk employee CSV import, and GDPR Article 15 DSR export (`GET /v1/employees/:id/dsr-export`).
+- **Open items:**
+  - S3-compatible object storage (DOC-004, PRD section 10). Only the local driver exists: the API accepts `STORAGE_DRIVER=local` and refuses to start with anything else.
+  - The complete company-document, versioning, template-management, new-hire and offboarding screens. See [docs/functionality.md](docs/functionality.md).
+  - ADM-005 retention is report-only: the daily job counts what is past its period and deletes nothing.
 
-## [x] M5 - Insights, hardening, v1.0 RC (Completed)
+## [~] M5 - Insights, hardening, v1.0 RC (Partial)
 
 RPT-001/002, AUTH-003/004, LEA-007..009, TIM-002, ADM-006, performance audits, docs ca/es/en, compliance review.
 
-- **Exit Status:** Completed. Workforce analytics dashboard (`/reports`) with headcount, turnover, and absence rates; Spanish Gestoría payroll RFC 4180 CSV export; Personal Access Tokens (PATs) with SHA-256 hashing and API authentication (`/settings/tokens`); iCalendar `.ics` feed subscription (`/v1/calendar/feed.ics`); background tamper-evident audit hash verification job (`TIM-002`); v1.0 release candidate verified.
+- **Exit Status:** Partial. Headcount report (`/reports`) for administrators, by date range and optionally by department or by project and area; Personal Access Tokens with SHA-256 hashing and API authentication (`/settings/tokens`); iCalendar `.ics` feed (`/v1/calendar/feed.ics`); background tamper-evident audit hash verification job (`TIM-002`); TOTP two-factor authentication (`AUTH-003`); OIDC SSO (`AUTH-004`, Business edition).
+- **Open items:**
+  - Turnover, absence and overtime reports (RPT-001): the summary endpoint answers 503 `REPORT_UNAVAILABLE`.
+  - Gestoría payroll export (RPT-002): the export endpoint answers 503 `REPORT_UNAVAILABLE`.
+  - User guide in ca/es/en (PRD section 8, Docs): not written. `docs/` holds the admin, self-hosting and contributor guides only.
+  - v1.0 release candidate: none yet. The version is `0.1.0` and no release has been tagged. How a release is cut is in [docs/guides/releasing.md](docs/guides/releasing.md).
+  - Performance audit and compliance review: no results are recorded in the repository. Legal and compliance claims still need independent review.
+  - The detailed, current gap list is [docs/functionality.md](docs/functionality.md).
 
 ## [x] v1.1 - Advanced Enterprise, Compliance & Platform Extensions (Completed)
 
-- **Interactive Org Chart (`ORG-004`):** Real-time organizational hierarchy tree visualization (`/org-chart`) with department filtering and direct report counts.
+- **Interactive Org Chart (`ORG-004`):** Real-time organizational hierarchy tree visualization (`/people/org-chart`) with department filtering and direct report counts.
 - **Custom Profile Fields (`ORG-005`):** Configurable dynamic employee attributes (`/settings/custom-fields`) with text, number, date, and select types.
 - **Emergency Contacts (`EMP-002`):** Primary and secondary emergency contact details on employee profiles.
 - **Employee Self-Service Profile Editing (`EMP-005`):** Restricted employee self-update portal for address, phone, and emergency contacts.
 - **In-App Notification Center (`NOT-002`):** Interactive notification bell, unread count badge, and sliding drawer.
 - **Document Read Receipts (`DOC-006`):** Mandatory document acknowledgement tracking with compliance timestamps.
 - **Tablet Kiosk Mode (`TIM-010`):** Shared tablet clock-in/out station (`/kiosk`) with PIN authentication.
-- **Statutory Labour Inspector Role (`TIM-008`):** Restricted read-only inspectorate audit view (`/time/inspector`).
-- **Working Time Bank (`TIM-012`):** Overtime and flex-hour balance tracking ledger (`/time/time-bank`).
-- **Team Absence Coverage Rules & Blackouts (`LEA-007`):** Minimum team staffing constraints and blackout period rules (`/time-off/rules`).
-- **Manager Absence Approval Delegations (`LEA-008`):** Automatic delegation of approval duties during manager absences (`/time-off/delegations`).
+- **Statutory Labour Inspector Role (`TIM-008`):** Time-boxed, read-only auditor access with access logging, managed by admins at `/settings/auditors`.
+- **Working Time Bank (`TIM-012`):** Overtime and flex-hour balance tracking ledger, shown on `/time` (`GET /v1/time/time-bank`).
+- **Team Absence Coverage Rules & Blackouts (`LEA-007`):** Minimum team staffing constraints and blackout period rules (coverage per department in `/settings/departments`, blackouts on `/time-off`).
+- **Manager Absence Approval Delegations (`LEA-008`):** Automatic delegation of approval duties during manager absences (managed on `/time-off`).
 - **Enterprise TOTP Two-Factor Authentication (`AUTH-003`):** RFC 6238 TOTP 2FA with recovery codes and organization-wide enforcement (`/settings/security`).
-- **Enterprise Single Sign-On (`AUTH-004`, Business edition from v1.3):** OIDC SSO configuration for Google, Microsoft, and generic identity providers with domain restrictions (`/settings/sso`). The sign-in callback is still to be built, in `ee/`.
-- **Document Merge Templates (`DOC-007`):** Dynamic template engine with Mustache placeholder substitution (`/documents/templates`).
+- **Enterprise Single Sign-On (`AUTH-004`, Business edition from v1.3):** OIDC SSO configuration for Google, Microsoft, and generic identity providers with domain restrictions (`/settings/sso`). Members sign in through the OIDC callback in `ee/` and finish at `/sso/complete`.
+- **Document Merge Templates (`DOC-007`):** Dynamic template engine with `{{placeholder}}` substitution, on `/documents`.
 - **Outbound Webhooks Engine (`ADM-006`):** Event subscription engine with HMAC-SHA256 signature verification, event filtering, and test ping dispatch (`/settings/webhooks`).
 - **Statutory Leave Catalogue (`LEA-001`):** Complete statutory absence types under Spanish & European labor law (ET art. 37 & RDL 5/2023) covering marriage, family hospitalization, bereavement, moving, civic duty, prenatal care, family force majeure, unpaid parental leave, maternity/paternity, and exams with legal references and attachment rules.
 - **Location-Specific Holiday Calendars & Municipal Holidays (`LEA-003`):** 3-tier statutory holiday inheritance (National, Autonomous Community Regional, and Municipal local holidays) with location calendar management, custom holiday creation, automatic statutory holiday population, and per-work-center absence day deduction.
