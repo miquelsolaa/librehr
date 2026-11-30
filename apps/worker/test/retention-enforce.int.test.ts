@@ -7,12 +7,7 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
-import {
-  createDatabaseClient,
-  TimeRepository,
-  withTenant,
-  type Sql,
-} from "@librehr/db";
+import { TimeRepository, withTenant, type Sql } from "@librehr/db";
 import { computeEventHashV2 } from "@librehr/core";
 import { handleRetentionEnforce } from "../src/queues/retention.enforce.js";
 import { handleRetentionSweepGlobal } from "../src/queues/retention.sweep-global.js";
@@ -20,11 +15,11 @@ import { handleRetentionSweepGlobal } from "../src/queues/retention.sweep-global
 const CHAIN_KEY = "worker_test_time_chain_key_32_chars_min";
 
 // ADM-005 (issue #32): the dry-run report against a production-like database
-// (the worker's owner role, RLS forced). Nothing may be deleted.
+// (the worker's librehr_worker role, RLS forced). Nothing may be deleted.
 describe("retention.enforce dry-run report (ADM-005)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
-  let owner: Sql;
+  let worker: Sql;
   const orgA = randomUUID();
   const orgB = randomUUID();
   const userId = randomUUID();
@@ -89,7 +84,7 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
       logger,
       result: handleRetentionEnforce(
         { id: "job-r", data },
-        { sql: owner, logger },
+        { sql: worker, logger },
       ),
     };
   };
@@ -116,7 +111,7 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
     base = database;
     db = await createRoleSeparatedDatabase(base);
     await runMigrations(db.ownerConnectionString);
-    owner = createDatabaseClient(db.ownerConnectionString, { max: 2 });
+    worker = db.workerSql;
     await db.adminSql`INSERT INTO users (id, email, name)
       VALUES (${userId}, 'retention-worker@example.invalid', 'Retention')`;
     await seed(orgA);
@@ -124,7 +119,6 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
   }, 120000);
 
   afterAll(async () => {
-    if (owner) await owner.end();
     if (db) await db.close();
     if (base) await base.close();
   });
@@ -235,7 +229,7 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
 describe("retention.sweep-global (ADM-005)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
-  let owner: Sql;
+  let worker: Sql;
   const userId = randomUUID();
 
   beforeAll(async () => {
@@ -244,13 +238,12 @@ describe("retention.sweep-global (ADM-005)", () => {
     base = database;
     db = await createRoleSeparatedDatabase(base);
     await runMigrations(db.ownerConnectionString);
-    owner = createDatabaseClient(db.ownerConnectionString, { max: 1 });
+    worker = db.workerSql;
     await db.adminSql`INSERT INTO users (id, email, name)
       VALUES (${userId}, 'sweep@example.invalid', 'Sweep')`;
   }, 120000);
 
   afterAll(async () => {
-    if (owner) await owner.end();
     if (db) await db.close();
     if (base) await base.close();
   });
@@ -262,7 +255,7 @@ describe("retention.sweep-global (ADM-005)", () => {
     const logger = { info: vi.fn() };
     const report = await handleRetentionSweepGlobal(
       { id: "job-s", data: { runDate: "2026-11-26" } },
-      { sql: owner, logger },
+      { sql: worker, logger },
     );
     expect(report).toEqual({
       runDate: "2026-11-26",

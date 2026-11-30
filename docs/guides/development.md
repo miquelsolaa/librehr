@@ -46,6 +46,10 @@ pnpm verify
 
 This runs typecheck, lint, unit tests, integration tests, i18n key consistency checks, and production builds across all packages.
 
+Authorization and tenant-isolation tests follow
+[Testing authorization](testing-authorization.md). A new `/v1` route needs
+an authorization matrix suite, or the route inventory test fails.
+
 ## End-to-end tests against the real API
 
 `pnpm test:e2e` runs the main Playwright suite, which mocks the API. A second, smaller suite in `apps/web/e2e/real/` uses the real stack: the built web app (`next start` on port 3000) and the API (port 3001) against Postgres and Mailpit, with nothing mocked. It covers the first-run setup wizard (ORG-001) and sign-in (AUTH-001). CI runs it in the `e2e-real` job.

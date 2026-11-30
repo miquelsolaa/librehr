@@ -11,7 +11,12 @@ import { LocalStorageAdapter } from "./adapters/storage-local.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import { loggerMiddleware } from "./middleware/logger.js";
 import { securityHeadersMiddleware } from "./middleware/security-headers.js";
+import { createBodyLimitMiddleware } from "./middleware/body-limit.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
+import {
+  createGlobalRateLimiter,
+  type GlobalRateLimitOptions,
+} from "./middleware/global-rate-limit.js";
 import { createCsrfMiddleware } from "./middleware/csrf.js";
 import { tenantContextMiddleware } from "./middleware/tenant-context.js";
 import { patScopeMiddleware } from "./middleware/pat-scopes.js";
@@ -21,12 +26,14 @@ import { createAuthRoutes } from "./routes/auth.js";
 import { createMeRoutes } from "./routes/me.js";
 import { createOrgRoutes } from "./routes/org.js";
 import { createEmployeeRoutes } from "./routes/employees.js";
+import { createEmployeeBadgeRoutes } from "./routes/employee-badge.js";
 import { createEmploymentHistoryRoutes } from "./routes/employment-history.js";
 import { createDepartmentRoutes } from "./routes/departments.js";
 import { createOrgGroupRoutes } from "./routes/org-groups.js";
 import { createMembershipRoutes } from "./routes/memberships.js";
 import { createLocationRoutes } from "./routes/locations.js";
 import { createInvitationRoutes } from "./routes/invitations.js";
+import type { RateLimitOverrides } from "./routes/rate-limit-overrides.js";
 import { createSetupRoutes } from "./routes/setup.js";
 import { createAuditRoutes } from "./routes/audit.js";
 import { createLeaveRoutes } from "./routes/leave.js";
@@ -132,6 +139,8 @@ export interface AppDependencies {
         jobsRateLimit?: { windowMs: number; max: number } | undefined;
       }
     | undefined;
+  /** Per-route rate limit overrides (tests); see RateLimitOverrides. */
+  rateLimits?: RateLimitOverrides | undefined;
   /** Overrides of the password reset limits (AUTH-001, tests). */
   passwordReset?:
     { maxLinksPerAccountPerHour?: number | undefined } | undefined;
@@ -153,6 +162,14 @@ export interface AppDependencies {
   nodeEnv?: "development" | "test" | "production" | undefined;
   /** TRUST_PROXY from the validated env (trusted reverse-proxy hops). */
   trustProxy?: number | undefined;
+  /**
+   * API-wide ceiling per user and per anonymous address, from
+   * API_RATE_LIMIT_USER_PER_MIN and API_RATE_LIMIT_IP_PER_MIN (index.ts).
+   * Unset (tests) mounts no ceiling.
+   */
+  globalRateLimit?:
+    | Pick<GlobalRateLimitOptions, "userPerMinute" | "ipPerMinute" | "now">
+    | undefined;
   /** Edge settings from the validated env; see `resolveAppConfig`. */
   config?: Partial<AppConfig> | undefined;
 }
@@ -218,6 +235,9 @@ export function createApp(deps: AppDependencies) {
       // Fail at startup rather than hash keys with the public dev key.
       requireSecret: config.nodeEnv === "production",
     });
+  // Shared by every route-level limiter; overrides are test-only.
+  const limited = { rateLimitStore, trustProxy: deps.trustProxy };
+  const limits = deps.rateLimits ?? {};
 
   // 1. Global Middleware Pipeline (per ARCHITECTURE.md 3.2)
   app.use(
@@ -250,7 +270,20 @@ export function createApp(deps: AppDependencies) {
   app.use("*", requestIdMiddleware);
   app.use("*", loggerMiddleware);
   app.use("*", securityHeadersMiddleware);
+  // Before auth: an oversized body is refused before the session lookup.
+  app.use("*", createBodyLimitMiddleware());
+  const ceiling =
+    deps.globalRateLimit &&
+    createGlobalRateLimiter({
+      ...deps.globalRateLimit,
+      trustProxy: deps.trustProxy,
+    });
+  // In memory, never touches Postgres. Before auth it sheds junk-credential
+  // floods; after auth a signed-in request counts against its user rather
+  // than its (possibly shared) address.
+  if (ceiling) app.use("*", ceiling.beforeAuth);
   app.use("*", createAuthMiddleware(deps.authPort, deps.sql));
+  if (ceiling) app.use("*", ceiling.afterAuth);
   app.use(
     "*",
     // The resolved config: an unset NODE_ENV is production (closed), and the
@@ -309,6 +342,7 @@ export function createApp(deps: AppDependencies) {
     "/v1",
     createEmployeeRoutes(deps.sql, { trustProxy: deps.trustProxy }),
   );
+  app.route("/v1", createEmployeeBadgeRoutes(deps.sql));
   app.route("/v1", createEmploymentHistoryRoutes(deps.sql));
   app.route("/v1", createDepartmentRoutes(deps.sql));
   app.route("/v1", createOrgGroupRoutes(deps.sql));
@@ -320,6 +354,8 @@ export function createApp(deps: AppDependencies) {
       nodeEnv: deps.nodeEnv,
       trustProxy: deps.trustProxy,
       appUrl: config.appUrl,
+      rateLimitStore,
+      rateLimits: limits.invitations,
     }),
   );
   app.route(
@@ -392,11 +428,32 @@ export function createApp(deps: AppDependencies) {
 
   // M4 & M5 Modules
   const storagePort = deps.storagePort ?? new LocalStorageAdapter();
-  app.route("/v1", createDocumentRoutes(deps.sql, storagePort));
+  app.route(
+    "/v1",
+    createDocumentRoutes(deps.sql, storagePort, {
+      ...limited,
+      rateLimits: limits.documents,
+    }),
+  );
   app.route("/v1", createChecklistRoutes(deps.sql));
-  app.route("/v1", createEmployeeImportRoutes(deps.sql));
-  app.route("/v1", createDsrRoutes(deps.sql));
-  app.route("/v1", createReportRoutes(deps.sql));
+  app.route(
+    "/v1",
+    createEmployeeImportRoutes(deps.sql, {
+      ...limited,
+      rateLimit: limits.employeeImport,
+    }),
+  );
+  app.route(
+    "/v1",
+    createDsrRoutes(deps.sql, { ...limited, rateLimit: limits.dsrExport }),
+  );
+  app.route(
+    "/v1",
+    createReportRoutes(deps.sql, {
+      ...limited,
+      rateLimit: limits.reportExport,
+    }),
+  );
   app.route("/v1", createTokenRoutes(deps.sql));
   app.route("/v1", createCustomFieldRoutes(deps.sql));
   app.route("/v1", createSettingsSecurityRoutes(deps.sql));
@@ -409,6 +466,7 @@ export function createApp(deps: AppDependencies) {
         allowPrivate: config.webhooksAllowPrivate,
         resolve: config.resolveHost,
       },
+      { ...limited, testRateLimit: limits.webhookTest },
       config.sendWebhook,
     ),
   );

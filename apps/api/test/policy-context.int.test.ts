@@ -54,7 +54,7 @@ describe("policy context: manager scope on leave and time routes", () => {
     requests["manager"] = await seedRequest(a, a.manager.employeeId);
     requests["otherTenant"] = await seedRequest(b, b.report.employeeId);
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin, a.manager, a.report, b.manager]),
     });
   }, 60000);

@@ -52,7 +52,7 @@ describe("shifts and calendar scope", () => {
     a = await seedScopedOrg(db.sql, "shift-a");
     b = await seedScopedOrg(db.sql, "shift-b");
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([
         a.admin,
         a.manager,

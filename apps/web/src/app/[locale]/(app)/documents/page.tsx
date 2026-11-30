@@ -26,13 +26,23 @@ import {
 } from "@librehr/ui";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
-import type {
-  DocumentItem,
-  DocumentCategory,
-  BulkPayslipReport,
-  DocumentTemplate,
-  EmployeeListItem,
+import {
+  DOCUMENT_UPLOAD_ACCEPT,
+  mergeBulkPayslipReports,
+  planBulkPayslipBatches,
+  precheckDocumentFile,
+  type BulkPayslipMatchItem,
+  type DocumentItem,
+  type DocumentCategory,
+  type BulkPayslipReport,
+  type DocumentTemplate,
+  type EmployeeListItem,
 } from "@librehr/contracts";
+import {
+  precheckErrorKey,
+  readFileAsBase64,
+  uploadErrorKey,
+} from "@/lib/document-upload";
 
 export default function DocumentsPage() {
   const t = useTranslations("documents");
@@ -281,45 +291,35 @@ export default function DocumentsPage() {
       return;
     }
 
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    // DOC-004: refuse what the API would refuse before reading the file.
+    const precheck = precheckDocumentFile(uploadFile);
+    if (!precheck.ok) {
+      setErrorMsg(t(precheckErrorKey(precheck.reason)));
+      return;
+    }
+
     try {
       setUploading(true);
-      setErrorMsg(null);
-      setSuccessMsg(null);
+      const fileDataBase64 = await readFileAsBase64(uploadFile);
+      await getApiClient().uploadDocument({
+        title,
+        category,
+        audienceType,
+        filename: uploadFile.name,
+        mimeType: precheck.mimeType,
+        fileDataBase64,
+      });
 
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const base64 = (reader.result as string).split(",")[1];
-          if (!base64) throw new Error("Could not read file data");
-
-          const client = getApiClient();
-          await client.uploadDocument({
-            title,
-            category,
-            audienceType,
-            filename: uploadFile.name,
-            mimeType: uploadFile.type || "application/octet-stream",
-            fileDataBase64: base64,
-          });
-
-          setSuccessMsg(t("uploadSuccess"));
-          setTitle("");
-          setUploadFile(null);
-          setActiveTab("list");
-          void fetchDocuments();
-        } catch {
-          setErrorMsg(t("uploadError"));
-        } finally {
-          setUploading(false);
-        }
-      };
-      reader.onerror = () => {
-        setErrorMsg(t("uploadError"));
-        setUploading(false);
-      };
-      reader.readAsDataURL(uploadFile);
-    } catch {
-      setErrorMsg(t("uploadError"));
+      setSuccessMsg(t("uploadSuccess"));
+      setTitle("");
+      setUploadFile(null);
+      setActiveTab("list");
+      void fetchDocuments();
+    } catch (err) {
+      setErrorMsg(t(uploadErrorKey(err) ?? "uploadError"));
+    } finally {
       setUploading(false);
     }
   };
@@ -342,7 +342,9 @@ export default function DocumentsPage() {
     }
   };
 
-  const handleBulkDryRun = async () => {
+  // DOC-005: files the client refuses are reported as rejected rows; the
+  // rest go out in batches below the API's file-count and body limits.
+  const runBulkUpload = async (dryRun: boolean) => {
     if (bulkFiles.length === 0) return;
     const session = getStoredSession();
     if (!session) {
@@ -350,80 +352,73 @@ export default function DocumentsPage() {
       return;
     }
 
-    try {
-      setBulkProcessing(true);
-      const fileDataPromises = bulkFiles.map(
-        (f) =>
-          new Promise<{
-            filename: string;
-            fileDataBase64: string;
-            mimeType: string;
-          }>((resolve, reject) => {
-            const r = new FileReader();
-            r.onload = () => {
-              const b64 = (r.result as string).split(",")[1] ?? "";
-              resolve({
-                filename: f.name,
-                fileDataBase64: b64,
-                mimeType: f.type || "application/pdf",
-              });
-            };
-            r.onerror = reject;
-            r.readAsDataURL(f);
-          }),
-      );
-
-      const files = await Promise.all(fileDataPromises);
-      const client = getApiClient();
-      const report = await client.uploadBulkPayslips({ files, dryRun: true });
-      setBulkReport(report);
-    } catch {
-      setErrorMsg(t("bulkError"));
-    } finally {
-      setBulkProcessing(false);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const rejected: BulkPayslipMatchItem[] = [];
+    const accepted: { file: File; mimeType: string }[] = [];
+    for (const file of bulkFiles) {
+      const precheck = precheckDocumentFile(file);
+      if (precheck.ok) accepted.push({ file, mimeType: precheck.mimeType });
+      else
+        rejected.push({
+          filename: file.name,
+          matchedEmployeeId: null,
+          status: "rejected",
+        });
     }
-  };
+    const local: BulkPayslipReport = {
+      totalFiles: rejected.length,
+      matchedCount: 0,
+      unmatchedCount: rejected.length,
+      matches: rejected,
+    };
 
-  const handleBulkCommit = async () => {
-    if (bulkFiles.length === 0) return;
-    const session = getStoredSession();
-    if (!session) {
-      setErrorMsg(t("signInRequired"));
+    if (accepted.length === 0) {
+      setBulkReport(local);
       return;
     }
 
+    const reports: BulkPayslipReport[] = [];
     try {
       setBulkProcessing(true);
-      const fileDataPromises = bulkFiles.map(
-        (f) =>
-          new Promise<{
-            filename: string;
-            fileDataBase64: string;
-            mimeType: string;
-          }>((resolve, reject) => {
-            const r = new FileReader();
-            r.onload = () => {
-              const b64 = (r.result as string).split(",")[1] ?? "";
-              resolve({
-                filename: f.name,
-                fileDataBase64: b64,
-                mimeType: f.type || "application/pdf",
-              });
-            };
-            r.onerror = reject;
-            r.readAsDataURL(f);
-          }),
+      const batches = planBulkPayslipBatches(
+        accepted.map((a) => ({
+          ...a,
+          name: a.file.name,
+          size: a.file.size,
+          type: a.mimeType,
+        })),
       );
-
-      const files = await Promise.all(fileDataPromises);
       const client = getApiClient();
-      const report = await client.uploadBulkPayslips({ files, dryRun: false });
+      for (const batch of batches) {
+        const files = await Promise.all(
+          batch.map(async ({ file, mimeType }) => ({
+            filename: file.name,
+            fileDataBase64: await readFileAsBase64(file),
+            mimeType,
+          })),
+        );
+        reports.push(await client.uploadBulkPayslips({ files, dryRun }));
+      }
+      const report = mergeBulkPayslipReports([...reports, local]);
       setBulkReport(report);
-      setSuccessMsg(t("bulkSuccess", { count: report.matchedCount }));
-      setActiveTab("list");
-      void fetchDocuments();
-    } catch {
-      setErrorMsg(t("bulkError"));
+      if (!dryRun) {
+        setSuccessMsg(t("bulkSuccess", { count: report.matchedCount }));
+        if (rejected.length === 0) setActiveTab("list");
+        void fetchDocuments();
+      }
+    } catch (err) {
+      const reason = uploadErrorKey(err);
+      const published = reports.reduce((n, r) => n + r.matchedCount, 0);
+      if (reports.length > 0) {
+        setBulkReport(mergeBulkPayslipReports([...reports, local]));
+      }
+      setErrorMsg(
+        !dryRun && published > 0
+          ? t("bulkPartialError", { count: published })
+          : t(reason ?? "bulkError"),
+      );
+      if (!dryRun && published > 0) void fetchDocuments();
     } finally {
       setBulkProcessing(false);
     }
@@ -630,10 +625,14 @@ export default function DocumentsPage() {
           </h2>
           <form onSubmit={handleFileUpload} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">
+              <label
+                htmlFor="doc-upload-title"
+                className="block text-sm font-medium text-foreground mb-1"
+              >
                 {t("documentTitle")}
               </label>
               <input
+                id="doc-upload-title"
                 type="text"
                 required
                 value={title}
@@ -644,10 +643,14 @@ export default function DocumentsPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">
+              <label
+                htmlFor="doc-upload-category"
+                className="block text-sm font-medium text-foreground mb-1"
+              >
                 {t("selectCategory")}
               </label>
               <select
+                id="doc-upload-category"
                 value={category}
                 onChange={(e) =>
                   setCategory(e.target.value as DocumentCategory)
@@ -667,10 +670,14 @@ export default function DocumentsPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">
+              <label
+                htmlFor="doc-upload-audience"
+                className="block text-sm font-medium text-foreground mb-1"
+              >
                 {t("audienceScope")}
               </label>
               <select
+                id="doc-upload-audience"
                 value={audienceType}
                 onChange={(e) =>
                   setAudienceType(e.target.value as "individual" | "company")
@@ -683,16 +690,25 @@ export default function DocumentsPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">
+              <label
+                htmlFor="doc-upload-file"
+                className="block text-sm font-medium text-foreground mb-1"
+              >
                 {t("selectFile")}
               </label>
               <input
+                id="doc-upload-file"
                 type="file"
                 required
+                accept={DOCUMENT_UPLOAD_ACCEPT}
+                aria-describedby="doc-upload-file-hint"
                 onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
                 className="w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-primary-foreground hover:file:bg-primary/90"
               />
-              <p className="text-xs text-muted-foreground mt-1">
+              <p
+                id="doc-upload-file-hint"
+                className="text-xs text-muted-foreground mt-1"
+              >
                 {t("fileHint")}
               </p>
             </div>
@@ -723,7 +739,8 @@ export default function DocumentsPage() {
             <input
               type="file"
               multiple
-              accept="application/pdf"
+              accept="application/pdf,.pdf"
+              aria-label={t("bulkUploadTitle")}
               onChange={(e) => setBulkFiles(Array.from(e.target.files ?? []))}
               className="w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-primary-foreground hover:file:bg-primary/90"
             />
@@ -735,13 +752,13 @@ export default function DocumentsPage() {
           <div className="flex items-center gap-3">
             <Button
               variant="outline"
-              onClick={handleBulkDryRun}
+              onClick={() => void runBulkUpload(true)}
               disabled={bulkProcessing || bulkFiles.length === 0}
             >
               {t("bulkDryRun")}
             </Button>
             <Button
-              onClick={handleBulkCommit}
+              onClick={() => void runBulkUpload(false)}
               disabled={bulkProcessing || bulkFiles.length === 0}
             >
               {t("processUpload")}
@@ -783,6 +800,11 @@ export default function DocumentsPage() {
                         </td>
                         <td className="px-3 py-2">
                           <span
+                            title={
+                              m.status === "rejected"
+                                ? t("rejectedHint")
+                                : undefined
+                            }
                             className={`inline-flex px-1.5 py-0.5 rounded-sm text-xs font-medium ${
                               m.status === "matched"
                                 ? "bg-success/10 text-success"
@@ -791,7 +813,9 @@ export default function DocumentsPage() {
                           >
                             {m.status === "matched"
                               ? t("matched")
-                              : t("unmatched")}
+                              : m.status === "rejected"
+                                ? t("rejected")
+                                : t("unmatched")}
                           </span>
                         </td>
                       </tr>
