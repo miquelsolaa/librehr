@@ -29,6 +29,7 @@ import { createOrgGroupRoutes } from "./routes/org-groups.js";
 import { createMembershipRoutes } from "./routes/memberships.js";
 import { createLocationRoutes } from "./routes/locations.js";
 import { createInvitationRoutes } from "./routes/invitations.js";
+import type { InvitationRateLimits } from "./routes/invitation-rate-limits.js";
 import { createSetupRoutes } from "./routes/setup.js";
 import { createAuditRoutes } from "./routes/audit.js";
 import { createLeaveRoutes } from "./routes/leave.js";
@@ -128,6 +129,12 @@ export interface AppDependencies {
         jobsRateLimit?: { windowMs: number; max: number } | undefined;
       }
     | undefined;
+  /**
+   * Overrides of the invitation rate limits (AUTH-001, AUTH-005, tests);
+   * defaults in DEFAULT_INVITATION_RATE_LIMITS
+   * (routes/invitation-rate-limits.ts).
+   */
+  invitationRateLimits?: Partial<InvitationRateLimits> | undefined;
   /** Overrides of the password reset limits (AUTH-001, tests). */
   passwordReset?:
     { maxLinksPerAccountPerHour?: number | undefined } | undefined;
@@ -318,6 +325,8 @@ export function createApp(deps: AppDependencies) {
       nodeEnv: deps.nodeEnv,
       trustProxy: deps.trustProxy,
       appUrl: config.appUrl,
+      rateLimitStore,
+      rateLimits: deps.invitationRateLimits,
     }),
   );
   app.route(

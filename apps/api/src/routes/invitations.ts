@@ -24,6 +24,11 @@ import {
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireInteractiveSession } from "../middleware/pat-scopes.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import {
+  createInvitationRateLimiters,
+  type InvitationRateLimits,
+} from "./invitation-rate-limits.js";
 import { can } from "../policies/can.js";
 import type { AuthPort } from "../ports/auth.js";
 import type { MailPort } from "../ports/mail.js";
@@ -43,16 +48,26 @@ const INTERACTIVE_ONLY_INVITE_ROLES: ReadonlySet<string> = new Set([
   "auditor",
 ]);
 
+export type InvitationRouteOptions = SessionCookieOptions & {
+  /** Public web app URL (APP_URL), the base of invitation links. */
+  appUrl?: string | undefined;
+  /** Shared store of the rate limits (AUTH-001, AUTH-005). */
+  rateLimitStore: RateLimitStore;
+  /** Overrides of DEFAULT_INVITATION_RATE_LIMITS (tests). */
+  rateLimits?: Partial<InvitationRateLimits> | undefined;
+};
+
 export function createInvitationRoutes(
   sql: Sql,
   authPort: AuthPort,
-  mailPort?: MailPort,
-  cookieOptions: SessionCookieOptions & {
-    /** Public web app URL (APP_URL), the base of invitation links. */
-    appUrl?: string | undefined;
-  } = {},
+  mailPort: MailPort | undefined,
+  cookieOptions: InvitationRouteOptions,
 ) {
-  const { appUrl } = cookieOptions;
+  const { appUrl, rateLimitStore: store, trustProxy } = cookieOptions;
+  const limit = createInvitationRateLimiters(store, {
+    trustProxy,
+    limits: cookieOptions.rateLimits,
+  });
   if (mailPort && !appUrl) {
     logger.warn("invitation emails are off: APP_URL is not configured");
   }
@@ -64,7 +79,7 @@ export function createInvitationRoutes(
   const auditorRepo = new AuditorAccessRepository();
   const ssoRepo = new SsoRepository();
 
-  router.post("/invitations", requireAuth, async (c) => {
+  router.post("/invitations", requireAuth, limit.create, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
     const allowed = can(
@@ -186,7 +201,7 @@ export function createInvitationRoutes(
     );
   });
 
-  router.get("/invitations/:token", async (c) => {
+  router.get("/invitations/:token", limit.lookup, async (c) => {
     const token = c.req.param("token");
 
     const invite = await identityRepo.invitation(sql, token);
@@ -254,7 +269,7 @@ export function createInvitationRoutes(
     });
   });
 
-  router.post("/invitations/accept", async (c) => {
+  router.post("/invitations/accept", limit.accept, async (c) => {
     const input = await parseJsonBody(c, AcceptInvitationRequestSchema, {
       code: "VALIDATION_FAILED",
     });

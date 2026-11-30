@@ -21,6 +21,13 @@ export interface RateLimiterOptions {
    */
   account?:
     ((c: Context) => Promise<string | null> | string | null) | undefined;
+  /**
+   * "account" keys the bucket by the account alone, so a client rotating
+   * addresses still draws on one budget (a secret token, a user id). The
+   * client IP is used only when the request has no account. Default
+   * "ip+account".
+   */
+  keyBy?: "ip+account" | "account" | undefined;
   /** Bound on the in-process cache of refused keys (default 10 000). */
   refusalCacheSize?: number | undefined;
 }
@@ -76,9 +83,18 @@ export function createRateLimiter(
     const account = options.account ? await options.account(c) : null;
     // The account is normalized and hashed here; the store then HMACs the
     // whole key, so neither the IP nor the account is stored in clear.
-    const key = account
-      ? `${options.name}:${ip}|${crypto.createHash("sha256").update(account.trim().toLowerCase()).digest("hex")}`
-      : `${options.name}:${ip}`;
+    const accountHash = account
+      ? crypto
+          .createHash("sha256")
+          .update(account.trim().toLowerCase())
+          .digest("hex")
+      : null;
+    const key =
+      accountHash === null
+        ? `${options.name}:${ip}`
+        : options.keyBy === "account"
+          ? `${options.name}:account|${accountHash}`
+          : `${options.name}:${ip}|${accountHash}`;
 
     const now = store.now();
     const cached = blockedUntil.get(key);

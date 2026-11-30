@@ -1252,6 +1252,11 @@ registry.registerPath({
         "FORBIDDEN (not an admin), or TOKEN_SCOPE_INSUFFICIENT: a personal access token inviting an admin or an auditor, or without the admin scope",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 30 invitations by this user in an hour (AUTH-005); Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 
@@ -1267,6 +1272,11 @@ registry.registerPath({
     410: {
       description:
         "Link expired (INVITATION_EXPIRED), already used (INVITATION_ALREADY_ACCEPTED) or the auditor access it grants has ended (INVITATION_ACCESS_EXPIRED)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 30 lookups from this client address in a minute (AUTH-001); Retry-After gives the seconds to wait",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1296,6 +1306,11 @@ registry.registerPath({
     409: {
       description:
         "SSO_BREAK_GLASS_REQUIRED: accepting would demote the last admin with two-factor authentication of an organization that requires single sign-on; nothing is accepted (AUTH-004)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 10 attempts from this client address in a minute, or 5 for this invitation in 15 minutes from any address (AUTH-001); Retry-After gives the seconds to wait",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
