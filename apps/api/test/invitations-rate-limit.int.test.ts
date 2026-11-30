@@ -88,7 +88,7 @@ describe("invitation rate limits (AUTH-001, AUTH-005)", () => {
       mailPort,
       rateLimitStore: isolatedRateLimitStore(db.appSql),
       trustProxy: 1,
-      invitationRateLimits: rateLimits,
+      rateLimits: { invitations: rateLimits },
       config: { appUrl },
     });
   type App = ReturnType<typeof appWith>;

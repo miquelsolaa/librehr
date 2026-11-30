@@ -16,6 +16,8 @@ import { generateWebhookSecret, signWebhookPayload } from "@librehr/core";
 import { parseWebhookEvents } from "@librehr/contracts";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
+import { createUserRateLimiter } from "../middleware/rate-limit.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import { can } from "../policies/can.js";
 import {
   assertPublicHttpsUrl,
@@ -47,12 +49,33 @@ function toWebhookResponse(row: WebhookListRow, secret?: string) {
   };
 }
 
+/** Default webhook test rate limit per user: 10 per minute. */
+export const DEFAULT_WEBHOOK_TEST_RATE_LIMIT = { windowMs: 60_000, max: 10 };
+
+export interface WebhookRouteOptions {
+  /** Shared store of the rate limit. */
+  rateLimitStore: RateLimitStore;
+  /** TRUST_PROXY: reverse-proxy hops whose X-Forwarded-For entries are trusted. */
+  trustProxy?: number | undefined;
+  /** Overrides DEFAULT_WEBHOOK_TEST_RATE_LIMIT (tests). */
+  testRateLimit?: { windowMs: number; max: number } | undefined;
+}
+
 export function createWebhookRoutes(
   sql: Sql,
   urlPolicy: OutboundUrlPolicy,
+  options: WebhookRouteOptions,
   send: OutboundSender = sendPinnedRequest,
 ) {
   const router = new Hono();
+  // Each test makes an outbound request (DNS lookup and connection) to an
+  // admin-chosen URL: capped per user so it cannot be used as a request loop.
+  const testLimit = createUserRateLimiter(
+    "webhooks.test.user",
+    options.rateLimitStore,
+    options.testRateLimit ?? DEFAULT_WEBHOOK_TEST_RATE_LIMIT,
+    options.trustProxy,
+  );
   const webhookRepo = new WebhookRepository();
   const auditRepo = new AuditRepository();
 
@@ -322,7 +345,7 @@ export function createWebhookRoutes(
   });
 
   // 5. POST /webhooks/:id/test - Send test ping to webhook URL
-  router.post("/webhooks/:id/test", requireAuth, async (c) => {
+  router.post("/webhooks/:id/test", requireAuth, testLimit, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const { id: webhookId } = parseParams(c, IdParamSchema, {
       detail: "Webhook subscription not found",

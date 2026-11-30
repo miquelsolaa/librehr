@@ -44,7 +44,7 @@ describe("document and import rate limits", () => {
   /** An app with its own counters and the given limits. */
   const appWith = async (
     documentRateLimits: Partial<DocumentRateLimits>,
-    employeeImportRateLimit?: { windowMs: number; max: number },
+    employeeImport?: { windowMs: number; max: number },
   ) => {
     const sql = await db.appSql();
     return createApp({
@@ -53,8 +53,7 @@ describe("document and import rate limits", () => {
       authPort: fixtureAuthPort([a.admin, a.manager, a.report, b.admin]),
       rateLimitStore: isolatedRateLimitStore(sql),
       trustProxy: 1,
-      documentRateLimits,
-      employeeImportRateLimit,
+      rateLimits: { documents: documentRateLimits, employeeImport },
     });
   };
   type App = Awaited<ReturnType<typeof appWith>>;

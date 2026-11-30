@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
   type AuthUser,
@@ -13,9 +14,38 @@ import {
 } from "@librehr/core";
 import { AuditRepository, ReportRepository, withTenant } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
+import { createUserRateLimiter } from "../middleware/rate-limit.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
 
-export function createReportRoutes(sql: Sql) {
+/**
+ * Default rate limit of the report exports per user, shared by the headcount
+ * and gestoría exports: 10 per minute, as for the TIM-006 official exports.
+ */
+export const DEFAULT_REPORT_EXPORT_RATE_LIMIT = { windowMs: 60_000, max: 10 };
+
+export interface ReportRouteOptions {
+  /** Shared store of the rate limit. */
+  rateLimitStore: RateLimitStore;
+  /** TRUST_PROXY: reverse-proxy hops whose X-Forwarded-For entries are trusted. */
+  trustProxy?: number | undefined;
+  /** Overrides DEFAULT_REPORT_EXPORT_RATE_LIMIT (tests). */
+  rateLimit?: { windowMs: number; max: number } | undefined;
+}
+
+export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
   const router = new Hono();
+  // Exports read a whole period of org data in one request; one budget per
+  // user covers both of them. requireAuth, then the per-user limit: the
+  // limit runs before the query is read or any permission is checked.
+  const exportAuth = every(
+    requireAuth,
+    createUserRateLimiter(
+      "reports.export.user",
+      options.rateLimitStore,
+      options.rateLimit ?? DEFAULT_REPORT_EXPORT_RATE_LIMIT,
+      options.trustProxy,
+    ),
+  );
 
   const headcountHandler = (exportCsv: boolean) => async (c: Context) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
@@ -176,7 +206,7 @@ export function createReportRoutes(sql: Sql) {
     });
   };
   router.get("/reports/headcount", requireAuth, headcountHandler(false));
-  router.get("/reports/headcount/export", requireAuth, headcountHandler(true));
+  router.get("/reports/headcount/export", exportAuth, headcountHandler(true));
 
   // 1. GET /reports/summary - HR Summary Dashboard (RPT-001)
   router.get("/reports/summary", requireAuth, (c) => {
@@ -194,7 +224,7 @@ export function createReportRoutes(sql: Sql) {
   });
 
   // 2. GET /reports/gestoria/export - Monthly Gestoría Payroll CSV Export (RPT-002)
-  router.get("/reports/gestoria/export", requireAuth, async (c) => {
+  router.get("/reports/gestoria/export", exportAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
     if (user.role !== "admin") {

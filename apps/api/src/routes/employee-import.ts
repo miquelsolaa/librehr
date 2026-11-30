@@ -17,7 +17,7 @@ import { businessToday } from "../lib/business-date.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
-import { createUserRateLimiter } from "./document-rate-limits.js";
+import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import { can, roleContext } from "../policies/can.js";
 
 /** Default import rate limit per user: dry runs are repeated while fixing a file. */
