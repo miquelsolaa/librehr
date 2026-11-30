@@ -18,6 +18,7 @@ import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
+import { can, roleContext } from "../policies/can.js";
 
 /** Default import rate limit per user: dry runs are repeated while fixing a file. */
 export const DEFAULT_EMPLOYEE_IMPORT_RATE_LIMIT = { windowMs: 60_000, max: 10 };
@@ -52,7 +53,9 @@ export function createEmployeeImportRoutes(
   router.post("/employees/import", requireAuth, importLimit, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin") {
+    // Creates records across the organization, so it needs organization-wide
+    // employee.write (ADM-001).
+    if (!can(roleContext(user), "employee.write")) {
       return c.json(
         createProblemDetails({
           status: 403,

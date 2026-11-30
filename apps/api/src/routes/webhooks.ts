@@ -14,6 +14,7 @@ import {
 } from "@librehr/db";
 import { generateWebhookSecret, signWebhookPayload } from "@librehr/core";
 import { parseWebhookEvents } from "@librehr/contracts";
+import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
@@ -141,25 +142,9 @@ export function createWebhookRoutes(
       );
     }
 
-    const body = await c.req.json();
-    const parsed = CreateWebhookRequestSchema.safeParse(body);
+    const input = await parseJsonBody(c, CreateWebhookRequestSchema);
 
-    if (!parsed.success) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: parsed.error.issues
-            .map((i) => `${i.path.join(".")}: ${i.message}`)
-            .join(", "),
-          code: "VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
-
-    await assertPublicHttpsUrl(parsed.data.url, urlPolicy);
+    await assertPublicHttpsUrl(input.url, urlPolicy);
     const secret = generateWebhookSecret();
 
     const created = await withTenant(
@@ -167,13 +152,11 @@ export function createWebhookRoutes(
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         const item = await webhookRepo.create(tx, {
-          name: parsed.data.name,
-          url: parsed.data.url,
+          name: input.name,
+          url: input.url,
           secret,
-          events: parsed.data.events,
-          ...(parsed.data.enabled !== undefined
-            ? { enabled: parsed.data.enabled }
-            : {}),
+          events: input.events,
+          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         });
 
         await auditRepo.log(tx, {
@@ -194,7 +177,10 @@ export function createWebhookRoutes(
   // 3. PATCH /webhooks/:id - Update webhook
   router.patch("/webhooks/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const webhookId = c.req.param("id");
+    const { id: webhookId } = parseParams(c, IdParamSchema, {
+      detail: "Webhook subscription not found",
+      code: "WEBHOOK_NOT_FOUND",
+    });
 
     if (
       !can(
@@ -218,26 +204,10 @@ export function createWebhookRoutes(
       );
     }
 
-    const body = await c.req.json();
-    const parsed = UpdateWebhookRequestSchema.safeParse(body);
+    const input = await parseJsonBody(c, UpdateWebhookRequestSchema);
 
-    if (!parsed.success) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: parsed.error.issues
-            .map((i) => `${i.path.join(".")}: ${i.message}`)
-            .join(", "),
-          code: "VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
-
-    if (parsed.data.url !== undefined) {
-      await assertPublicHttpsUrl(parsed.data.url, urlPolicy);
+    if (input.url !== undefined) {
+      await assertPublicHttpsUrl(input.url, urlPolicy);
     }
 
     const updated = await withTenant(
@@ -255,13 +225,11 @@ export function createWebhookRoutes(
           enabled?: boolean;
         } = {};
 
-        if (parsed.data.name !== undefined) updateData.name = parsed.data.name;
-        if (parsed.data.url !== undefined) updateData.url = parsed.data.url;
-        if (parsed.data.events !== undefined)
-          updateData.events = parsed.data.events;
-        if (parsed.data.enabled !== undefined)
-          updateData.enabled = parsed.data.enabled;
-        if (parsed.data.rotateSecret) {
+        if (input.name !== undefined) updateData.name = input.name;
+        if (input.url !== undefined) updateData.url = input.url;
+        if (input.events !== undefined) updateData.events = input.events;
+        if (input.enabled !== undefined) updateData.enabled = input.enabled;
+        if (input.rotateSecret) {
           updateData.secret = generateWebhookSecret();
         }
 
@@ -304,7 +272,7 @@ export function createWebhookRoutes(
     return c.json(
       toWebhookResponse(
         updated,
-        parsed.data.rotateSecret ? updated.secret : undefined,
+        input.rotateSecret ? updated.secret : undefined,
       ),
     );
   });
@@ -312,7 +280,10 @@ export function createWebhookRoutes(
   // 4. DELETE /webhooks/:id - Delete webhook
   router.delete("/webhooks/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const webhookId = c.req.param("id");
+    const { id: webhookId } = parseParams(c, IdParamSchema, {
+      detail: "Webhook subscription not found",
+      code: "WEBHOOK_NOT_FOUND",
+    });
 
     if (
       !can(
@@ -376,7 +347,10 @@ export function createWebhookRoutes(
   // 5. POST /webhooks/:id/test - Send test ping to webhook URL
   router.post("/webhooks/:id/test", requireAuth, testLimit, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const webhookId = c.req.param("id");
+    const { id: webhookId } = parseParams(c, IdParamSchema, {
+      detail: "Webhook subscription not found",
+      code: "WEBHOOK_NOT_FOUND",
+    });
 
     if (
       !can(

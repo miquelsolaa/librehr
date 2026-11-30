@@ -10,6 +10,10 @@ import {
   AdjustBalanceRequestSchema,
   CreateBlackoutPeriodSchema,
   CreateApprovalDelegationSchema,
+  LeaveBalanceQuerySchema,
+  ListLeaveRequestsQuerySchema,
+  ListBlackoutPeriodsQuerySchema,
+  ListDelegationsQuerySchema,
 } from "@librehr/contracts";
 import {
   validateLeaveRequest,
@@ -25,21 +29,45 @@ import {
   EmployeeRepository,
   NotificationRepository,
   AuditRepository,
+  DepartmentRepository,
 } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
-import { ConflictError, ValidationError } from "../errors/index.js";
-import { can } from "../policies/can.js";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../errors/index.js";
+import { can, permissionScope, roleContext } from "../policies/can.js";
 import {
   assertNotSelfApproval,
   canDecideLeave,
+  approvesForOthers,
   canSelfApproveLeave,
   isOwnRequest,
+  loadDelegatedManagerIds,
 } from "../policies/approvals.js";
+import { requireEmployeeInTenant } from "../lib/tenant-refs.js";
 import { toLeaveRequestResponse } from "../lib/approval-items.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import { businessToday } from "../lib/business-date.js";
+import {
+  IdParamSchema,
+  parseJsonBody,
+  parseParams,
+  parseQuery,
+} from "../lib/validate.js";
+import {
+  canManageBlackout,
+  mayManageBlackouts,
+} from "../policies/leave-blackouts.js";
 import { checkLeaveCoverage } from "../lib/leave-coverage.js";
 import type { MailPort } from "../ports/mail.js";
+
+const blackoutForbidden = () =>
+  new ForbiddenError({
+    detail: "You cannot manage blackout periods for this scope",
+  });
 
 export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   const router = new Hono();
@@ -48,6 +76,7 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   const employeeRepo = new EmployeeRepository();
   const notificationRepo = new NotificationRepository();
   const auditRepo = new AuditRepository();
+  const departmentRepo = new DepartmentRepository();
 
   // 1. GET /leave/types - List configurable leave types
   router.get("/leave/types", requireAuth, async (c) => {
@@ -121,7 +150,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 3. GET /leave/balance - Get employee's leave balance summary & ledger timeline
   router.get("/leave/balance", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestedEmployeeId = c.req.query("employeeId");
+    const { employeeId: requestedEmployeeId } = parseQuery(
+      c,
+      LeaveBalanceQuerySchema,
+    );
 
     const summary = await withTenant(
       sql,
@@ -235,24 +267,27 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 4. GET /leave/requests - List requests (filtered by scope)
   router.get("/leave/requests", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestedEmployeeId = c.req.query("employeeId");
-    const status = c.req.query("status");
-    const yearStr = c.req.query("year");
-    const year = yearStr ? parseInt(yearStr, 10) : undefined;
+    const {
+      employeeId: requestedEmployeeId,
+      status,
+      year,
+    } = parseQuery(c, ListLeaveRequestsQuerySchema);
 
     const result = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         const currentEmp = await employeeRepo.findByUserId(tx, user.id);
-        const isAdmin = user.role === "admin";
-        const isManager = user.role === "manager";
+        // Organization scope lists everyone; reports scope the caller and
+        // their direct reports; anything narrower only the caller's own.
+        const scope = permissionScope(roleContext(user), "leave.request.read");
+        const orgWide = scope === "organization";
+        const reports = scope === "reports";
 
-        if (!isAdmin && !currentEmp) return [];
+        if (!orgWide && !currentEmp) return [];
         return leaveRepo.getLeaveRequests(tx, {
-          employeeId:
-            isAdmin || isManager ? requestedEmployeeId : currentEmp?.id,
-          managerEmployeeId: isManager ? currentEmp?.id : undefined,
+          employeeId: orgWide || reports ? requestedEmployeeId : currentEmp?.id,
+          managerEmployeeId: reports ? currentEmp?.id : undefined,
           status,
           year,
         });
@@ -331,11 +366,7 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
         const startYear = parseInt(reqData.startDate.slice(0, 4), 10);
         let holidaysSet = new Set<string>();
         if (targetEmp.locationId) {
-          await holidayRepo.ensureCalendarForLocation(
-            tx,
-            targetEmp.locationId,
-            startYear,
-          );
+          // Read only (LEA-003): a location with no calendar has no holidays.
           const holidays = await holidayRepo.getHolidaysForLocation(
             tx,
             targetEmp.locationId,
@@ -354,10 +385,12 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
             halfDayEnd: reqData.halfDayEnd,
             holidays: holidaysSet,
           });
-        } catch (err: unknown) {
+        } catch {
+          // Inverted or impossible dates (e.g. 2027-02-30). The thrown text
+          // echoes input and internals, so the client gets a fixed detail.
           return {
             error: "INVALID_DATES" as const,
-            message: err instanceof Error ? err.message : "Invalid dates",
+            message: "Invalid date range",
           };
         }
 
@@ -590,7 +623,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 6. POST /leave/requests/:id/decide - Approve or Reject request
   router.post("/leave/requests/:id/decide", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestId = c.req.param("id");
+    const { id: requestId } = parseParams(c, IdParamSchema, {
+      detail: "Leave request not found",
+      code: "REQUEST_NOT_FOUND",
+    });
     const body = await c.req.json().catch(() => null);
     const parsed = DecideLeaveRequestSchema.safeParse(body);
 
@@ -654,13 +690,11 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           targetEmp.managerId
         ) {
           const today = await businessToday(c, tx);
-          delegatedManagerIds = (
-            await leaveRepo.getActiveDelegationsForDelegate(
-              tx,
-              ctx.employeeId,
-              today,
-            )
-          ).map((d) => d.managerEmployeeId);
+          delegatedManagerIds = await loadDelegatedManagerIds(
+            tx,
+            ctx.employeeId,
+            today,
+          );
         }
 
         if (
@@ -787,7 +821,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 7. POST /leave/requests/:id/cancel - Cancel request (appends compensating reversal if approved)
   router.post("/leave/requests/:id/cancel", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestId = c.req.param("id");
+    const { id: requestId } = parseParams(c, IdParamSchema, {
+      detail: "Leave request not found",
+      code: "REQUEST_NOT_FOUND",
+    });
 
     const result = await withTenant(
       sql,
@@ -798,9 +835,11 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
 
         const currentEmp = await employeeRepo.findByUserId(tx, user.id);
         const isSelf = currentEmp && currentEmp.id === req.employeeId;
-        const isAdmin = user.role === "admin";
+        // Cancelling someone else's request is an organization-wide
+        // approver action, never a reports-scoped one.
+        const approvesAll = can(roleContext(user), "leave.request.approve");
 
-        if (!isSelf && !isAdmin) {
+        if (!isSelf && !approvesAll) {
           return { error: "FORBIDDEN" as const };
         }
 
@@ -810,32 +849,37 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           : await employeeRepo.findById(tx, req.employeeId);
         const today = await businessToday(c, tx, owner?.locationId);
 
-        try {
-          const cancelled = await leaveRepo.cancelLeaveRequest(
-            tx,
-            requestId,
-            today,
-          );
-
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "leave.request.cancel",
-            resourceType: "leave_request",
-            resourceId: requestId,
-            metadata: {
-              previousStatus: req.status,
-              reversalLedgerEntryId: cancelled.reversalLedgerEntryId,
-            },
+        // The repository locks the row and re-reads its status, so a
+        // concurrent cancel or decision is seen here. Anything unexpected
+        // (database, audit) propagates to the 500 handler, which hides it.
+        const outcome = await leaveRepo.cancelLeaveRequest(
+          tx,
+          requestId,
+          today,
+        );
+        if (!outcome.ok) {
+          if (outcome.reason === "NOT_FOUND") {
+            return { error: "NOT_FOUND" as const };
+          }
+          throw new ConflictError({
+            code: "INVALID_REQUEST_STATE",
+            detail: "This request can no longer be cancelled",
           });
-
-          return { request: cancelled };
-        } catch (err: unknown) {
-          return {
-            error: "INVALID_STATE" as const,
-            message:
-              err instanceof Error ? err.message : "Cannot cancel request",
-          };
         }
+        const cancelled = outcome.request;
+
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "leave.request.cancel",
+          resourceType: "leave_request",
+          resourceId: requestId,
+          metadata: {
+            previousStatus: req.status,
+            reversalLedgerEntryId: cancelled.reversalLedgerEntryId,
+          },
+        });
+
+        return { request: cancelled };
       },
     );
 
@@ -851,24 +895,13 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           "Content-Type": "application/problem+json",
         });
       }
-      if (result.error === "FORBIDDEN") {
-        const problem = createProblemDetails({
-          status: 403,
-          title: "Forbidden",
-          detail: "You do not have permission to cancel this request",
-          code: "FORBIDDEN",
-        });
-        return c.json(problem, 403, {
-          "Content-Type": "application/problem+json",
-        });
-      }
       const problem = createProblemDetails({
-        status: 400,
-        title: "Bad Request",
-        detail: result.message,
-        code: "INVALID_REQUEST_STATE",
+        status: 403,
+        title: "Forbidden",
+        detail: "You do not have permission to cancel this request",
+        code: "FORBIDDEN",
       });
-      return c.json(problem, 400, {
+      return c.json(problem, 403, {
         "Content-Type": "application/problem+json",
       });
     }
@@ -1019,7 +1052,10 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 10. GET /leave/blackouts - List blackout periods (LEA-007)
   router.get("/leave/blackouts", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const deptId = c.req.query("departmentId");
+    const { departmentId: deptId } = parseQuery(
+      c,
+      ListBlackoutPeriodsQuerySchema,
+    );
 
     const result = await withTenant(
       sql,
@@ -1040,47 +1076,36 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 11. POST /leave/blackouts - Create a blackout period (LEA-007)
   router.post("/leave/blackouts", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const body = await c.req.json().catch(() => null);
-    const parsed = CreateBlackoutPeriodSchema.safeParse(body);
-
-    if (!parsed.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Error",
-        detail: parsed.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_ERROR",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (user.role !== "admin" && user.role !== "manager") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "Only admins and managers can configure blackout periods",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const data = await parseJsonBody(c, CreateBlackoutPeriodSchema);
+    if (!mayManageBlackouts(user)) throw blackoutForbidden();
 
     const created = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const item = await leaveRepo.createBlackoutPeriod(tx, parsed.data);
+        const department = data.departmentId
+          ? await departmentRepo.findById(tx, data.departmentId)
+          : null;
+        // A foreign id finds nothing under RLS: same 404 as an unknown one.
+        if (data.departmentId && !department)
+          throw new NotFoundError({
+            code: "DEPARTMENT_NOT_FOUND",
+            detail: "Department not found",
+          });
+        const ctx = await resolvePolicyContext(c, tx);
+        if (!canManageBlackout(ctx, department)) throw blackoutForbidden();
+
+        const item = await leaveRepo.createBlackoutPeriod(tx, data);
         await auditRepo.log(tx, {
           actorId: user.id,
           action: "leave.blackout.create",
           resourceType: "blackout_period",
           resourceId: item.id,
           metadata: {
-            startDate: parsed.data.startDate,
-            endDate: parsed.data.endDate,
-            reason: parsed.data.reason,
+            departmentId: item.departmentId,
+            startDate: data.startDate,
+            endDate: data.endDate,
+            reason: data.reason,
           },
         });
         return item;
@@ -1096,28 +1121,61 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
     );
   });
 
+  // 11b. DELETE /leave/blackouts/:id - Remove a blackout period (LEA-007)
+  router.delete("/leave/blackouts/:id", requireAuth, async (c) => {
+    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const { id } = parseParams(c, IdParamSchema, {
+      code: "BLACKOUT_NOT_FOUND",
+      detail: "Blackout period not found",
+    });
+    if (!mayManageBlackouts(user)) throw blackoutForbidden();
+
+    await withTenant(
+      sql,
+      { organizationId: user.organizationId, userId: user.id },
+      async (tx) => {
+        const blackout = await leaveRepo.findBlackoutPeriodById(tx, id);
+        if (!blackout)
+          throw new NotFoundError({
+            code: "BLACKOUT_NOT_FOUND",
+            detail: "Blackout period not found",
+          });
+        // A blackout whose department was deleted still covers nobody it
+        // can be scoped to, so only org.write may remove it.
+        const department = blackout.departmentId
+          ? await departmentRepo.findById(tx, blackout.departmentId)
+          : null;
+        const ctx = await resolvePolicyContext(c, tx);
+        const allowed =
+          blackout.departmentId && !department
+            ? canManageBlackout(ctx, null)
+            : canManageBlackout(ctx, department);
+        if (!allowed) throw blackoutForbidden();
+
+        await leaveRepo.deleteBlackoutPeriod(tx, id);
+        // Ids and dates only: the free-text reason stays out of the log.
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "leave.blackout.delete",
+          resourceType: "blackout_period",
+          resourceId: id,
+          metadata: {
+            departmentId: blackout.departmentId,
+            startDate: blackout.startDate,
+            endDate: blackout.endDate,
+          },
+        });
+      },
+    );
+
+    return c.json({ success: true });
+  });
+
   // 12. GET /leave/delegations - List approval delegations (LEA-008)
   router.get("/leave/delegations", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const empId = c.req.query("employeeId");
     // A malformed id must not reach the uuid cast (500).
-    if (
-      empId !== undefined &&
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        empId,
-      )
-    ) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: "employeeId must be a UUID",
-          code: "VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const { employeeId: empId } = parseQuery(c, ListDelegationsQuerySchema);
 
     const result = await withTenant(
       sql,
@@ -1127,13 +1185,14 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
         // everyone else only those they take part in. A user without a
         // linked employee takes part in none, so the list is empty rather
         // than unfiltered (delegation reasons may be sensitive).
-        if (user.role === "admin") {
+        const ctx = await resolvePolicyContext(c, tx);
+        if (can(ctx, "leave.request.read")) {
           return leaveRepo.listApprovalDelegations(tx, {
             kind: "organization",
             employeeId: empId,
           });
         }
-        const { employeeId } = await resolvePolicyContext(c, tx);
+        const { employeeId } = ctx;
         if (!employeeId) return [];
         return leaveRepo.listApprovalDelegations(tx, {
           kind: "participant",
@@ -1172,8 +1231,32 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        // A delegation hands over approve power, so only a role that
+        // approves for others may create one; otherwise the delegate would
+        // gain a power the delegator never had.
+        const ctx = await resolvePolicyContext(c, tx);
+        if (!approvesForOthers(ctx.role)) {
+          throw new ForbiddenError({
+            detail: "Only approvers can delegate leave approvals",
+          });
+        }
         const currentEmp = await employeeRepo.findByUserId(tx, user.id);
         if (!currentEmp) return null;
+        if (parsed.data.delegateEmployeeId === currentEmp.id) {
+          throw new ValidationError({
+            status: 422,
+            code: "SELF_DELEGATION",
+            detail: "You cannot delegate approvals to yourself",
+            issues: [
+              { field: "delegateEmployeeId", message: "Must be someone else" },
+            ],
+          });
+        }
+        // Same 404 for another tenant's employee as for an unknown id.
+        await requireEmployeeInTenant(tx, parsed.data.delegateEmployeeId, {
+          code: "DELEGATE_NOT_FOUND",
+          detail: "Delegate not found",
+        });
 
         const delegation = await leaveRepo.createApprovalDelegation(tx, {
           managerEmployeeId: currentEmp.id,

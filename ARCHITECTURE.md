@@ -85,6 +85,7 @@ Zod schemas for all requests/responses/events, error codes, and permission names
 - Worker jobs carry `orgId` in their payload and use the same `withTenant`. Cross-org maintenance jobs iterate organizations explicitly.
 - Instance super-admin operates on a separate `platform` schema (organizations list, plans, health) and has no policy access to tenant tables.
 - Tests: for every table, a generated test asserts that org A cannot select/insert/update/delete org B rows.
+- Every tenant table is listed in `TENANT_TABLES` (`packages/db/src/rls/helpers.ts`), and `rls-isolation.int.test.ts` checks that each one has RLS enabled and forced. `rls-catalog.int.test.ts` fails when a public table with an `organization_id` column is neither in `TENANT_TABLES` nor in `RLS_EXEMPT` (which needs a written reason), so a new table cannot ship without RLS unnoticed.
 
 ## 5. Authentication and authorization
 
@@ -98,7 +99,7 @@ Zod schemas for all requests/responses/events, error codes, and permission names
 Naming: snake_case tables/columns, plural table names, `id uuid` (UUIDv7), `created_at/updated_at timestamptz`, `deleted_at` for soft delete where retention requires.
 
 Platform: `organizations`, `legal_entities`, `locations`.
-Identity: `users` (auth identity), `sessions`, `memberships` (user<->org with role), `invitations`, `api_tokens`, `rate_limit_buckets` (global, HMAC-keyed rate-limit and lockout counters shared by API replicas), `sso_login_requests` (global, single-use OIDC sign-in state, Business SSO) and `sso_identities` (tenant, identity provider subject linked to a member).
+Identity: `users` (auth identity), `sessions`, `memberships` (user<->org with role), `invitations`, `api_tokens`, `rate_limit_buckets` (global, HMAC-keyed rate-limit and lockout counters shared by API replicas), `sso_login_requests` (single-use OIDC sign-in state, Business SSO; RLS forced, no runtime-role grants, reached only through the `librehr_auth_sso_begin/consume/resolve_user` functions) and `sso_identities` (tenant, identity provider subject linked to a member).
 People: `employees` (person record; `department_id` is the primary department, `manager_id` the reporting line, plus `location_id`), `employments` (period rows: job title, type, weekly hours, encrypted salary, start/end; no department, manager or location), `departments`, `org_groups` (projects and areas), `employee_memberships` (secondary departments and groups with validity dates, ADR 0008), `teams` (unused, issue #201), `custom_field_defs`, `custom_field_values`, `emergency_contacts`.
 Leave: `leave_types`, `leave_policies`, `leave_policy_assignments`, `holiday_calendars`, `holidays`, `leave_requests` (status machine), `leave_request_days` (materialized per-day rows incl. half days), `leave_ledger` (append-only: accrual/usage/adjustment/carryover/expiry, with `source_ref`).
 Time: `schedules` (+ `schedule_rules`), `time_events` (append-only: `clock_in|clock_out|break_start|break_end|correction`, `employee_id`, `occurred_at`, `recorded_at`, `source`, `actor_id`, `ref_event_id`, `reason`, `prev_hash`, `hash`), `time_correction_requests`, `time_exports` (TIM-006 background exports: outbox for the worker and record of what was issued; the stored file expires, the row is kept), `timesheet_closures`.
@@ -113,7 +114,7 @@ Key constraints:
 - `time_events` and `audit_log` are append-only: `REVOKE UPDATE, DELETE` from the app role plus a trigger raising on update/delete.
 - Hash chain: `hash = sha256(prev_hash || canonical_json(event))`; verified by `audit.verify-chain` job and on export.
 
-Encryption: sensitive columns (national id, IBAN, salary) use application-level envelope encryption (AES-256-GCM, per-org data key wrapped by an instance key from env/KMS). Key rotation supported via key id column.
+Encryption: sensitive columns (national id, IBAN, salary, 2FA and SSO client secrets) use application-level envelope encryption (`packages/db/src/crypto/envelope.ts`): AES-256-GCM with a fresh data key per value, wrapped by an instance key from the environment (`ENVELOPE_MASTER_KEY`, base64 of exactly 32 bytes). Each stored value names the id of the instance key that wrapped it (`ENVELOPE_KEY_ID`), so keys rotate: the active key encrypts, keys listed in `ENVELOPE_PREVIOUS_KEYS` only decrypt. Version 2 values also bind both ciphers to a context naming the column and row (AAD), so a value copied to another row or column does not decrypt (`packages/db/src/crypto/encrypted-columns.ts` defines the context of each encrypted column; uploaded document files do not have one yet); version 1 values (no AAD) stay readable. There are no per-organization data keys and no KMS integration.
 
 ## 7. Key flows
 

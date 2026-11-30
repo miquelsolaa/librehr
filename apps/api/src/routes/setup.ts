@@ -20,6 +20,7 @@ import {
   sendEmailVerification,
   type EmailVerificationOptions,
 } from "../lib/email-verification.js";
+import { readJsonBody } from "../lib/validate.js";
 
 /**
  * ORG-001 is a first-run wizard: once any organization exists the endpoint is
@@ -65,8 +66,7 @@ export function createSetupRoutes(
   });
 
   router.post("/org/setup-wizard", setupRateLimiter, async (c) => {
-    const body = await c.req.json();
-    const parse = SetupWizardRequestSchema.safeParse(body);
+    const parse = SetupWizardRequestSchema.safeParse(await readJsonBody(c));
     if (!parse.success) {
       const problem = createProblemDetails({
         status: 400,

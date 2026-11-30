@@ -159,6 +159,16 @@ describe("sole approver self-approval of leave", () => {
       status: 200,
     },
     {
+      // LEA-008: the delegate gains only what the delegator holds, and an
+      // employee-role manager of record holds no approve scope.
+      name: "an active delegation from an employee-role manager of record does not block",
+      setup: async (f) => {
+        await setManager(f, f.peer.employeeId);
+        await delegate(f, "2000-01-01", "2999-12-31");
+      },
+      status: 200,
+    },
+    {
       name: "an active delegate with expired access does not block",
       setup: async (f) => {
         await setManager(f, f.peer.employeeId);
@@ -181,8 +191,12 @@ describe("sole approver self-approval of leave", () => {
     // An admin whose access ended yesterday cannot decide anything.
     await seedAdmin(solo.orgId, new Date(Date.now() - 86_400_000));
     secondAdmin = await seedAdmin(pair.orgId);
-    // The admin reports to an employee (no approve permission) who has
-    // delegated approvals to the report (LEA-008).
+    // The admin reports to a manager-role colleague who has delegated
+    // approvals to the report (LEA-008).
+    await db.sql`
+      UPDATE memberships SET role = 'manager'
+      WHERE organization_id = ${delegated.orgId} AND user_id = ${delegated.peer.id}
+    `;
     await db.sql`
       UPDATE employees SET manager_id = ${delegated.peer.employeeId}
       WHERE id = ${delegated.admin.employeeId}

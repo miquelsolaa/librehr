@@ -151,19 +151,13 @@ describe("document upload validation (DOC-004, DOC-005)", () => {
       expect(await counts()).toEqual(before);
     });
 
-    // Known gap: POST /v1/documents does not check employeeId against the
-    // tenant yet. Owned by sec-authz in
-    // https://github.com/miquelsolaa/librehr/pull/246; when that lands this
-    // starts failing and the `.fails` marker must be removed.
-    it.fails(
-      "refuses another tenant's employeeId (404/403, nothing written)",
-      async () => {
-        const before = await counts();
-        const res = await upload(a.admin, { employeeId: b.report.employeeId });
-        expect([403, 404]).toContain(res.status);
-        expect(await counts()).toEqual(before);
-      },
-    );
+    // Cross-tenant employeeId is refused since sec-authz PR #246.
+    it("refuses another tenant's employeeId (404/403, nothing written)", async () => {
+      const before = await counts();
+      const res = await upload(a.admin, { employeeId: b.report.employeeId });
+      expect([403, 404]).toContain(res.status);
+      expect(await counts()).toEqual(before);
+    });
 
     it("keeps 401 for anonymous and 403 for employees", async () => {
       expect((await upload(null, {})).status).toBe(401);

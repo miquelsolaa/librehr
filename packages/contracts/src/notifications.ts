@@ -1,5 +1,15 @@
 import { z } from "zod";
 
+export const ListNotificationsQuerySchema = z.object({
+  limit: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce.number().int().min(1).max(100).default(30),
+  ),
+});
+export type ListNotificationsQuery = z.infer<
+  typeof ListNotificationsQuerySchema
+>;
+
 export const NotificationItemSchema = z.object({
   id: z.guid(),
   title: z.string(),
