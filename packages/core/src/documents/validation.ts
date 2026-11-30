@@ -1,3 +1,6 @@
+import { base64DecodedLength, isCanonicalBase64 } from "./base64.js";
+import { normalizeMimeType, sniffDocumentMime } from "./sniff.js";
+
 export const ALLOWED_MIME_TYPES = [
   "application/pdf",
   "image/png",
@@ -84,4 +87,108 @@ export function validateDocumentFile(
     valid: true,
     sanitizedFilename,
   };
+}
+
+/** Why an upload was refused; the API maps each to a status and code. */
+export type DocumentUploadRejectionReason =
+  "invalid_file" | "invalid_base64" | "unsupported_type" | "type_mismatch";
+
+export interface DocumentUploadRejection {
+  ok: false;
+  reason: DocumentUploadRejectionReason;
+  error: string;
+}
+
+export interface DocumentUploadEnvelope {
+  ok: true;
+  sanitizedFilename: string;
+  declaredMimeType: AllowedMimeType;
+  sizeBytes: number;
+}
+
+const UNSUPPORTED_TYPE_MESSAGE =
+  "Unsupported file type. Allowed types: PDF, PNG, JPEG, WebP, DOCX.";
+
+/**
+ * Checks a base64 upload before it is decoded: filename, declared type
+ * (aliases normalised), base64 well-formedness and the decoded size, which
+ * is computed from the string length so an oversized file is refused
+ * without allocating it (DOC-004).
+ *
+ * @example
+ * checkDocumentUpload("a.pdf", "application/pdf", "JVBERi0=");
+ * // { ok: true, sanitizedFilename: "a.pdf", declaredMimeType: "application/pdf", sizeBytes: 5 }
+ */
+export function checkDocumentUpload(
+  filename: string,
+  declaredMimeType: string,
+  fileDataBase64: string,
+): DocumentUploadEnvelope | DocumentUploadRejection {
+  const mimeType = normalizeMimeType(declaredMimeType);
+  if (!isAllowedMimeType(mimeType)) {
+    return {
+      ok: false,
+      reason: "unsupported_type",
+      error: UNSUPPORTED_TYPE_MESSAGE,
+    };
+  }
+  if (!isCanonicalBase64(fileDataBase64)) {
+    return {
+      ok: false,
+      reason: "invalid_base64",
+      error: "Invalid base64 encoding",
+    };
+  }
+  const sizeBytes = base64DecodedLength(fileDataBase64);
+  const result = validateDocumentFile(filename, mimeType, sizeBytes);
+  if (!result.valid) {
+    return {
+      ok: false,
+      reason: "invalid_file",
+      error: result.error ?? "Invalid file",
+    };
+  }
+  return {
+    ok: true,
+    sanitizedFilename: result.sanitizedFilename,
+    declaredMimeType: mimeType,
+    sizeBytes,
+  };
+}
+
+/**
+ * Compares the decoded bytes with the declared type. A file whose content
+ * is not an allowed type, or is a different allowed type than declared, is
+ * refused rather than stored under a wrong label (sec-edge decision D3).
+ * The returned type is the sniffed one, which is what gets stored.
+ *
+ * @example
+ * checkDocumentContent("image/png", new TextEncoder().encode("%PDF-1.7"));
+ * // { ok: false, reason: "type_mismatch", ... }
+ */
+export function checkDocumentContent(
+  declaredMimeType: AllowedMimeType,
+  bytes: Uint8Array,
+): { ok: true; mimeType: AllowedMimeType } | DocumentUploadRejection {
+  const sniffed = sniffDocumentMime(bytes);
+  if (sniffed === null) {
+    return {
+      ok: false,
+      reason: "unsupported_type",
+      error:
+        "File content is not a supported type. Allowed types: PDF, PNG, JPEG, WebP, DOCX.",
+    };
+  }
+  if (sniffed !== declaredMimeType) {
+    return {
+      ok: false,
+      reason: "type_mismatch",
+      error: `File content (${sniffed}) does not match the declared type (${declaredMimeType}).`,
+    };
+  }
+  return { ok: true, mimeType: sniffed };
+}
+
+function isAllowedMimeType(mimeType: string): mimeType is AllowedMimeType {
+  return (ALLOWED_MIME_TYPES as readonly string[]).includes(mimeType);
 }

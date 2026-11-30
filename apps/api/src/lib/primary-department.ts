@@ -2,31 +2,17 @@ import type { Context } from "hono";
 import { planPrimaryDepartmentChange } from "@librehr/core";
 import {
   AuditRepository,
-  DepartmentRepository,
   EmployeeMembershipRepository,
   type TenantTx,
 } from "@librehr/db";
-import { ConflictError, NotFoundError } from "../errors/index.js";
+import { ConflictError } from "../errors/index.js";
 import { businessToday } from "./business-date.js";
 
-const departments = new DepartmentRepository();
+// Moved to tenant-refs.ts; re-exported so existing call sites keep working.
+export { requireDepartmentInTenant } from "./tenant-refs.js";
+
 const memberships = new EmployeeMembershipRepository();
 const audit = new AuditRepository();
-
-/**
- * A department id from a request body must exist in the caller's tenant: the
- * employees.department_id foreign key alone would accept another tenant's id.
- */
-export async function requireDepartmentInTenant(
-  tx: TenantTx,
-  departmentId: string,
-): Promise<void> {
-  if (!(await departments.findById(tx, departmentId)))
-    throw new NotFoundError({
-      code: "DEPARTMENT_NOT_FOUND",
-      detail: "Department not found",
-    });
-}
 
 /**
  * ORG-007 (ADR 0008 decision 3): when the primary department changes to one

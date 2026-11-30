@@ -6,6 +6,8 @@ import {
   CreateChecklistTemplateSchema,
   InstantiateChecklistSchema,
   ToggleChecklistTaskSchema,
+  ListChecklistTemplatesQuerySchema,
+  ListChecklistInstancesQuerySchema,
 } from "@librehr/contracts";
 import { computeChecklistTaskDueDates } from "@librehr/core";
 import {
@@ -16,7 +18,12 @@ import {
 } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
-import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
+import {
+  IdParamSchema,
+  parseJsonBody,
+  parseParams,
+  parseQuery,
+} from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import {
   canAssignChecklist,
@@ -24,6 +31,7 @@ import {
   checklistInstanceReadScope,
   mayAssignChecklists,
 } from "../policies/checklists.js";
+import { can, roleContext } from "../policies/can.js";
 import { resolvePolicyContext } from "../policies/context.js";
 
 export function createChecklistRoutes(sql: Sql) {
@@ -35,7 +43,7 @@ export function createChecklistRoutes(sql: Sql) {
   // 1. GET /checklists/templates - List templates
   router.get("/checklists/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const type = c.req.query("type");
+    const { type } = parseQuery(c, ListChecklistTemplatesQuerySchema);
 
     const templates = await withTenant(
       sql,
@@ -54,11 +62,11 @@ export function createChecklistRoutes(sql: Sql) {
     );
   });
 
-  // 2. POST /checklists/templates - Create template (admin/manager)
+  // 2. POST /checklists/templates - Create template (org.write)
   router.post("/checklists/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin") {
+    if (!can(roleContext(user), "org.write")) {
       return c.json(
         createProblemDetails({
           status: 403,
@@ -105,8 +113,10 @@ export function createChecklistRoutes(sql: Sql) {
   // 3. GET /checklists/instances - List checklist instances
   router.get("/checklists/instances", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.query("employeeId");
-    const status = c.req.query("status");
+    const { employeeId, status } = parseQuery(
+      c,
+      ListChecklistInstancesQuerySchema,
+    );
 
     const instances = await withTenant(
       sql,

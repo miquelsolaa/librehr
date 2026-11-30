@@ -12,6 +12,7 @@ import {
 } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
+import { readJsonBody } from "../lib/validate.js";
 
 export function createSettingsSecurityRoutes(sql: Sql) {
   const router = new Hono();
@@ -76,8 +77,9 @@ export function createSettingsSecurityRoutes(sql: Sql) {
       );
     }
 
-    const body = await c.req.json();
-    const parsed = UpdateOrgSecuritySettingsSchema.safeParse(body);
+    const parsed = UpdateOrgSecuritySettingsSchema.safeParse(
+      await readJsonBody(c),
+    );
 
     if (!parsed.success) {
       return c.json(

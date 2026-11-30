@@ -80,6 +80,268 @@ downloading it answers "not found". Outside Docker, set `STORAGE_LOCAL_DIR`
 to the directory that already holds your files (by default `./data/storage`
 relative to where the API starts), or move them there.
 
+## Runtime grants re-asserted; development password check (migration 0052)
+
+Migration 0015 created `librehr_app` with the development password
+`librehr_dev_password` whenever the role did not exist yet, and it ignored any
+error in its grant block. Installs whose roles came from
+`infra/postgres/init/00-roles.sh` (the bundled compose files) are not
+affected by the password: the script creates the roles first, with the
+passwords from `.env`. A database provisioned by hand, where migrations ran
+with a role allowed to create roles and `librehr_app` did not exist yet, may
+still have a `librehr_app` that accepts that password from anywhere
+`pg_hba.conf` allows.
+
+Migration 0052 re-applies the grants of `librehr_app` that 0015 may have
+skipped (schema usage, table and sequence privileges, default privileges for
+new tables), and puts the restricted tables back to their intended
+privileges: no `UPDATE` or `DELETE` on `time_events`, `leave_ledger`,
+`audit_log` and `timesheet_closures`, and no access at all to
+`sso_login_requests`. On an install where 0015 worked, nothing changes. If
+`librehr_app` does not exist, it prints a warning and changes nothing. It
+takes no lock on tenant rows.
+
+A migration cannot read or change passwords, so check the roles yourself:
+
+1. Run `pnpm run doctor` with the production `DATABASE_URL` and
+   `NODE_ENV=production`. It tries to sign in as `librehr_app`,
+   `librehr_owner` and `librehr_worker` with the development password on the
+   configured server and fails if any of those logins works (or the server
+   trusts every login). An install that copied `.env.example` created
+   `librehr_worker` with `LIBREHR_WORKER_PASSWORD=librehr_dev_password`.
+2. If it fails, choose a new password (`openssl rand -hex 32`) and set it as
+   the bootstrap superuser with psql's `\password` command, which asks for it
+   twice and sends it hashed, so it never reaches the server log or your shell
+   history:
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec postgres \
+     sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+   # at the psql prompt:
+   \password librehr_app
+   ```
+
+   Outside compose, connect `psql` as the bootstrap superuser instead. Do the
+   same for every other role doctor names (`\password librehr_owner`,
+   `\password librehr_worker`; avoid `ALTER ROLE librehr_worker PASSWORD '...'`,
+   which sends the password in clear text to the server log). Then put the new
+   password in `LIBREHR_APP_PASSWORD` (or `LIBREHR_OWNER_PASSWORD`,
+   `LIBREHR_WORKER_PASSWORD`) and in the database URLs that use it
+   (`WORKER_DATABASE_URL` for `librehr_worker`), restart `api` and `worker`,
+   and run doctor again.
+
+From this release a unit test rejects any new migration that sets a role
+password from a literal or swallows every error with `WHEN OTHERS THEN NULL`
+(see [Security rules for migrations](../security/migrations.md)).
+
+## Encrypted fields are bound to their row
+
+National ids, IBANs, two-factor secrets and SSO client secrets are now written
+as version 2 envelopes, bound to the table, column, organization and row they
+belong to. A value copied to another employee, user, column or organization
+(for example by a manual `UPDATE`) no longer decrypts: the API answers that
+request with a generic 500 and logs a warning naming the table, column and row
+id, never the value. Values written by earlier releases (version 1) keep
+decrypting, and a version 1 SSO client secret is rewritten as version 2 the
+next time the configuration is saved. Uploaded document files are not bound to
+their row yet.
+
+Before upgrading, take a database backup: an earlier release cannot read the
+version 2 values this release writes, so rolling back means restoring that
+backup (values entered since the upgrade are then lost).
+
+## Re-encrypting stored secrets (`crypto-rewrap`)
+
+A new operator command rewrites every stored national id, IBAN, SSO client
+secret and two-factor secret as a version 2 envelope under the active key:
+values written by earlier releases (version 1), values under a rotated-out key
+and legacy plaintext SSO client secrets and two-factor secrets. Run it once
+after upgrading, and after every key rotation, from the API container:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts --dry-run
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts
+```
+
+It connects with `DATABASE_MIGRATION_URL`, is safe to run while the API
+serves traffic and to run again, and logs counts and row ids only. See
+[Rotating the encryption key](self-hosting.md#rotating-the-encryption-key) for
+what it does and what a failure means. A later release removes the API's
+fallback that still reads plaintext SSO client secrets, so run it before
+that release.
+
+## Encryption keys must be 32 bytes in production (`ENVELOPE_MASTER_KEY`)
+
+In production the API now refuses to start unless `ENVELOPE_MASTER_KEY` is
+base64 of exactly 32 bytes, the shape `openssl rand -base64 32` gives and the
+documented setup always asked for. Earlier releases accepted any value of 32 or
+more characters and silently stretched it with SHA-256. The error names the
+variable, never its value.
+
+If the API refuses your key, your data is encrypted under that stretched key,
+so do not simply replace it:
+
+1. Set `ENVELOPE_LEGACY_DERIVED_KEY=true` and start the API. It reads and
+   writes as before and logs a warning at startup.
+2. Rotate to a new key: put the old value in `ENVELOPE_PREVIOUS_KEYS` (for
+   example `v1:<old key>`; previous keys may have any shape), set a new
+   `ENVELOPE_MASTER_KEY` and `ENVELOPE_KEY_ID=v2`, and remove
+   `ENVELOPE_LEGACY_DERIVED_KEY`. See
+   [Rotating the encryption key](self-hosting.md#rotating-the-encryption-key).
+   Keep the old key in `ENVELOPE_PREVIOUS_KEYS` until the `crypto-rewrap`
+   command has rewritten the existing values (see
+   [Re-encrypting stored secrets](#re-encrypting-stored-secrets-crypto-rewrap)).
+
+`ENVELOPE_KEY_ID` is now used: new values record it. Values written before
+this release all say `v1`; the API still decrypts them with whichever
+configured key matches.
+
+## Worker database role `librehr_worker` (migration 0051)
+
+This release adds `librehr_worker`, a database role for the worker's job
+handlers, and the worker now runs them as that role. Until now it ran them as
+`librehr_owner`, which owns every table and could lift the append-only and
+Row-Level Security protections.
+`librehr_worker` is `NOSUPERUSER`, `NOBYPASSRLS` and `NOINHERIT`, inherits
+only `librehr_app` (without `SET ROLE` to it), and gets a few worker-only
+grants from migration 0051: `UPDATE` on `time_exports`, `INSERT` and `DELETE`
+on `time_export_files`, and `EXECUTE` on the scheduler and export dispatch
+functions. It gets no `UPDATE` or `DELETE` on `time_events`, `leave_ledger` or
+`audit_log`. The API role `librehr_app` keeps its read-only access to exports.
+
+The production compose file now requires `LIBREHR_WORKER_PASSWORD`, and a
+production worker refuses to start without `WORKER_DATABASE_URL` (see below).
+Fresh
+installs create the role from `infra/postgres/init/00-roles.sh`. Existing
+installs create it once as the bootstrap superuser, because migrations run as
+`librehr_owner`, which cannot create roles:
+
+1. Add `LIBREHR_WORKER_PASSWORD` to `.env` (`openssl rand -hex 32`).
+2. Recreate the Postgres container so it sees the variable, then run the
+   script inside it:
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml up -d postgres
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec -T postgres \
+     sh -s < infra/scripts/create-worker-role.sh
+   ```
+
+   Outside compose, run `infra/scripts/create-worker-role.sh` with
+   `LIBREHR_WORKER_PASSWORD` set and the libpq variables (`PGHOST`, `PGUSER`,
+   `PGDATABASE`, ...) pointing at the bootstrap superuser.
+
+The script is idempotent and works before or after migration 0051: whichever
+runs second applies the worker grants (through
+`librehr_grant_worker_privileges()`). Re-running it resets the role's
+attributes and password. `pnpm run doctor` reports a missing role as a warning
+and fails if the role is a superuser, has `BYPASSRLS`, owns objects or is a
+member of `librehr_owner`.
+
+### Worker connection settings
+
+The worker now uses two connections:
+
+| Variable                                     | Role             | Used by                                        |
+| -------------------------------------------- | ---------------- | ---------------------------------------------- |
+| `DATABASE_MIGRATION_URL` (or `DATABASE_URL`) | `librehr_owner`  | pg-boss only: it creates and owns `pgboss`     |
+| `WORKER_DATABASE_URL`                        | `librehr_worker` | Every job handler, bound by Row-Level Security |
+
+The bundled compose file builds `WORKER_DATABASE_URL` from
+`LIBREHR_WORKER_PASSWORD`. Manual installs add it to the worker's environment
+after creating the role:
+
+```bash
+WORKER_DATABASE_URL=postgres://librehr_worker:<LIBREHR_WORKER_PASSWORD>@<host>:5432/librehr
+```
+
+With `NODE_ENV=production` the worker refuses to start when
+`WORKER_DATABASE_URL` is missing, still contains a development password, or
+connects as `librehr_owner`, the migration or pg-boss user, `postgres` or
+`POSTGRES_USER`. The error names the variable, never the user or password.
+Jobs (accruals, close-day, retention, exports) do not run until this is fixed,
+so create the role and set the variable before you start the new worker.
+Outside production a missing `WORKER_DATABASE_URL` falls back to the pg-boss
+URL, as before. Local development: `.env.example` now sets
+`WORKER_DATABASE_URL`; a dev database created before this release has no
+`librehr_worker` role, so run `infra/scripts/create-worker-role.sh` against it
+(with `LIBREHR_WORKER_PASSWORD=librehr_dev_password`) or recreate the dev
+volume.
+
+Rollback: point `WORKER_DATABASE_URL` at the previous owner URL only on a
+non-production worker; a production worker refuses it, so roll back the
+release instead. For the grants, see the header of
+`packages/db/migrations/0051_worker_role_grants.sql`.
+
+## Kiosk badges become unique per organization (migration 0050)
+
+Migration 0050 (TIM-010) makes the database enforce what the API now checks:
+a kiosk badge belongs to at most one employee of an organization, and it is
+3 to 64 characters of letters, digits, `.`, `_`, `:` and `-`, never shaped
+like an email or an employee id. Before adding the unique index
+`employees_org_badge_uidx` and the check `employees_badge_format_chk`, it
+clears, in each organization:
+
+- every badge that more than one employee of the organization holds (all of
+  them, terminated employees included, because the database cannot tell
+  which assignment is the right one), and
+- every badge outside the allowed format.
+
+Those employees can no longer sign in at the kiosk with their badge until an
+admin assigns one again from their profile (**Set badge**); signing in with
+the PIN and their email or id still works. For each organization where badges
+were cleared, the audit log gets one entry
+`employee.kiosk_badge_cleared_by_migration` with the counts (no badge
+values), and the migration output prints the totals. The cleared values are
+not kept in the database: if you need them, read them from the pre-upgrade
+backup.
+
+Writes to `employees` wait until the migration commits; it runs one update
+per organization and is quick on SMB-sized data. Rollback: see the header of
+`packages/db/migrations/0050_employees_badge_unique.sql`.
+
+## SSO sign-in requests behind functions and RLS (migration 0049)
+
+Migration 0049 (AUTH-004) closes direct access to `sso_login_requests`, the
+table that holds the PKCE verifier and nonce of every SSO sign-in in
+progress. The runtime role `librehr_app` loses every privilege on it; a
+sign-in now starts through the new `SECURITY DEFINER` function
+`librehr_auth_sso_begin` (which also purges requests older than one day),
+and the existing `librehr_auth_sso_consume` and
+`librehr_auth_sso_resolve_user` are replaced in place with the same
+signatures. Row level security is enabled and forced, with the usual tenant
+policy plus a policy for `librehr_owner` that only applies while those
+functions run (the `librehr.sso_login` setting, as migration 0045 does for
+time exports).
+
+No rows change and no lock on tenant data is held beyond the `ALTER TABLE`
+on this small table, so sign-ins in progress keep working. Deploy the API of
+the same release together with the migration: an older API still inserts
+into the table directly and its SSO sign-ins fail with "permission denied"
+until it is updated. Run the migration as `librehr_owner` (see "Upgrading
+existing installs to the restricted database roles" below); if you later
+re-run the broad `GRANT ... ON ALL TABLES` of that section, also run
+`REVOKE ALL ON sso_login_requests FROM librehr_app;`. Rollback: see the
+header of `packages/db/migrations/0049_sso_login_requests_rls.sql`.
+
+## One holiday calendar per location and year (migration 0048)
+
+Earlier releases could create two holiday calendars for the same location
+and year when two requests arrived at the same time, and a holiday added to
+one copy was missing from the other. Migration 0048 merges each set of
+duplicates into its oldest calendar (LEA-003): the holidays of the newer
+copies move to it, a day that appears more than once (same date, name and
+scope) is kept once, and the empty copies are deleted. It then adds the
+unique index `holiday_calendars_org_loc_year_uidx` on
+`(organization_id, location_id, year)` and drops the plain index it
+replaces.
+
+The migration only rewrites rows of locations that had duplicates, holds a
+short lock on `holiday_calendars` while the index is built, and is safe on a
+populated database. Rollback: recreate the plain index
+`holiday_calendars_org_loc_year_idx` on the same columns and drop
+`holiday_calendars_org_loc_year_uidx`, together with the previous API
+release; merged calendars are not split again.
+
 ## Enabling 2FA revokes personal access tokens (migration 0039)
 
 From this release, enabling two-factor authentication ends the account's
