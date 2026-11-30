@@ -8,6 +8,10 @@ import {
   parseEnvelopePreviousKeys,
   type EnvelopeKeyInput,
 } from "@librehr/db/crypto/envelope-keys";
+import {
+  DEFAULT_GLOBAL_IP_PER_MIN,
+  DEFAULT_GLOBAL_USER_PER_MIN,
+} from "./middleware/global-rate-limit.js";
 
 function tryLoadEnv(): void {
   if (typeof process.loadEnvFile === "function") {
@@ -135,6 +139,13 @@ const secret = (devDefault: string) =>
       .default(devDefault),
   );
 
+/** A per-minute request limit: a whole number >= 0, where 0 means off. */
+const perMinuteLimit = (fallback: number) =>
+  z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce.number().int().min(0).max(1_000_000).default(fallback),
+  );
+
 const RawEnvSchema = z
   .object({
     NODE_ENV: z
@@ -217,6 +228,10 @@ const RawEnvSchema = z
       (v) => (v === "" ? undefined : v),
       z.coerce.number().int().min(0).max(10).default(0),
     ),
+    // API-wide ceiling (requests per minute, per API replica) per signed-in
+    // user and per anonymous client address; 0 turns that ceiling off.
+    API_RATE_LIMIT_USER_PER_MIN: perMinuteLimit(DEFAULT_GLOBAL_USER_PER_MIN),
+    API_RATE_LIMIT_IP_PER_MIN: perMinuteLimit(DEFAULT_GLOBAL_IP_PER_MIN),
     // Only the local driver exists; refuse anything else instead of
     // silently writing documents to the local disk.
     STORAGE_DRIVER: z.preprocess(
@@ -343,6 +358,8 @@ export interface ApiEnv {
   CORS_ORIGINS: string[];
   WEBHOOKS_ALLOW_PRIVATE: boolean;
   TRUST_PROXY: number;
+  API_RATE_LIMIT_USER_PER_MIN: number;
+  API_RATE_LIMIT_IP_PER_MIN: number;
   STORAGE_DRIVER: "local";
   STORAGE_LOCAL_DIR: string;
   LIBREHR_LICENSE_KEY?: string | undefined;
@@ -409,6 +426,8 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     CORS_ORIGINS: parsed.CORS_ORIGINS,
     WEBHOOKS_ALLOW_PRIVATE: parsed.WEBHOOKS_ALLOW_PRIVATE,
     TRUST_PROXY: parsed.TRUST_PROXY,
+    API_RATE_LIMIT_USER_PER_MIN: parsed.API_RATE_LIMIT_USER_PER_MIN,
+    API_RATE_LIMIT_IP_PER_MIN: parsed.API_RATE_LIMIT_IP_PER_MIN,
     STORAGE_DRIVER: parsed.STORAGE_DRIVER,
     STORAGE_LOCAL_DIR: parsed.STORAGE_LOCAL_DIR,
     ...(parsed.LIBREHR_LICENSE_KEY

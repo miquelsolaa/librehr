@@ -35,6 +35,26 @@ export interface RateLimiterOptions {
 const DEFAULT_REFUSAL_CACHE_SIZE = 10_000;
 
 /**
+ * The 429 every limiter answers with: RFC 9457 problem+json, code
+ * RATE_LIMIT_EXCEEDED, and Retry-After in whole seconds (at least 1).
+ */
+export function rateLimitExceeded(c: Context, retryInMs: number) {
+  return c.json(
+    createProblemDetails({
+      status: 429,
+      title: "Too Many Requests",
+      detail: "Rate limit exceeded. Please wait before retrying.",
+      code: "RATE_LIMIT_EXCEEDED",
+    }),
+    429,
+    {
+      "Content-Type": "application/problem+json",
+      "Retry-After": Math.max(1, Math.ceil(retryInMs / 1000)).toString(),
+    },
+  );
+}
+
+/**
  * Fixed-window rate limiter. Counters live in the shared store (Postgres in
  * production), so every API replica draws on the same budget per client.
  *
@@ -50,21 +70,6 @@ export function createRateLimiter(
   const { store } = options;
   const blockedUntil = new Map<string, number>();
   const cacheSize = options.refusalCacheSize ?? DEFAULT_REFUSAL_CACHE_SIZE;
-
-  const tooMany = (c: Context, retryInMs: number) =>
-    c.json(
-      createProblemDetails({
-        status: 429,
-        title: "Too Many Requests",
-        detail: "Rate limit exceeded. Please wait before retrying.",
-        code: "RATE_LIMIT_EXCEEDED",
-      }),
-      429,
-      {
-        "Content-Type": "application/problem+json",
-        "Retry-After": Math.max(1, Math.ceil(retryInMs / 1000)).toString(),
-      },
-    );
 
   // When full, the oldest entry (Map insertion order) is evicted: O(1), and
   // an evicted key is simply asked about at the store again.
@@ -99,14 +104,14 @@ export function createRateLimiter(
     const now = store.now();
     const cached = blockedUntil.get(key);
     if (cached !== undefined) {
-      if (cached > now) return tooMany(c, cached - now);
+      if (cached > now) return rateLimitExceeded(c, cached - now);
       blockedUntil.delete(key);
     }
 
     const { count, resetInMs } = await store.hit(key, options.windowMs);
     if (count > options.max) {
       remember(key, now + resetInMs);
-      return tooMany(c, resetInMs);
+      return rateLimitExceeded(c, resetInMs);
     }
 
     await next();

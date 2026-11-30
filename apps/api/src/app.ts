@@ -13,6 +13,10 @@ import { loggerMiddleware } from "./middleware/logger.js";
 import { securityHeadersMiddleware } from "./middleware/security-headers.js";
 import { createBodyLimitMiddleware } from "./middleware/body-limit.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
+import {
+  createGlobalRateLimiter,
+  type GlobalRateLimitOptions,
+} from "./middleware/global-rate-limit.js";
 import { createCsrfMiddleware } from "./middleware/csrf.js";
 import { tenantContextMiddleware } from "./middleware/tenant-context.js";
 import { patScopeMiddleware } from "./middleware/pat-scopes.js";
@@ -152,6 +156,14 @@ export interface AppDependencies {
   nodeEnv?: "development" | "test" | "production" | undefined;
   /** TRUST_PROXY from the validated env (trusted reverse-proxy hops). */
   trustProxy?: number | undefined;
+  /**
+   * API-wide ceiling per user and per anonymous address, from
+   * API_RATE_LIMIT_USER_PER_MIN and API_RATE_LIMIT_IP_PER_MIN (index.ts).
+   * Unset (tests) mounts no ceiling.
+   */
+  globalRateLimit?:
+    | Pick<GlobalRateLimitOptions, "userPerMinute" | "ipPerMinute" | "now">
+    | undefined;
   /** Edge settings from the validated env; see `resolveAppConfig`. */
   config?: Partial<AppConfig> | undefined;
 }
@@ -253,7 +265,18 @@ export function createApp(deps: AppDependencies) {
   app.use("*", securityHeadersMiddleware);
   // Before auth: an oversized body is refused before the session lookup.
   app.use("*", createBodyLimitMiddleware());
+  const ceiling =
+    deps.globalRateLimit &&
+    createGlobalRateLimiter({
+      ...deps.globalRateLimit,
+      trustProxy: deps.trustProxy,
+    });
+  // In memory, never touches Postgres. Before auth it sheds junk-credential
+  // floods; after auth a signed-in request counts against its user rather
+  // than its (possibly shared) address.
+  if (ceiling) app.use("*", ceiling.beforeAuth);
   app.use("*", createAuthMiddleware(deps.authPort, deps.sql));
+  if (ceiling) app.use("*", ceiling.afterAuth);
   app.use(
     "*",
     // The resolved config: an unset NODE_ENV is production (closed), and the
