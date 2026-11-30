@@ -10,6 +10,11 @@
     }
 
     handle /v1/* {
+        # Defense in depth: the API enforces its own per-route body limits.
+        # Keep this at 50 MiB or more, or bulk payslip uploads fail here.
+        request_body {
+            max_size 60MB
+        }
         reverse_proxy api:3001
     }
 

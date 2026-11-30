@@ -178,6 +178,58 @@ sent with `Cache-Control: no-store`. Browsers on another origin may read these
 and `Content-Disposition`. CSV and PDF are downloads named
 `registro-jornada-<start>-<end>[-<employee id prefix>].<csv|pdf>`.
 
+## Correction references (TIM-003)
+
+An approved correction is a new time record that references the record it
+corrects. That reference must name a record of the same employee; a
+`correction` record must always have one. The timesheet and the exports refuse
+to resolve an employee whose records break this rule, rather than guess, so
+the employee's timesheet and export fail until someone reviews them.
+
+The API enforces the rule: a correction request can only reference the
+requester's own records (`404 REF_EVENT_NOT_FOUND` otherwise), and approving a
+pending request re-checks the reference (`409 INVALID_REFERENCE`; reject the
+request instead). Records approved before this check existed may still break
+the rule. Time records are append-only legal records, so LibreHR never changes
+them automatically. To find them, run this read-only query as the database
+superuser (the application roles are bound by row-level security and see
+nothing outside a request):
+
+```sql
+-- Approved time records whose correction reference cannot be resolved.
+SELECT e.organization_id, e.employee_id, e.id AS event_id, e.event_type,
+       e.ref_event_id, e.recorded_at,
+       CASE
+         WHEN e.ref_event_id IS NULL THEN 'correction without reference'
+         WHEN o.id IS NULL THEN 'reference not found'
+         ELSE 'reference to another employee'
+       END AS problem
+FROM time_events e
+LEFT JOIN time_events o ON o.id = e.ref_event_id
+WHERE (e.event_type = 'correction' AND e.ref_event_id IS NULL)
+   OR (e.ref_event_id IS NOT NULL
+       AND (o.id IS NULL
+            OR o.employee_id <> e.employee_id
+            OR o.organization_id <> e.organization_id))
+ORDER BY e.organization_id, e.employee_id, e.recorded_at;
+
+-- Pending correction requests that approval would refuse.
+SELECT c.organization_id, c.employee_id, c.id AS correction_id
+FROM time_corrections c
+LEFT JOIN time_events o ON o.id = c.ref_event_id
+WHERE c.status = 'pending'
+  AND ((c.proposed_event_type = 'correction' AND c.ref_event_id IS NULL)
+    OR (c.ref_event_id IS NOT NULL
+        AND (o.id IS NULL
+             OR o.employee_id <> c.employee_id
+             OR o.organization_id <> c.organization_id)));
+```
+
+The output holds ids only. Reject the pending requests it lists. Each
+approved record it lists needs a human decision (with whoever is responsible
+for working-time compliance) before anything is done, because the hash chain
+and the Labour Inspectorate record depend on those rows staying as recorded.
+
 ## Verifying a CSV
 
 The last line of the CSV is `# sha256=<hash>`: the SHA-256 of every byte

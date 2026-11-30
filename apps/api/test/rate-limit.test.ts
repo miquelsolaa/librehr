@@ -226,6 +226,40 @@ describe("createRateLimiter", () => {
     expect((await post(app, "bo@example.invalid")).status).toBe(200);
   });
 
+  it("keyBy account shares one bucket across client addresses", async () => {
+    const app = new Hono();
+    app.post(
+      "/x",
+      createRateLimiter({
+        name: "test.account",
+        store: memoryRateLimitStore(),
+        windowMs: 60_000,
+        max: 1,
+        trustProxy: 1,
+        keyBy: "account",
+        account: (c) => c.req.header("x-account") ?? null,
+      }),
+      (c) => c.text("ok"),
+    );
+    const from = async (ip: string, account?: string) =>
+      (
+        await app.request("/x", {
+          method: "POST",
+          headers: {
+            "X-Forwarded-For": ip,
+            ...(account ? { "x-account": account } : {}),
+          },
+        })
+      ).status;
+    expect(await from("192.0.2.1", "token-a")).toBe(200);
+    expect(await from("192.0.2.2", "token-a")).toBe(429);
+    expect(await from("192.0.2.3", "token-b")).toBe(200);
+    // Without an account the client address keys the bucket.
+    expect(await from("192.0.2.4")).toBe(200);
+    expect(await from("192.0.2.5")).toBe(200);
+    expect(await from("192.0.2.4")).toBe(429);
+  });
+
   it("never hands the raw account to the store", async () => {
     const keys: string[] = [];
     const inner = memoryRateLimitStore();
