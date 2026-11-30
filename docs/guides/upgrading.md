@@ -159,8 +159,8 @@ and legacy plaintext SSO client secrets and two-factor secrets. Run it once
 after upgrading, and after every key rotation, from the API container:
 
 ```bash
-docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js --dry-run
-docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts --dry-run
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts
 ```
 
 It connects with `DATABASE_MIGRATION_URL`, is safe to run while the API

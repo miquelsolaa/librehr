@@ -16,7 +16,7 @@ the backup according to your retention policy, and rebuild/redeploy the API
 image with the current code. Then run:
 
 ```bash
-docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/recover-account.js
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/recover-account.ts
 ```
 
 The command uses the API container's configured `DATABASE_URL`. It requires a
@@ -170,6 +170,10 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    ```bash
    curl https://hr.example.com/healthz
    ```
+   `docker compose -f infra/compose/docker-compose.yml ps` should show
+   `postgres`, `api`, `worker` and `web` as `healthy`. CI starts this same
+   compose file with freshly built images on every change to the images
+   (the "Compose smoke test" job in `.github/workflows/ci.yml`).
 
 ### Public URLs and the reverse proxy
 
@@ -345,8 +349,8 @@ not contain a comma.
    container's `DATABASE_MIGRATION_URL`, the owner role, and its keys):
 
    ```bash
-   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js --dry-run
-   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node apps/api/dist/src/cli/crypto-rewrap.js
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts --dry-run
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts
    ```
 
    From a source checkout, run `pnpm --filter @librehr/api crypto:rewrap`

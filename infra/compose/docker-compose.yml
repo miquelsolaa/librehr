@@ -97,7 +97,8 @@ services:
       # HMACs (TIM-002). The worker does not decrypt fields, so it gets no
       # ENVELOPE_MASTER_KEY.
       TIME_CHAIN_KEY: ${TIME_CHAIN_KEY:?set TIME_CHAIN_KEY (openssl rand -base64 32)}
-      # Optional: the email queue only needs these once a real mailer is wired.
+      # Optional for the worker to start, but without SMTP_HOST every email.send
+      # job fails and is retried: set the same relay as the api.
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
