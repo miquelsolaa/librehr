@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
 import {
-  configureEnvelopeKey,
+  configureEnvelopeKeys,
   encryptEnvelope,
   decryptEnvelope,
   getMasterKeyFromEnv,
@@ -40,24 +40,29 @@ describe("getMasterKeyFromEnv in production (DOC-004)", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ENVELOPE_MASTER_KEY", "");
     const key = crypto.randomBytes(32);
-    configureEnvelopeKey(key.toString("base64"));
+    configureEnvelopeKeys({
+      active: { id: "v1", key: key.toString("base64") },
+    });
     try {
       expect(getMasterKeyFromEnv().equals(key)).toBe(true);
     } finally {
-      configureEnvelopeKey(undefined);
+      configureEnvelopeKeys(undefined);
     }
   });
 
   it("ignores a configured dev key, so production still refuses it", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ENVELOPE_MASTER_KEY", "");
-    configureEnvelopeKey(
-      "ZGV2X2VudmVsb3BlX21hc3Rlcl9rZXlfZm9yX2xvY2FsX2Rldg==",
-    );
+    configureEnvelopeKeys({
+      active: {
+        id: "v1",
+        key: "ZGV2X2VudmVsb3BlX21hc3Rlcl9rZXlfZm9yX2xvY2FsX2Rldg==",
+      },
+    });
     try {
       expect(() => getMasterKeyFromEnv()).toThrow(/ENVELOPE_MASTER_KEY/);
     } finally {
-      configureEnvelopeKey(undefined);
+      configureEnvelopeKeys(undefined);
     }
   });
 

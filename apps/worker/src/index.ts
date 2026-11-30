@@ -47,8 +47,9 @@ export async function startWorker(): Promise<void> {
     });
   }
 
+  // pg-boss alone uses the owner URL: it creates and migrates its schema.
   const boss = new PgBoss({
-    connectionString: env.DATABASE_URL,
+    connectionString: env.QUEUE_DATABASE_URL,
     schema: "pgboss",
   });
 
@@ -76,8 +77,9 @@ export async function startWorker(): Promise<void> {
       processBatch(queue, jobs, handler, logger),
     );
 
-  // Tenant reads and writes go through withTenant, so RLS still applies to this pool.
-  const sql = createDatabaseClient(env.DATABASE_URL);
+  // Handlers run as librehr_worker (NOBYPASSRLS, no UPDATE/DELETE on the
+  // append-only tables). Tenant access goes through withTenant and RLS.
+  const sql = createDatabaseClient(env.RUNTIME_DATABASE_URL);
 
   await register("email.send", (job) => handleEmailSend(job, mailer));
   await register("leave.accrue", (job) =>

@@ -1,11 +1,11 @@
-import { ROLE_PERMISSIONS, type Scope } from "@librehr/contracts";
+import type { Scope } from "@librehr/contracts";
 import {
   LeaveRepository,
   type LeaveDeciderCandidate,
   type TenantTx,
 } from "@librehr/db";
 import { SelfApprovalForbiddenError } from "../errors/index.js";
-import type { PolicyUserContext } from "./can.js";
+import { permissionScope, type PolicyUserContext } from "./can.js";
 import { canOnEmployee, type ScopedEmployee } from "./context.js";
 
 /** The person a leave request or time correction belongs to. */
@@ -94,10 +94,61 @@ export function canDecideCorrection(
 
 /** Scope a role holds for `leave.request.approve`, or null without it. */
 function approveScope(role: string): Scope | null {
-  const permissions = ROLE_PERMISSIONS[role] ?? [];
-  return (
-    permissions.find((p) => p.permission === "leave.request.approve")?.scope ??
-    null
+  return permissionScope(
+    { role, userId: "", organizationId: "" },
+    "leave.request.approve",
+  );
+}
+
+/**
+ * LEA-008: whether a role approves leave for anyone but itself, which is what
+ * a delegation hands over. Without it there is nothing to delegate. LEA-007
+ * uses the same predicate for department-lead blackout management.
+ *
+ * @example
+ * approvesForOthers("manager"); // true
+ * approvesForOthers("employee"); // false
+ */
+export function approvesForOthers(role: string | null): boolean {
+  const scope = role === null ? null : approveScope(role);
+  return scope !== null && scope !== "self";
+}
+
+/**
+ * LEA-008: the delegating managers whose delegations still count. A delegate
+ * gains only what the delegator holds right now, so a delegation from a
+ * role without approve scope beyond self (including rows stored before the
+ * create-time check, or after a role downgrade) is ignored.
+ *
+ * @example
+ * honouredDelegations([{ managerEmployeeId: "m1", managerRole: "manager" }]); // ["m1"]
+ */
+export function honouredDelegations(
+  delegations: readonly {
+    managerEmployeeId: string;
+    managerRole: string | null;
+  }[],
+): string[] {
+  return delegations
+    .filter((d) => approvesForOthers(d.managerRole))
+    .map((d) => d.managerEmployeeId);
+}
+
+/**
+ * LEA-008: employee ids of the managers whose active delegations on `today`
+ * let `delegateEmployeeId` decide leave for their reports.
+ */
+export async function loadDelegatedManagerIds(
+  tx: TenantTx,
+  delegateEmployeeId: string,
+  today: string,
+): Promise<string[]> {
+  return honouredDelegations(
+    await new LeaveRepository().getActiveDelegationsForDelegate(
+      tx,
+      delegateEmployeeId,
+      today,
+    ),
   );
 }
 
@@ -105,7 +156,9 @@ function approveScope(role: string): Scope | null {
  * LEA-004 / LEA-008: whether anyone other than the caller could decide a
  * leave request of the caller's own employee: another live member whose role
  * allows `leave.request.approve` organization-wide, the requester's manager
- * (reports scope), or an active delegate of that manager. Department and
+ * (reports scope), or an active delegate of that manager while the manager
+ * still approves for others (`approvesForOthers`, the rule
+ * `honouredDelegations` applies at decision time). Department and
  * location scopes are not used by built-in roles; they count as "someone
  * else could decide" so the exception fails closed.
  *
@@ -118,7 +171,7 @@ export function hasOtherLeaveDecider(
 ): boolean {
   return candidates.some((m) => {
     if (m.userId === callerUserId) return false;
-    if (m.isDelegate) return true;
+    if (m.isDelegate && approvesForOthers(m.delegatorRole)) return true;
     const scope = approveScope(m.role);
     if (scope === null || scope === "self") return false;
     return scope !== "reports" || m.isManager;

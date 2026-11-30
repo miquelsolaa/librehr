@@ -20,6 +20,9 @@ export interface FixturePerson {
  */
 export interface ScopedOrgFixture {
   orgId: string;
+  /** Unique per org (the slug carries an org id prefix). */
+  orgName: string;
+  orgSlug: string;
   admin: FixturePerson;
   manager: FixturePerson;
   report: FixturePerson;
@@ -67,9 +70,11 @@ export async function seedScopedOrg(
   slug: string,
 ): Promise<ScopedOrgFixture> {
   const orgId = randomUUID();
+  const orgName = `Fixture ${slug}`;
+  const orgSlug = `${slug}-${orgId.slice(0, 8)}`;
   await sql`
     INSERT INTO organizations (id, name, slug)
-    VALUES (${orgId}, ${`Fixture ${slug}`}, ${`${slug}-${orgId.slice(0, 8)}`})
+    VALUES (${orgId}, ${orgName}, ${orgSlug})
   `;
   const admin = await createPerson(sql, orgId, "admin", "admin");
   const manager = await createPerson(sql, orgId, "manager", "manager");
@@ -82,5 +87,5 @@ export async function seedScopedOrg(
   );
   const peer = await createPerson(sql, orgId, "peer", "employee");
   const auditor = await createPerson(sql, orgId, "auditor", "auditor");
-  return { orgId, admin, manager, report, peer, auditor };
+  return { orgId, orgName, orgSlug, admin, manager, report, peer, auditor };
 }

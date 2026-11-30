@@ -125,6 +125,10 @@ import type {
   CreateTimeBankEntry,
 } from '../src/time.js';
 import type {
+  SetEmployeeBadge,
+  EmployeeBadgeResponse,
+} from '../src/kiosk-badge.js';
+import type {
   TimeExportJobRequest,
   TimeExportJob,
   TimeExportJobListResponse,
@@ -655,6 +659,12 @@ export class LibreHrApiClient {
     });
   }
 
+  async deleteBlackoutPeriod(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/v1/leave/blackouts/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   // Approval Delegations (LEA-008)
   async listApprovalDelegations(params?: { employeeId?: string }): Promise<ApprovalDelegation[]> {
     const qs = params?.employeeId ? `?employeeId=${params.employeeId}` : '';
@@ -813,6 +823,20 @@ export class LibreHrApiClient {
     return this.request<{ success: boolean }>(`/v1/people/${employeeId}/pin`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  }
+
+  // Employee kiosk badge, HR/admin only (TIM-010)
+  async setEmployeeBadge(employeeId: string, data: SetEmployeeBadge): Promise<EmployeeBadgeResponse> {
+    return this.request<EmployeeBadgeResponse>(`/v1/people/${employeeId}/badge`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async clearEmployeeBadge(employeeId: string): Promise<EmployeeBadgeResponse> {
+    return this.request<EmployeeBadgeResponse>(`/v1/people/${employeeId}/badge`, {
+      method: 'DELETE',
     });
   }
 

@@ -1,7 +1,13 @@
-﻿import { afterAll, beforeAll, describe, expect, it } from "vitest";
+﻿import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getTestDatabase, type TestDatabase } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
-import { withTenant, EmployeeRepository, LeaveRepository } from "@librehr/db";
+import {
+  withTenant,
+  EmployeeRepository,
+  LeaveRepository,
+  LocationRepository,
+} from "@librehr/db";
 import { createApp } from "../src/app.js";
 import type { AuthPort, AuthSession } from "../src/ports/auth.js";
 import type { AuthUser } from "@librehr/contracts";
@@ -53,6 +59,8 @@ describe("calendar leave type scope", () => {
   let db: TestDatabase;
   let app: ReturnType<typeof createApp>;
   const day = new Date().toISOString().slice(0, 10);
+  let locationId = "";
+  let foreignLocationId = "";
   beforeAll(async () => {
     const database = await getTestDatabase();
     if (!database)
@@ -64,6 +72,11 @@ describe("calendar leave type scope", () => {
     await withTenant(db.sql, { organizationId: org }, async (tx) => {
       const employees = new EmployeeRepository();
       const leave = new LeaveRepository();
+      const location = await new LocationRepository().createLocation(tx, {
+        name: "Office",
+        city: "Girona",
+      });
+      locationId = location.id;
       const managerEmployee = await employees.create(tx, {
         firstName: "Manager",
         lastName: "Test",
@@ -76,6 +89,7 @@ describe("calendar leave type scope", () => {
         email: employee.email,
         userId: employee.id,
         managerId: managerEmployee.id,
+        locationId,
       });
       const peer = await employees.create(tx, {
         firstName: "Unrelated",
@@ -102,6 +116,12 @@ describe("calendar leave type scope", () => {
     const otherOrg = "20000000-0000-0000-0000-000000000091";
     await db.sql`INSERT INTO organizations (id, name, slug) VALUES (${otherOrg}, 'Other tenant', 'other-calendar-scope')`;
     await withTenant(db.sql, { organizationId: otherOrg }, async (tx) => {
+      foreignLocationId = (
+        await new LocationRepository().createLocation(tx, {
+          name: "Foreign office",
+          city: "Lleida",
+        })
+      ).id;
       const person = await new EmployeeRepository().create(tx, {
         firstName: "Other",
         lastName: "Tenant",
@@ -225,5 +245,107 @@ describe("calendar leave type scope", () => {
       }),
     });
     expect(response.status).toBe(403);
+  });
+  // LEA-003: reading holidays is read-only. It used to create a
+  // holiday_calendars row for any location id, including another tenant's.
+  describe("GET /calendar/holidays", () => {
+    const calendarCount = async (location: string) => {
+      const [row] = await db.sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM holiday_calendars
+        WHERE location_id = ${location}
+      `;
+      return row?.count;
+    };
+    const list = (who: string | null, location: string, year?: number) =>
+      app.request(
+        `/v1/calendar/holidays?locationId=${location}${year ? `&year=${year}` : ""}`,
+        who ? { headers: { Authorization: `Bearer ${who}` } } : {},
+      );
+
+    it("returns [] and creates no calendar when none exists", async () => {
+      expect(await calendarCount(locationId)).toBe(0);
+      const current = await list("employee", locationId);
+      expect(current.status).toBe(200);
+      expect(await current.json()).toEqual([]);
+      const unknownYear = await list("employee", locationId, 2099);
+      expect(unknownYear.status).toBe(200);
+      expect(await unknownYear.json()).toEqual([]);
+      expect(await calendarCount(locationId)).toBe(0);
+    });
+
+    it("returns the holidays of an existing calendar", async () => {
+      await db.sql.begin(async (tx) => {
+        const [calendar] = await tx<{ id: string }[]>`
+          INSERT INTO holiday_calendars (organization_id, location_id, year)
+          VALUES (${org}, ${locationId}, 2030) RETURNING id
+        `;
+        await tx`
+          INSERT INTO holidays (organization_id, calendar_id, date, name, scope)
+          VALUES (${org}, ${calendar!.id}, '2030-06-24', 'Sant Joan', 'local')
+        `;
+      });
+      const response = await list("employee", locationId, 2030);
+      expect(response.status).toBe(200);
+      const rows = (await response.json()) as Array<{ date: string }>;
+      expect(rows.map((r) => r.date)).toEqual(["2030-06-24"]);
+      expect(await calendarCount(locationId)).toBe(1);
+    });
+
+    it("gives the unknown-id 404 for another tenant's location and creates nothing", async () => {
+      const foreign = await list("employee", foreignLocationId, 2031);
+      const unknown = await list("employee", randomUUID(), 2031);
+      expect(foreign.status).toBe(404);
+      expect(unknown.status).toBe(404);
+      // The per-request trace id is the only field allowed to differ.
+      const strip = async (response: Response) => {
+        const { traceId: _traceId, ...rest } = (await response.json()) as {
+          traceId?: unknown;
+          code?: unknown;
+        };
+        return rest;
+      };
+      const foreignBody = await strip(foreign);
+      expect(foreignBody.code).toBe("LOCATION_NOT_FOUND");
+      expect(foreignBody).toEqual(await strip(unknown));
+      expect(await calendarCount(foreignLocationId)).toBe(0);
+    });
+
+    it("rejects a malformed id and no session", async () => {
+      expect((await list("employee", "x")).status).toBe(400);
+      expect((await list(null, locationId)).status).toBe(401);
+    });
+
+    it("computes a leave request on a location with no calendar without creating one", async () => {
+      const response = await app.request("/v1/leave/requests", {
+        headers: { Authorization: "Bearer manager" },
+      });
+      const rows = (await response.json()) as Array<{ leaveTypeId: string }>;
+      const leaveTypeId = rows[0]?.leaveTypeId;
+      expect(leaveTypeId).toBeDefined();
+      const created = await app.request("/v1/leave/requests", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer employee",
+          "Content-Type": "application/json",
+        },
+        // Monday to Friday of a year with no calendar: five working days.
+        body: JSON.stringify({
+          leaveTypeId,
+          startDate: "2032-03-08",
+          endDate: "2032-03-12",
+        }),
+      });
+      expect(created.status).toBe(201);
+      const [calendars] = await db.sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM holiday_calendars
+        WHERE location_id = ${locationId} AND year = 2032
+      `;
+      expect(calendars?.count).toBe(0);
+      const [request] = await db.sql<{ workingDays: string }[]>`
+        SELECT working_days::text AS "workingDays" FROM leave_requests
+        WHERE start_date = '2032-03-08'
+      `;
+      expect(Number(request?.workingDays)).toBe(5);
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalFilter } from "./common.js";
 
 export const ShiftTypeEnum = z.enum(["morning", "afternoon", "night", "rest"]);
 export type ShiftType = z.infer<typeof ShiftTypeEnum>;
@@ -102,6 +103,26 @@ export const GenerateRosterRequestSchema = z.object({
 });
 export type GenerateRosterRequest = z.infer<typeof GenerateRosterRequestSchema>;
 
+export const ShiftSwapStatusSchema = z.enum([
+  "pending",
+  "approved",
+  "rejected",
+  "cancelled",
+]);
+
+export const ListShiftSwapsQuerySchema = z.object({
+  status: optionalFilter(ShiftSwapStatusSchema),
+});
+export type ListShiftSwapsQuery = z.infer<typeof ListShiftSwapsQuerySchema>;
+
+/** Real calendar dates only: a bad date must not reach a date column. */
+export const ShiftAssignmentsQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+  startDate: optionalFilter(z.iso.date()),
+  endDate: optionalFilter(z.iso.date()),
+});
+export type ShiftAssignmentsQuery = z.infer<typeof ShiftAssignmentsQuerySchema>;
+
 export const ShiftSwapSchema = z.object({
   id: z.guid(),
   requesterId: z.guid(),
@@ -110,7 +131,7 @@ export const ShiftSwapSchema = z.object({
   targetEmployeeName: z.string().optional(),
   requesterDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  status: z.enum(["pending", "approved", "rejected", "cancelled"]),
+  status: ShiftSwapStatusSchema,
   reason: z.string().nullable().optional(),
   approverId: z.guid().nullable().optional(),
   decidedAt: z.string().nullable().optional(),

@@ -36,11 +36,13 @@ import {
   SsoBreakGlassRequiredError,
   ValidationError,
 } from "../errors/index.js";
+import { endSecondariesInNewPrimary } from "../lib/primary-department.js";
 import {
-  endSecondariesInNewPrimary,
   requireDepartmentInTenant,
-} from "../lib/primary-department.js";
-import { IdParamSchema, parseParams } from "../lib/validate.js";
+  requireEmployeeInTenant,
+  requireLocationInTenant,
+} from "../lib/tenant-refs.js";
+import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { businessToday } from "../lib/business-date.js";
 import { clientIp } from "../lib/client-ip.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -52,6 +54,11 @@ import {
   toDirectoryEntry,
   toEmployeeProfile,
 } from "../policies/employee-visibility.js";
+
+const MANAGER_NOT_FOUND = {
+  code: "MANAGER_NOT_FOUND",
+  detail: "Manager not found",
+};
 
 export interface EmployeeRouteOptions {
   /** TRUST_PROXY: hops whose X-Forwarded-For entries are believed. */
@@ -142,21 +149,9 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = CreateEmployeeRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    const data = parse.data;
+    const data = await parseJsonBody(c, CreateEmployeeRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     // Domain validation for Spanish DNI/NIE and IBAN
     if (data.nationalId && !validateSpanishId(data.nationalId).valid) {
@@ -188,6 +183,9 @@ export function createEmployeeRoutes(
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         await requireDepartmentInTenant(tx, data.departmentId);
+        if (data.managerId)
+          await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
+        if (data.locationId) await requireLocationInTenant(tx, data.locationId);
         const emp = await employeeRepo.create(tx, {
           firstName: data.firstName,
           lastName: data.lastName,
@@ -252,7 +250,9 @@ export function createEmployeeRoutes(
 
   router.patch("/employees/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
     const allowed = can(
       {
@@ -279,21 +279,9 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = UpdateEmployeeRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    const data = parse.data;
+    const data = await parseJsonBody(c, UpdateEmployeeRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     if (data.nationalId && !validateSpanishId(data.nationalId).valid) {
       const problem = createProblemDetails({
@@ -319,6 +307,13 @@ export function createEmployeeRoutes(
       });
     }
 
+    if (data.managerId === id)
+      throw new ValidationError({
+        status: 422,
+        code: "SELF_MANAGER",
+        detail: "An employee cannot be their own manager",
+      });
+
     const updated = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -327,6 +322,12 @@ export function createEmployeeRoutes(
         if (!current) {
           throw new NotFoundError({ detail: "Employee not found" });
         }
+        // Only a changed reference is checked, so a record is never locked
+        // out of edits by a value it already holds.
+        if (data.managerId && data.managerId !== current.managerId)
+          await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
+        if (data.locationId && data.locationId !== current.locationId)
+          await requireLocationInTenant(tx, data.locationId);
         // ADR 0008 decision 13: employees stored without a primary
         // department are tolerated until edited; an edit must supply one.
         if (data.departmentId === undefined && current.departmentId === null)
@@ -362,7 +363,9 @@ export function createEmployeeRoutes(
 
   router.post("/employees/:id/terminate", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
     const allowed = can(
       {
@@ -389,19 +392,9 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = TerminateEmployeeRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, TerminateEmployeeRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const terminated = await withTenant(
       sql,
@@ -419,7 +412,7 @@ export function createEmployeeRoutes(
         ) {
           throw new SsoBreakGlassRequiredError();
         }
-        const result = await employeeRepo.terminate(tx, id, parse.data);
+        const result = await employeeRepo.terminate(tx, id, input);
         // EMP-007: when the date is today or past (org time zone) the user's
         // sessions and tokens in this org go now; a future date is enforced
         // by the identity lookups once it arrives.
@@ -430,8 +423,8 @@ export function createEmployeeRoutes(
           resourceType: "employee",
           resourceId: id,
           metadata: {
-            reason: parse.data.terminationReason,
-            date: parse.data.terminationDate,
+            reason: input.terminationReason,
+            date: input.terminationDate,
             accessRevoked: access.revoked,
             sessionsRevoked: access.sessions,
             tokensRevoked: access.tokens,
@@ -446,7 +439,9 @@ export function createEmployeeRoutes(
 
   router.post("/employees/:id/reveal", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
     const allowed = can(
       {
@@ -473,21 +468,11 @@ export function createEmployeeRoutes(
       });
     }
 
-    const body = await c.req.json();
-    const parse = RevealFieldRequestSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, RevealFieldRequestSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
-    const field = parse.data.field;
+    const field = input.field;
 
     const value = await withTenant(
       sql,
@@ -607,19 +592,9 @@ export function createEmployeeRoutes(
       detail: "Employee not found",
     });
 
-    const body = await c.req.json();
-    const parse = CreateEmergencyContactSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, CreateEmergencyContactSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const contact = await withTenant(
       sql,
@@ -628,7 +603,7 @@ export function createEmployeeRoutes(
         await requireContactAccess(c, tx, employeeId, "employee.write");
         const created = await emergencyRepo.create(tx, {
           employeeId,
-          ...parse.data,
+          ...input,
         });
 
         // Ids only: the contact's name is third-party personal data.
@@ -684,21 +659,13 @@ export function createEmployeeRoutes(
   // Self-Service Profile Update (EMP-005)
   router.patch("/people/:id/self-service", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.param("id");
+    const { id: employeeId } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
 
-    const body = await c.req.json();
-    const parse = SelfServiceUpdateSchema.safeParse(body);
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const input = await parseJsonBody(c, SelfServiceUpdateSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     const updated = await withTenant(
       sql,
@@ -719,11 +686,7 @@ export function createEmployeeRoutes(
           return "FORBIDDEN";
         }
 
-        const res = await employeeRepo.updateSelfService(
-          tx,
-          employeeId,
-          parse.data,
-        );
+        const res = await employeeRepo.updateSelfService(tx, employeeId, input);
 
         await auditRepo.log(tx, {
           actorId: user.id,
@@ -732,7 +695,7 @@ export function createEmployeeRoutes(
           resourceId: employeeId,
           // Field names only: the values are contact data (PII).
           metadata: {
-            fields: Object.keys(parse.data),
+            fields: Object.keys(input),
             isSelf,
           },
         });
@@ -771,24 +734,15 @@ export function createEmployeeRoutes(
   // TIM-010: Set or update employee Kiosk PIN
   router.patch("/people/:id/pin", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.param("id");
-    const body = await c.req.json().catch(() => null);
-    const parse = SetEmployeePinSchema.safeParse(body);
-
-    if (!parse.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Failed",
-        detail: parse.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_FAILED",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const { id: employeeId } = parseParams(c, IdParamSchema, {
+      detail: "Employee not found",
+    });
+    const input = await parseJsonBody(c, SetEmployeePinSchema, {
+      code: "VALIDATION_FAILED",
+    });
 
     // scrypt is deliberately slow: hash before opening the transaction.
-    const pinHash = await hashKioskPin(parse.data.pin);
+    const pinHash = await hashKioskPin(input.pin);
 
     const result = await withTenant(
       sql,
@@ -797,28 +751,29 @@ export function createEmployeeRoutes(
         const emp = await employeeRepo.findById(tx, employeeId);
         if (!emp) return null;
 
+        // TIM-010: the PIN is a clock-in credential, so besides the employee
+        // only someone who may edit their record sets it (ADM-001).
         const isSelf = emp.userId === user.id;
-        const isAdminOrHr = user.role === "admin" || user.role === "hr";
-        if (!isSelf && !isAdminOrHr) {
+        if (
+          !isSelf &&
+          !canOnEmployee(
+            await resolvePolicyContext(c, tx),
+            "employee.write",
+            emp,
+          )
+        ) {
           return "FORBIDDEN";
         }
 
-        await employeeRepo.setKioskPin(
-          tx,
-          employeeId,
-          pinHash,
-          null,
-          parse.data.badgeId,
-        );
+        // TIM-010: the badge is not touched here; HR/admin assign it via
+        // PUT /people/:id/badge (employee-badge.ts).
+        await employeeRepo.setKioskPin(tx, employeeId, pinHash, null);
 
         await auditRepo.log(tx, {
           actorId: user.id,
           action: "employee.kiosk_pin_updated",
           resourceType: "employee",
           resourceId: employeeId,
-          metadata: {
-            hasBadge: Boolean(parse.data.badgeId),
-          },
         });
 
         return { success: true };

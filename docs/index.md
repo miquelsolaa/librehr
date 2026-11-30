@@ -25,6 +25,7 @@ Welcome to the LibreHR documentation repository.
 - [ET art. 38.3 and vacation carry-over: questions for counsel](compliance/et-38-3-carryover-questions.md)
 - [Compliance Policy](../COMPLIANCE.md)
 - [Clean-Room Policy](../CLEANROOM.md)
+- [Security Rules for Migrations](security/migrations.md)
 
 ## Editions & Licensing
 
