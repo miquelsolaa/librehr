@@ -1,53 +1,170 @@
-# Backup and Restore Procedures
+# Backup and Restore
 
-Regular database backups and quarterly recovery drills are mandatory to maintain data integrity and regulatory compliance.
+LibreHR keeps its data in two places: the Postgres database and the document
+storage volume (`librehr_storage`, mounted at `/data/storage` in the API
+container). A backup needs both, and it is useless without the keys in your
+`.env`. Back up regularly, and practise a restore at least once a quarter.
 
-## 1. Automated Backups
+`infra/scripts/backup.sh` and `infra/scripts/restore.sh` work with the
+production compose stack. They run from the repository root, where `.env`
+lives, and drive `docker compose --env-file .env -f infra/compose/docker-compose.yml`.
+Postgres needs no published port: the scripts run `pg_dump`, `pg_restore`
+and `psql` inside the `postgres` container. To use another env file or
+compose file, set `LIBREHR_COMPOSE` to the full compose command.
 
-LibreHR provides an automated backup script at `infra/scripts/backup.sh`.
+## 1. What a backup contains
 
-### Manual Backup
+Each run writes one archive, `librehr_backup_<UTC timestamp>.tar` (or
+`.tar.age` when encrypted), readable only by the user who ran it
+(`umask 077`). It holds:
+
+| File            | Content                                                                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database.dump` | `pg_dump --format=custom` of the LibreHR database, **with owners and grants**.                                                                                  |
+| `storage.tar`   | The document storage volume, taken after the dump.                                                                                                              |
+| `manifest.json` | Time, LibreHR version, last migration, Postgres version, and fingerprints of `ENVELOPE_MASTER_KEY` and `TIME_CHAIN_KEY` (a SHA-256 that does not reveal a key). |
+| `SHA256SUMS`    | Checksums of the three files above.                                                                                                                             |
+
+The dump runs as the bootstrap superuser (`POSTGRES_USER`). The owner role
+cannot take it: row-level security is forced on every tenant table and binds
+`librehr_owner` too.
+
+Ownership and grants matter. The runtime role `librehr_app` reads tenant
+tables only through the grants the migrations set up, the append-only tables
+(`time_events`, `leave_ledger`, `audit_log`, ...) rely on revoked `UPDATE`
+and `DELETE`, and the `SECURITY DEFINER` lookups rely on their owner and on
+`EXECUTE` being revoked from `PUBLIC`. A dump without owners or privileges
+(what `backup.sh` took before this release) restores into a database where
+the API cannot read anything. Take a new backup with the current script.
+
+## 2. The keys are not in the backup
+
+`ENVELOPE_MASTER_KEY` decrypts the sensitive fields, and `TIME_CHAIN_KEY`
+verifies the time-record chain (TIM-002). Without them a backup is
+unreadable or unverifiable; stored **with** it, they hand the
+special-category data to whoever gets the backup. So:
+
+- Keep a copy of `.env` (at least these two keys and the database role
+  passwords) in a password manager or secrets vault, **separate** from the
+  backups and off the LibreHR host.
+- Never store `.env` next to the backup archives.
+- `restore.sh` refuses to restore when the keys configured for the `api`
+  service do not match the fingerprints in the manifest.
+
+## 3. Encryption
+
+`COMPLIANCE.md` (section 4) requires encrypted backups. `backup.sh` encrypts
+the archive with [age](https://age-encryption.org) when you give it a
+recipient (a public key), so the host writes backups it cannot read:
 
 ```bash
-export DATABASE_URL="postgres://librehr:password@localhost:5432/librehr"
+age-keygen -o librehr-backup.key   # on a trusted machine, not the LibreHR host
+# note the "public key: age1..." line; keep librehr-backup.key offline
+export BACKUP_AGE_RECIPIENT="age1..."
 ./infra/scripts/backup.sh /var/backups/librehr
 ```
 
-### Scheduling with Cron
+`BACKUP_AGE_RECIPIENT` takes one or more space-separated public keys;
+`BACKUP_AGE_RECIPIENTS_FILE` takes a file of them. The `age` binary must be
+installed on the host. Without a recipient the script still writes the
+backup, and prints a warning: you are then responsible for keeping it only
+on encrypted storage.
 
-Add the following line to `/etc/cron.d/librehr-backup` to run daily at 02:00 UTC:
+## 4. Taking backups
 
-```cron
-0 2 * * * root DATABASE_URL="postgres://librehr:password@localhost:5432/librehr" /opt/librehr/infra/scripts/backup.sh /var/backups/librehr >> /var/log/librehr-backup.log 2>&1
+```bash
+./infra/scripts/backup.sh /var/backups/librehr
 ```
 
----
+The stack must be running; the database is dumped live, in one consistent
+snapshot. The script stops at the first error and leaves no partial archive.
 
-## 2. Restore Procedure
+**Retention.** After a successful backup, the script deletes its own
+archives (`librehr_backup_*.tar*`) older than `BACKUP_RETENTION_DAYS` days
+(default **35**, `COMPLIANCE.md` section 5) from the destination directory,
+and nothing else. `BACKUP_RETENTION_DAYS=0` keeps everything; you then
+expire backups yourself. Copies kept elsewhere (off-site storage) need the
+same 35-day expiry there. Data erased in LibreHR stays in older backups
+until they expire.
+
+**Schedule.** For a daily backup at 02:00 UTC, add to
+`/etc/cron.d/librehr-backup` (adjust the paths):
+
+```cron
+0 2 * * * root cd /opt/librehr && BACKUP_AGE_RECIPIENT="age1..." ./infra/scripts/backup.sh /var/backups/librehr >> /var/log/librehr-backup.log 2>&1
+```
+
+Copy the archives off the host as well (another machine or object storage):
+a backup on the same disk does not survive losing that disk.
+
+## 5. Restoring
 
 > [!CAUTION]
-> Restoring a database will overwrite existing tables in the target database. Always take a pre-restore snapshot before proceeding.
+> A restore **drops the LibreHR database and empties the storage volume**,
+> then puts the backup in their place. Everything written since the backup
+> is lost. Back up the current state first if it may be needed.
 
-1. **Stop web, api, and worker containers:**
-
-   ```bash
-   docker compose --env-file .env -f infra/compose/docker-compose.yml stop web api worker
-   ```
-
-2. **Execute restore script:**
+1. Make sure `.env` has the **same** `ENVELOPE_MASTER_KEY` and
+   `TIME_CHAIN_KEY` as when the backup was taken. On a new host, also bring
+   back the database role passwords, and start Postgres first:
 
    ```bash
-   export DATABASE_URL="postgres://librehr:password@localhost:5432/librehr"
-   ./infra/scripts/restore.sh /var/backups/librehr/librehr_backup_YYYYMMDD_HHMMSS.sql.gz
+   docker compose --env-file .env -f infra/compose/docker-compose.yml up -d postgres
    ```
 
-3. **Verify restored data and RLS integrity:**
+2. Run the restore. For an encrypted archive, point `BACKUP_AGE_IDENTITY` at
+   the age key file:
 
    ```bash
-   pnpm doctor
+   BACKUP_AGE_IDENTITY=/path/to/librehr-backup.key \
+     ./infra/scripts/restore.sh /var/backups/librehr/librehr_backup_20261129T020000Z.tar.age
    ```
 
-4. **Restart application services:**
-   ```bash
-   docker compose --env-file .env -f infra/compose/docker-compose.yml start api worker web
-   ```
+   Before changing anything, the script checks the archive checksums, that
+   the roles `librehr_owner` and `librehr_app` exist, and that the key
+   fingerprints match. If the current database holds any organization, it
+   stops and asks for `--force`.
+
+3. It then stops `web`, `worker` and `api`, recreates the database owned by
+   `librehr_owner` (`infra/scripts/restore-prepare.sql`), restores the dump
+   with `pg_restore --exit-on-error --single-transaction`, and runs
+   `infra/scripts/verify-restore.sql`, which fails if an owner, a grant,
+   forced row-level security or a `SECURITY DEFINER` permission is wrong.
+   Last, it restores the storage volume and starts the application again.
+
+   The old database is dropped **before** the dump is restored. The single
+   transaction only means a `pg_restore` error leaves the new database
+   empty rather than half-filled; it does not bring the old data back. That
+   is why the script asks for `--force` and why you take a backup of the
+   current data first. If any step after the drop fails, the script stops
+   with `web`, `worker` and `api` stopped and prints what was and was not
+   restored; fix the cause and re-run `restore.sh <archive> --force`.
+
+4. Check that `docker compose ... ps` shows every service healthy, that
+   `curl -f https://<your domain>/readyz` answers, and that a few employees,
+   time records, leave balances and documents look right. On start, the API
+   applies any migrations newer than the backup.
+
+`verify-restore.sql` also works on a live database at any time:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec -T postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
+  < infra/scripts/verify-restore.sql
+```
+
+## 6. Restore drill
+
+A backup is only proven by restoring it. At least every quarter:
+
+1. Restore the latest backup on a separate host, or into a throwaway copy of
+   the stack (another compose project, `docker compose -p librehr-drill ...`,
+   with its own `.env` holding the **same** keys; set `LIBREHR_COMPOSE` to
+   that compose command).
+2. Confirm that `restore.sh` completes, `verify-restore.sql` passes and the
+   application shows the data.
+3. Record the date, the backup used, how long it took and any problem.
+
+`pnpm run doctor` (from a source checkout) also connects to `DATABASE_URL`
+and fails if a tenant table lacks enabled and forced row-level security. It
+prints the host and database, never the password.

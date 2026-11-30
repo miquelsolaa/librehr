@@ -304,8 +304,8 @@ your `.env`. When you configure a provider:
 - [ ] If you run several API replicas, give them all the same `SESSION_SECRET`. Rate limits and lockouts (sign-in, two-factor, kiosk PINs, setup, invitations, documents, employee import, exports, webhook tests) are kept in Postgres (`rate_limit_buckets`) and shared by every replica, timed by the database clock. Their keys are HMACs under a key derived from `SESSION_SECRET`, so replicas with different secrets count separately: rotating the secret resets every counter and lockout, and during a rolling rotation (old and new secret both serving) each client briefly gets up to twice its budget. The API refuses to start in production without `SESSION_SECRET`. IPv6 clients are counted per /64 network, IPv4 clients per address. A large site whose users all reach the API from one IPv6 /64 therefore shares one per-IP budget, as users behind one IPv4 NAT address already do; the per-account limits are unaffected. If Postgres is unreachable, rate-limited routes such as sign-in fail closed with a 500 rather than skip the limit. Kiosk PIN attempts are reserved per identifier and per client IP before the PIN is checked, so a burst across replicas never checks more PINs than those limits allow; a correct PIN, or an attempt refused because its identifier is locked, gives the IP's attempt back, so a shared kiosk's normal clock-ins never use up the site's failure budget. The correct PIN that reaches the IP limit locks the IP for as long as it takes to check it; attempts from that IP refused in that moment get a `Retry-After` of at most 3 seconds, and any refusal while a lock is under 3 seconds old does too (a lock that stays reports its full remaining time on the next try).
 - [ ] Set `TRUST_PROXY` to the exact number of reverse proxies in front of the API (`1` with the bundled Caddy).
 - [ ] Ensure database port 5432 is not exposed to the public internet (bind to internal Docker network only).
-- [ ] Run `pnpm doctor` or verify RLS is forced on all tenant tables.
-- [ ] Setup daily automated backups using `infra/scripts/backup.sh`.
+- [ ] Check owners, grants and forced row-level security with `infra/scripts/verify-restore.sql` (see [Backup and Restore](backup-restore.md#5-restoring)).
+- [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets.
 - [ ] If the API host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
 
@@ -572,7 +572,7 @@ COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml"
    ```bash
    $COMPOSE up -d
    curl -f https://hr.example.com/readyz
-   pnpm doctor
+   $COMPOSE exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < infra/scripts/verify-restore.sql
    ```
 
    Sign in and open a few employees, time records and leave balances.
@@ -583,10 +583,10 @@ COMPOSE="docker compose --env-file .env -f infra/compose/docker-compose.yml"
    `postgres_data`) and remove it with `docker volume rm`. Delete
    `librehr-pg16.sql` as well.
 
-**Backups after the upgrade.** `infra/scripts/backup.sh` runs `pg_dump` on
-the host. `pg_dump` must be at least as new as the server, so install the
-Postgres 18 client tools on the host, or run the dump inside the container
-as in step 1.
+**Backups after the upgrade.** `infra/scripts/backup.sh` runs `pg_dump`
+inside the `postgres` container, so its version always matches the server.
+Take a new backup once the upgrade is done: older archives restore only into
+the Postgres version they came from or newer.
 
 **Alternative: `pg_upgrade`.** For large databases, `pg_upgrade` is faster
 than a dump and restore. It needs the binaries of both versions in one

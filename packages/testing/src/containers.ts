@@ -5,19 +5,21 @@ import {
   type StartedPostgreSqlContainer,
 } from "@testcontainers/postgresql";
 
-/** Runtime role the API uses in production (NOSUPERUSER, NOBYPASSRLS). */
-export const APP_ROLE = "librehr_app";
-/** Schema owner that runs migrations in production (NOSUPERUSER, NOBYPASSRLS). */
-export const OWNER_ROLE = "librehr_owner";
-/**
- * Runtime role of worker job handlers (NOSUPERUSER, NOBYPASSRLS, NOINHERIT
- * except for its membership in librehr_app; grants from migration 0051).
- */
-export const WORKER_ROLE = "librehr_worker";
-// Matches the role created by migration 0015 and the dev compose file.
-const APP_ROLE_TEST_PASSWORD = "librehr_dev_password";
-const OWNER_ROLE_TEST_PASSWORD = "librehr_test_owner_password";
-const WORKER_ROLE_TEST_PASSWORD = "librehr_test_worker_password";
+import {
+  APP_ROLE,
+  APP_ROLE_TEST_PASSWORD,
+  OWNER_ROLE,
+  OWNER_ROLE_TEST_PASSWORD,
+  WORKER_ROLE,
+  WORKER_ROLE_TEST_PASSWORD,
+  applyWorkerGrants,
+  currentDatabase,
+  ensureLoginRole,
+  ensureWorkerRole,
+  withCredentials,
+} from "./test-roles.js";
+
+export { APP_ROLE, OWNER_ROLE, WORKER_ROLE } from "./test-roles.js";
 // The container's bootstrap superuser. Deliberately not librehr_owner, as in
 // production (infra/postgres/init/00-roles.sh): migrations must not run as a
 // superuser, or they bypass RLS and bind policies to the wrong role.
@@ -66,69 +68,6 @@ export interface RoleSeparatedDatabase {
   /** Worker role pool, as used by worker job handlers. */
   workerSql: Sql;
   close: () => Promise<void>;
-}
-
-function withCredentials(
-  connectionString: string,
-  user: string,
-  password: string,
-  database?: string,
-): string {
-  const url = new URL(connectionString);
-  url.username = user;
-  url.password = password;
-  if (database) url.pathname = `/${database}`;
-  return url.toString();
-}
-
-async function ensureLoginRole(
-  sql: Sql,
-  role: string,
-  password: string,
-  resetPassword: boolean,
-): Promise<void> {
-  // Role names are module constants, never user input.
-  await sql.unsafe(`
-    DO $$
-    BEGIN
-      CREATE ROLE ${role} WITH LOGIN PASSWORD '${password}';
-    EXCEPTION WHEN duplicate_object THEN NULL;
-    END $$;
-  `);
-  await sql.unsafe(
-    `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS${
-      resetPassword ? ` PASSWORD '${password}'` : ""
-    }`,
-  );
-}
-
-/**
- * Creates `librehr_worker` as infra/postgres/init/00-roles.sh does: it
- * inherits librehr_app through that one membership (no SET ROLE) and nothing
- * else. Then applies the grants of migration 0051 when it already ran (a
- * no-op otherwise: 0051 grants them itself). Idempotent.
- */
-async function ensureWorkerRole(sql: Sql, database: string): Promise<void> {
-  await ensureLoginRole(sql, APP_ROLE, APP_ROLE_TEST_PASSWORD, false);
-  await ensureLoginRole(sql, WORKER_ROLE, WORKER_ROLE_TEST_PASSWORD, true);
-  await sql.unsafe(`
-    ALTER ROLE ${WORKER_ROLE} WITH NOINHERIT;
-    GRANT ${APP_ROLE} TO ${WORKER_ROLE} WITH INHERIT TRUE, SET FALSE;
-    GRANT CONNECT ON DATABASE "${database}" TO ${WORKER_ROLE};
-  `);
-}
-
-/** Runs migration 0051's grant function on the database `sql` is connected to, if defined. */
-async function applyWorkerGrants(sql: Sql): Promise<void> {
-  const [row] = await sql<{ fn: string | null }[]>`
-    SELECT to_regprocedure('public.librehr_grant_worker_privileges()')::text AS fn`;
-  if (row?.fn) await sql`SELECT public.librehr_grant_worker_privileges()`;
-}
-
-async function currentDatabase(sql: Sql): Promise<string> {
-  const [row] = await sql<{ db: string }[]>`SELECT current_database() AS db`;
-  if (!row?.db) throw new Error("could not determine the test database");
-  return row.db;
 }
 
 /**
@@ -251,28 +190,83 @@ export async function getTestDatabase(): Promise<TestDatabase | null> {
 
   // 2. Try Testcontainers (if Docker daemon is running)
   try {
-    const container: StartedPostgreSqlContainer = await new PostgreSqlContainer(
-      "postgres:18-alpine",
-    )
-      .withDatabase("librehr_test")
-      .withUsername(BOOTSTRAP_USER)
-      .withPassword(BOOTSTRAP_PASSWORD)
-      .start();
-
-    const connectionString = container.getConnectionUri();
-    const sql = postgres(connectionString, {
-      max: 10,
-      idle_timeout: 5,
-      onnotice: () => {},
-    });
-
-    return await buildTestDatabase(sql, connectionString, async () => {
-      await container.stop();
-    });
+    return await startPostgresTestContainer();
   } catch (err) {
     process.stderr.write(`Testcontainer startup unavailable: ${String(err)}\n`);
     return null;
   }
+}
+
+/** A test database in its own Postgres container, with shell access to it. */
+export interface ContainerTestDatabase extends TestDatabase {
+  /** Superuser the container was created with (`psql -U`, `pg_dump -U`). */
+  superuser: string;
+  /**
+   * Runs a command inside the container, e.g. `pg_dump`, whose version must
+   * match the server's. Resolves with the exit code; it does not throw.
+   */
+  exec: (
+    command: string[],
+  ) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  /** Writes a file inside the container (scripts for `psql -f`). */
+  writeFile: (path: string, content: string) => Promise<void>;
+}
+
+/**
+ * Always starts a dedicated Postgres container, ignoring DATABASE_TEST_URL:
+ * for tests that need the server's own client tools (pg_dump, pg_restore,
+ * psql). Throws when Docker is unavailable.
+ */
+export async function startPostgresTestContainer(): Promise<ContainerTestDatabase> {
+  const container: StartedPostgreSqlContainer = await new PostgreSqlContainer(
+    "postgres:18-alpine",
+  )
+    .withDatabase("librehr_test")
+    .withUsername(BOOTSTRAP_USER)
+    .withPassword(BOOTSTRAP_PASSWORD)
+    .start();
+
+  const connectionString = container.getConnectionUri();
+  const sql = postgres(connectionString, {
+    max: 10,
+    idle_timeout: 5,
+    onnotice: () => {},
+  });
+
+  const database = await buildTestDatabase(sql, connectionString, async () => {
+    await container.stop();
+  });
+  return {
+    ...database,
+    superuser: BOOTSTRAP_USER,
+    exec: async (command) => {
+      const result = await container.exec(command);
+      return {
+        exitCode: result.exitCode,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      };
+    },
+    writeFile: async (path, content) => {
+      await container.copyContentToContainer([{ content, target: path }]);
+    },
+  };
+}
+
+/**
+ * URL for the runtime role `librehr_app` on another database of the same
+ * server, e.g. one restored from a dump.
+ */
+export function appRoleConnectionString(
+  base: TestDatabase,
+  database: string,
+): string {
+  return withCredentials(
+    base.adminConnectionString,
+    APP_ROLE,
+    APP_ROLE_TEST_PASSWORD,
+    database,
+  );
 }
 
 /**

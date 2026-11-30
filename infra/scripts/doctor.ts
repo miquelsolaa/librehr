@@ -3,10 +3,20 @@ import {
   probeDevPasswordLogins,
 } from "../../packages/db/src/dev-password-probe.js";
 
-interface DoctorCheck {
-  name: string;
-  status: "pass" | "warn" | "fail";
-  message: string;
+import {
+  checkRowLevelSecurity,
+  type DoctorCheck,
+  type DoctorSql,
+} from "./doctor-rls.js";
+
+/** host:port/database only: never the user or password of the URL. */
+function describeDatabase(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname}:${parsed.port || "5432"}${parsed.pathname}`;
+  } catch {
+    return "(unparseable DATABASE_URL)";
+  }
 }
 
 interface WorkerRoleRow {
@@ -99,22 +109,17 @@ async function runDoctor(): Promise<void> {
     });
   }
 
-  // 3. Database Connectivity & RLS Policy Check
+  // 3. Database connectivity and forced row-level security
   const dbUrl =
     process.env["DATABASE_URL"] ??
     "postgres://librehr:librehr_dev_password@localhost:5432/librehr";
+  const dbLabel = describeDatabase(dbUrl);
   try {
     const postgresModule =
       (await import("../../packages/db/node_modules/postgres/src/index.js").catch(
         () => null,
       )) as {
-        default?: (
-          url: string,
-          opts?: unknown,
-        ) => {
-          <Row>(query: TemplateStringsArray): Promise<Row[]>;
-          end: (opts?: unknown) => Promise<void>;
-        };
+        default?: (url: string, opts?: unknown) => DoctorSql;
       } | null;
     if (!postgresModule?.default) {
       checks.push({
@@ -135,8 +140,9 @@ async function runDoctor(): Promise<void> {
         checks.push({
           name: "PostgreSQL Connection",
           status: "pass",
-          message: `Connected to PostgreSQL (${pgVer?.server_version ?? "unknown"})`,
+          message: `Connected to ${dbLabel} (PostgreSQL ${String(pgVer?.["server_version"])})`,
         });
+        checks.push(await checkRowLevelSecurity(sql));
         // pg_roles, pg_class, pg_proc and pg_database are readable by any role.
         const [workerRole] = await sql<WorkerRoleRow>`
           SELECT r.rolsuper AS superuser,
@@ -155,7 +161,7 @@ async function runDoctor(): Promise<void> {
         checks.push({
           name: "PostgreSQL Database",
           status: "warn",
-          message: `Database offline at ${dbUrl} (run 'pnpm infra:up' to launch local dev Postgres)`,
+          message: `Database offline at ${dbLabel} (run 'pnpm infra:up' to launch local dev Postgres)`,
         });
       } finally {
         await sql.end({ timeout: 1 }).catch(() => {});
@@ -190,7 +196,7 @@ async function runDoctor(): Promise<void> {
     checks.push({
       name: "PostgreSQL Database",
       status: "warn",
-      message: `Database offline at ${dbUrl} (run 'pnpm infra:up' to launch local dev Postgres)`,
+      message: `Database offline at ${dbLabel} (run 'pnpm infra:up' to launch local dev Postgres)`,
     });
   }
 
