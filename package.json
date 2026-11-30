@@ -24,6 +24,7 @@
     "test:scripts": "tsx --test scripts/release/*.test.ts",
     "test:int": "turbo run test:int",
     "test:e2e": "pnpm --filter web test:e2e",
+    "test:e2e:real": "pnpm --filter web test:e2e:real",
     "build": "turbo run build",
     "verify": "pnpm env-example:check && pnpm typecheck && pnpm lint && pnpm test && pnpm test:int && pnpm i18n:check && turbo run build",
     "contracts:generate": "pnpm --filter @librehr/contracts generate",

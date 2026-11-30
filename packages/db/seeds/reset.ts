@@ -2,7 +2,16 @@ import postgres from "postgres";
 import { runMigrations } from "../src/migrate.js";
 import { seedDevDatabase } from "./dev.js";
 
-export async function resetDatabase(connectionUrl?: string): Promise<void> {
+/**
+ * Drops and recreates the public schema, applies every migration and, unless
+ * `seed` is false, loads the dev seed. The real-API e2e suite resets without
+ * the seed (`--empty`): seeded data marks the instance as set up, and that
+ * suite starts from the first-run wizard.
+ */
+export async function resetDatabase(
+  connectionUrl?: string,
+  { seed = true }: { seed?: boolean } = {},
+): Promise<void> {
   const url =
     connectionUrl ||
     process.env["DATABASE_MIGRATION_URL"] ||
@@ -19,8 +28,12 @@ export async function resetDatabase(connectionUrl?: string): Promise<void> {
     await sql.end();
 
     await runMigrations(url);
-    await seedDevDatabase(url);
-    process.stdout.write("Database reset and re-seeded successfully.\n");
+    if (seed) {
+      await seedDevDatabase(url);
+      process.stdout.write("Database reset and re-seeded successfully.\n");
+    } else {
+      process.stdout.write("Database reset (migrations only, no seed).\n");
+    }
   } catch (err) {
     await sql.end();
     throw err;
@@ -28,8 +41,10 @@ export async function resetDatabase(connectionUrl?: string): Promise<void> {
 }
 
 if (process.argv[1] && process.argv[1].endsWith("reset.ts")) {
-  resetDatabase().catch((err) => {
-    process.stderr.write(`Reset error: ${String(err)}\n`);
-    process.exit(1);
-  });
+  resetDatabase(undefined, { seed: !process.argv.includes("--empty") }).catch(
+    (err) => {
+      process.stderr.write(`Reset error: ${String(err)}\n`);
+      process.exit(1);
+    },
+  );
 }
