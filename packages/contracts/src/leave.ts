@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { endOnOrAfterStart, optionalFilter } from "./common.js";
 
 export const LeaveTypeSchema = z.object({
   id: z.guid(),
@@ -177,6 +178,32 @@ export const LeaveRequestStatusSchema = z.enum([
 ]);
 export type LeaveRequestStatus = z.infer<typeof LeaveRequestStatusSchema>;
 
+export const LeaveBalanceQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+});
+export type LeaveBalanceQuery = z.infer<typeof LeaveBalanceQuerySchema>;
+
+export const ListLeaveRequestsQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+  status: optionalFilter(LeaveRequestStatusSchema),
+  year: optionalFilter(z.coerce.number().int().min(2000).max(2100)),
+});
+export type ListLeaveRequestsQuery = z.infer<
+  typeof ListLeaveRequestsQuerySchema
+>;
+
+export const ListBlackoutPeriodsQuerySchema = z.object({
+  departmentId: optionalFilter(z.guid()),
+});
+export type ListBlackoutPeriodsQuery = z.infer<
+  typeof ListBlackoutPeriodsQuerySchema
+>;
+
+export const ListDelegationsQuerySchema = z.object({
+  employeeId: optionalFilter(z.guid()),
+});
+export type ListDelegationsQuery = z.infer<typeof ListDelegationsQuerySchema>;
+
 export const LeaveRequestSchema = z.object({
   id: z.guid(),
   employeeId: z.guid(),
@@ -335,12 +362,19 @@ export const BlackoutPeriodSchema = z.object({
 });
 export type BlackoutPeriod = z.infer<typeof BlackoutPeriodSchema>;
 
-export const CreateBlackoutPeriodSchema = z.object({
-  departmentId: z.guid().optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  reason: z.string().min(3, "Reason is mandatory"),
-});
+/**
+ * Without `departmentId` the blackout is org-wide and needs `org.write`; a
+ * department blackout may also be managed by that department's lead when
+ * they approve leave for others.
+ */
+export const CreateBlackoutPeriodSchema = z
+  .object({
+    departmentId: z.guid().optional(),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    reason: z.string().min(3, "Reason is mandatory"),
+  })
+  .refine(...endOnOrAfterStart);
 export type CreateBlackoutPeriod = z.infer<typeof CreateBlackoutPeriodSchema>;
 
 // LEA-008: Approval Delegations
@@ -357,12 +391,14 @@ export const ApprovalDelegationSchema = z.object({
 });
 export type ApprovalDelegation = z.infer<typeof ApprovalDelegationSchema>;
 
-export const CreateApprovalDelegationSchema = z.object({
-  delegateEmployeeId: z.guid(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
-  reason: z.string().optional(),
-});
+export const CreateApprovalDelegationSchema = z
+  .object({
+    delegateEmployeeId: z.guid(),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD"),
+    reason: z.string().optional(),
+  })
+  .refine(...endOnOrAfterStart);
 export type CreateApprovalDelegation = z.infer<
   typeof CreateApprovalDelegationSchema
 >;

@@ -42,7 +42,7 @@ describe("time corrections API scope", () => {
       await seedCorrection(b, b.report.employeeId)
     ).id;
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([
         a.admin,
         a.manager,

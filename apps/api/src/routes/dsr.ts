@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import { type AuthUser, createProblemDetails } from "@librehr/contracts";
 import {
@@ -9,15 +10,41 @@ import {
 } from "@librehr/db";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
+import { createUserRateLimiter } from "../middleware/rate-limit.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 
-export function createDsrRoutes(sql: Sql) {
+/** Default DSR export rate limit per user: 5 per minute. */
+export const DEFAULT_DSR_EXPORT_RATE_LIMIT = { windowMs: 60_000, max: 5 };
+
+export interface DsrRouteOptions {
+  /** Shared store of the rate limit. */
+  rateLimitStore: RateLimitStore;
+  /** TRUST_PROXY: reverse-proxy hops whose X-Forwarded-For entries are trusted. */
+  trustProxy?: number | undefined;
+  /** Overrides DEFAULT_DSR_EXPORT_RATE_LIMIT (tests). */
+  rateLimit?: { windowMs: number; max: number } | undefined;
+}
+
+export function createDsrRoutes(sql: Sql, options: DsrRouteOptions) {
   const router = new Hono();
+  // Each export gathers everything stored about one employee. requireAuth,
+  // then the per-user limit, before the id is read or access is checked.
+  const exportAuth = every(
+    requireAuth,
+    createUserRateLimiter(
+      "dsr.export.user",
+      options.rateLimitStore,
+      options.rateLimit ?? DEFAULT_DSR_EXPORT_RATE_LIMIT,
+      options.trustProxy,
+    ),
+  );
   const empRepo = new EmployeeRepository();
   const dsrRepo = new DsrRepository();
   const auditRepo = new AuditRepository();
 
   // GET /employees/:id/dsr-export - GDPR Art. 15/20 Machine-readable DSR Export (ADM-004)
-  router.get("/employees/:id/dsr-export", requireAuth, async (c) => {
+  router.get("/employees/:id/dsr-export", exportAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
@@ -27,12 +54,16 @@ export function createDsrRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const currentEmp = await empRepo.findByUserId(tx, user.id);
+        // Unknown and other-tenant ids are 404 for everyone: RLS hides them.
+        const subject = await empRepo.findById(tx, employeeId);
+        if (!subject) return null;
 
-        // Must be either an admin or the employee themselves requesting their own DSR dump
+        // ADM-004: the data subject themselves, or a role that may read the
+        // employee's sensitive data (ADM-001).
+        const ctx = await resolvePolicyContext(c, tx);
         if (
-          user.role !== "admin" &&
-          (!currentEmp || currentEmp.id !== employeeId)
+          ctx.employeeId !== subject.id &&
+          !canOnEmployee(ctx, "employee.read_sensitive", subject)
         ) {
           return "FORBIDDEN";
         }

@@ -9,14 +9,15 @@ import { handleLeaveAccrue } from "../src/queues/leave.accrue.js";
 // true-up and carry-over expiry, written by the leave.accrue job.
 describe("leave.accrue year end (LEA-002)", () => {
   let db: TestDatabase;
-  let app: Sql;
+  // Handlers run as librehr_worker, as in production.
+  let worker: Sql;
 
   beforeAll(async () => {
     const database = await getTestDatabase();
     if (!database) throw new Error("Docker is required for leave year end");
     db = database;
     await runMigrations(db.connectionString);
-    app = await db.appSql();
+    worker = await db.workerSql();
   }, 90000);
 
   afterAll(async () => {
@@ -166,7 +167,7 @@ describe("leave.accrue year end (LEA-002)", () => {
       logger,
       result: handleLeaveAccrue(
         { id: "job-1", data: { organizationId, runDate } },
-        { sql: app, logger },
+        { sql: worker, logger },
       ),
     };
   };

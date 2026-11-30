@@ -1,11 +1,19 @@
 import { describe, it, expect } from "vitest";
 import { loadWorkerEnv } from "../src/env.js";
 
+const PROD = {
+  NODE_ENV: "production",
+  DATABASE_MIGRATION_URL: "postgres://librehr_owner:owner_secret@db/librehr",
+  WORKER_DATABASE_URL: "postgres://librehr_worker:worker_secret@db/librehr",
+  TIME_CHAIN_KEY: "prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f",
+} as const;
+
 describe("worker env", () => {
   it("applies dev defaults outside production", () => {
     const env = loadWorkerEnv({ NODE_ENV: "development" });
     expect(env.NODE_ENV).toBe("development");
-    expect(env.DATABASE_URL).toContain("localhost");
+    expect(env.QUEUE_DATABASE_URL).toContain("localhost");
+    expect(env.RUNTIME_DATABASE_URL).toBe(env.QUEUE_DATABASE_URL);
     expect(env.SMTP).toEqual({
       host: "localhost",
       port: 1025,
@@ -13,13 +21,33 @@ describe("worker env", () => {
     });
   });
 
-  it("prefers DATABASE_MIGRATION_URL over DATABASE_URL", () => {
+  it("gives pg-boss DATABASE_MIGRATION_URL over DATABASE_URL", () => {
     const env = loadWorkerEnv({
       NODE_ENV: "test",
       DATABASE_URL: "postgres://app@db/librehr",
       DATABASE_MIGRATION_URL: "postgres://owner@db/librehr",
     });
-    expect(env.DATABASE_URL).toBe("postgres://owner@db/librehr");
+    expect(env.QUEUE_DATABASE_URL).toBe("postgres://owner@db/librehr");
+  });
+
+  it("runs job handlers on WORKER_DATABASE_URL, never on the pg-boss URL", () => {
+    const env = loadWorkerEnv({
+      NODE_ENV: "test",
+      DATABASE_MIGRATION_URL: "postgres://owner@db/librehr",
+      WORKER_DATABASE_URL: "postgres://librehr_worker@db/librehr",
+    });
+    expect(env.RUNTIME_DATABASE_URL).toBe(
+      "postgres://librehr_worker@db/librehr",
+    );
+    expect(env.QUEUE_DATABASE_URL).toBe("postgres://owner@db/librehr");
+  });
+
+  it("falls back to the pg-boss URL for handlers outside production (D2)", () => {
+    const env = loadWorkerEnv({
+      NODE_ENV: "development",
+      DATABASE_MIGRATION_URL: "postgres://owner@db/librehr",
+    });
+    expect(env.RUNTIME_DATABASE_URL).toBe("postgres://owner@db/librehr");
   });
 
   it("fails in production when the database url is missing", () => {
@@ -28,21 +56,74 @@ describe("worker env", () => {
     );
   });
 
+  it("refuses to start in production without WORKER_DATABASE_URL (D2)", () => {
+    expect(() =>
+      loadWorkerEnv({
+        ...PROD,
+        WORKER_DATABASE_URL: undefined,
+      }),
+    ).toThrow(/WORKER_DATABASE_URL is required.*upgrading/);
+  });
+
+  it.each([
+    ["the owner role", "postgres://librehr_owner:strong@db/librehr", {}],
+    ["the bootstrap superuser", "postgres://postgres:strong@db/librehr", {}],
+    [
+      "the migration role",
+      "postgres://acme_migrator:strong@db/librehr",
+      {
+        DATABASE_MIGRATION_URL: "postgres://acme_migrator:other@db/librehr",
+      },
+    ],
+    [
+      "the pg-boss role",
+      "postgres://acme_queue:strong@db/librehr",
+      {
+        DATABASE_MIGRATION_URL: undefined,
+        DATABASE_URL: "postgres://acme_queue:x@db/librehr",
+      },
+    ],
+    [
+      "POSTGRES_USER",
+      "postgres://acme_root:strong@db/librehr",
+      { POSTGRES_USER: "acme_root" },
+    ],
+  ])(
+    "refuses in production a WORKER_DATABASE_URL that connects as %s, without echoing it",
+    (_label, url, extra) => {
+      let message = "";
+      try {
+        loadWorkerEnv({ ...PROD, ...extra, WORKER_DATABASE_URL: url });
+      } catch (err) {
+        message = String(err);
+      }
+      expect(message).toContain("WORKER_DATABASE_URL");
+      expect(message).toContain("librehr_worker");
+      expect(message).not.toMatch(/acme_|librehr_owner|strong/);
+    },
+  );
+
+  it("accepts the production layout: owner for pg-boss, librehr_worker for handlers", () => {
+    const env = loadWorkerEnv(PROD);
+    expect(env.QUEUE_DATABASE_URL).toBe(PROD.DATABASE_MIGRATION_URL);
+    expect(env.RUNTIME_DATABASE_URL).toBe(PROD.WORKER_DATABASE_URL);
+  });
+
   it("fails in production when a value still contains a dev password", () => {
     expect(() =>
       loadWorkerEnv({
-        NODE_ENV: "production",
-        DATABASE_URL:
-          "postgres://librehr_owner:librehr_dev_password@db:5432/librehr",
+        ...PROD,
+        WORKER_DATABASE_URL:
+          "postgres://librehr_worker:librehr_dev_password@db:5432/librehr",
       }),
-    ).toThrow(/dev_password/);
+    ).toThrow(/WORKER_DATABASE_URL contains a development password/);
   });
 
   it("does not echo secret values in the error message", () => {
     try {
       loadWorkerEnv({
-        NODE_ENV: "production",
-        DATABASE_URL: "postgres://u:prod_secret@db/x",
+        ...PROD,
+        WORKER_DATABASE_URL: "postgres://u:prod_secret@db/x",
         SMTP_PASS: "smtp_dev_password",
       });
       expect.unreachable();
@@ -70,33 +151,21 @@ describe("worker env", () => {
   });
 
   it("leaves SMTP unconfigured in production when SMTP_HOST is absent", () => {
-    const env = loadWorkerEnv({
-      NODE_ENV: "production",
-      DATABASE_URL: "postgres://u:strong@db/librehr",
-      TIME_CHAIN_KEY: "prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f",
-    });
+    const env = loadWorkerEnv(PROD);
     expect(env.SMTP).toBeNull();
   });
 
   it("requires a real TIME_CHAIN_KEY in production", () => {
+    expect(() => loadWorkerEnv({ ...PROD, TIME_CHAIN_KEY: undefined })).toThrow(
+      /TIME_CHAIN_KEY/,
+    );
     expect(() =>
       loadWorkerEnv({
-        NODE_ENV: "production",
-        DATABASE_URL: "postgres://u:strong@db/librehr",
-      }),
-    ).toThrow(/TIME_CHAIN_KEY/);
-    expect(() =>
-      loadWorkerEnv({
-        NODE_ENV: "production",
-        DATABASE_URL: "postgres://u:strong@db/librehr",
+        ...PROD,
         TIME_CHAIN_KEY: "dev_time_chain_key_must_be_changed_in_production_32",
       }),
     ).toThrow(/TIME_CHAIN_KEY/);
-    const env = loadWorkerEnv({
-      NODE_ENV: "production",
-      DATABASE_URL: "postgres://u:strong@db/librehr",
-      TIME_CHAIN_KEY: "prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f",
-    });
+    const env = loadWorkerEnv(PROD);
     expect(env.TIME_CHAIN_KEY).toBe("prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f");
   });
 
