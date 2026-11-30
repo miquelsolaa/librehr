@@ -1830,6 +1830,11 @@ registry.registerPath({
         "The employee, target department or target location is not in this organization (EMPLOYEE_NOT_FOUND, DEPARTMENT_NOT_FOUND, LOCATION_NOT_FOUND); nothing is stored",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 30 uploads by this user in a minute; Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 
@@ -1862,6 +1867,11 @@ registry.registerPath({
     200: {
       description: "Bulk payslip processing report",
       content: { "application/json": { schema: BulkPayslipReportSchema } },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 20 bulk requests by this user in a minute; Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });
@@ -1977,6 +1987,11 @@ registry.registerPath({
       content: {
         "application/json": { schema: EmployeeImportValidationResponseSchema },
       },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: more than 10 imports (dry runs included) by this user in a minute; Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });

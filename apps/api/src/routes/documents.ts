@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { Hono } from "hono";
+import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
   type AuthUser,
@@ -49,9 +50,39 @@ import {
   isInDocumentAudience,
 } from "../policies/documents.js";
 import type { StoragePort } from "../ports/storage.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import {
+  createDocumentRateLimiters,
+  type DocumentRateLimits,
+} from "./document-rate-limits.js";
 
-export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
+export interface DocumentRouteOptions {
+  /** Shared store of the rate limits. */
+  rateLimitStore: RateLimitStore;
+  /** TRUST_PROXY: reverse-proxy hops whose X-Forwarded-For entries are trusted. */
+  trustProxy?: number | undefined;
+  /** Overrides of DEFAULT_DOCUMENT_RATE_LIMITS (tests). */
+  rateLimits?: Partial<DocumentRateLimits> | undefined;
+}
+
+export function createDocumentRoutes(
+  sql: Sql,
+  storagePort: StoragePort,
+  options: DocumentRouteOptions,
+) {
   const router = new Hono();
+  const limit = createDocumentRateLimiters(options.rateLimitStore, {
+    trustProxy: options.trustProxy,
+    limits: options.rateLimits,
+  });
+  // requireAuth, then the per-user limit: the limit runs before the body
+  // is read or any permission is checked.
+  const auth = {
+    upload: every(requireAuth, limit.upload),
+    download: every(requireAuth, limit.download),
+    bulkPayslips: every(requireAuth, limit.bulkPayslips),
+    render: every(requireAuth, limit.render),
+  };
   const docRepo = new DocumentRepository();
   const empRepo = new EmployeeRepository();
   const orgRepo = new OrganizationRepository();
@@ -116,7 +147,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   });
 
   // 2. POST /documents - Upload a document (DOC-001, DOC-002, DOC-004)
-  router.post("/documents", requireAuth, async (c) => {
+  router.post("/documents", auth.upload, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
     const allowed = can(
@@ -232,7 +263,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   });
 
   // 3. GET /documents/:id/download - Download and decrypt document
-  router.get("/documents/:id/download", requireAuth, async (c) => {
+  router.get("/documents/:id/download", auth.download, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
@@ -404,7 +435,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   });
 
   // 5. POST /documents/payslips/bulk - Bulk payslip matcher and upload (DOC-005)
-  router.post("/documents/payslips/bulk", requireAuth, async (c) => {
+  router.post("/documents/payslips/bulk", auth.bulkPayslips, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
     if (!can(roleContext(user), "document.write")) {
@@ -677,7 +708,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
     });
   });
 
-  router.post("/documents/templates/:id/render", requireAuth, async (c) => {
+  router.post("/documents/templates/:id/render", auth.render, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     // DOC-007: rendering merges another person's personal data (address,
     // email) and can file the result in their folder, so it is an HR/admin

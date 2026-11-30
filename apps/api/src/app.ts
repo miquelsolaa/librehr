@@ -30,6 +30,7 @@ import { createMembershipRoutes } from "./routes/memberships.js";
 import { createLocationRoutes } from "./routes/locations.js";
 import { createInvitationRoutes } from "./routes/invitations.js";
 import type { InvitationRateLimits } from "./routes/invitation-rate-limits.js";
+import type { DocumentRateLimits } from "./routes/document-rate-limits.js";
 import { createSetupRoutes } from "./routes/setup.js";
 import { createAuditRoutes } from "./routes/audit.js";
 import { createLeaveRoutes } from "./routes/leave.js";
@@ -135,6 +136,13 @@ export interface AppDependencies {
    * (routes/invitation-rate-limits.ts).
    */
   invitationRateLimits?: Partial<InvitationRateLimits> | undefined;
+  /**
+   * Overrides of the document rate limits (tests); defaults in
+   * DEFAULT_DOCUMENT_RATE_LIMITS (routes/document-rate-limits.ts).
+   */
+  documentRateLimits?: Partial<DocumentRateLimits> | undefined;
+  /** Overrides of the employee CSV import rate limit (default 10 per minute per user). */
+  employeeImportRateLimit?: { windowMs: number; max: number } | undefined;
   /** Overrides of the password reset limits (AUTH-001, tests). */
   passwordReset?:
     { maxLinksPerAccountPerHour?: number | undefined } | undefined;
@@ -395,9 +403,23 @@ export function createApp(deps: AppDependencies) {
 
   // M4 & M5 Modules
   const storagePort = deps.storagePort ?? new LocalStorageAdapter();
-  app.route("/v1", createDocumentRoutes(deps.sql, storagePort));
+  app.route(
+    "/v1",
+    createDocumentRoutes(deps.sql, storagePort, {
+      rateLimitStore,
+      trustProxy: deps.trustProxy,
+      rateLimits: deps.documentRateLimits,
+    }),
+  );
   app.route("/v1", createChecklistRoutes(deps.sql));
-  app.route("/v1", createEmployeeImportRoutes(deps.sql));
+  app.route(
+    "/v1",
+    createEmployeeImportRoutes(deps.sql, {
+      rateLimitStore,
+      trustProxy: deps.trustProxy,
+      rateLimit: deps.employeeImportRateLimit,
+    }),
+  );
   app.route("/v1", createDsrRoutes(deps.sql));
   app.route("/v1", createReportRoutes(deps.sql));
   app.route("/v1", createTokenRoutes(deps.sql));

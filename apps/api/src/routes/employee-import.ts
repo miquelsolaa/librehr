@@ -16,17 +16,41 @@ import {
 import { businessToday } from "../lib/business-date.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import { createUserRateLimiter } from "./document-rate-limits.js";
 import { can, roleContext } from "../policies/can.js";
 
-export function createEmployeeImportRoutes(sql: Sql) {
+/** Default import rate limit per user: dry runs are repeated while fixing a file. */
+export const DEFAULT_EMPLOYEE_IMPORT_RATE_LIMIT = { windowMs: 60_000, max: 10 };
+
+export interface EmployeeImportRouteOptions {
+  /** Shared store of the rate limit. */
+  rateLimitStore: RateLimitStore;
+  /** TRUST_PROXY: reverse-proxy hops whose X-Forwarded-For entries are trusted. */
+  trustProxy?: number | undefined;
+  /** Overrides DEFAULT_EMPLOYEE_IMPORT_RATE_LIMIT (tests). */
+  rateLimit?: { windowMs: number; max: number } | undefined;
+}
+
+export function createEmployeeImportRoutes(
+  sql: Sql,
+  options: EmployeeImportRouteOptions,
+) {
   const router = new Hono();
+  // Each import validates and writes a whole CSV in one transaction.
+  const importLimit = createUserRateLimiter(
+    "employees.import.user",
+    options.rateLimitStore,
+    options.rateLimit ?? DEFAULT_EMPLOYEE_IMPORT_RATE_LIMIT,
+    options.trustProxy,
+  );
   const empRepo = new EmployeeRepository();
   const deptRepo = new DepartmentRepository();
   const locRepo = new LocationRepository();
   const auditRepo = new AuditRepository();
 
   // POST /employees/import - Atomic CSV Employee Import (EMP-006)
-  router.post("/employees/import", requireAuth, async (c) => {
+  router.post("/employees/import", requireAuth, importLimit, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
     // Creates records across the organization, so it needs organization-wide
