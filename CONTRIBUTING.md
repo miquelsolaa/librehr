@@ -28,7 +28,7 @@ Seed users (dev only): `admin@librehr.local`, `manager@librehr.local`, `hr@libre
 
 1. Pick an issue labelled `good first issue` or `help wanted`, or open one first for anything non-trivial.
 2. Branch: `feat/<scope>-<short>`. Keep PRs small and focused.
-3. Add tests, i18n keys (ca/es/en), and docs. Run `pnpm verify`.
+3. Add tests, i18n keys (ca/es/en), and docs. Add a line under `## [Unreleased]` in `CHANGELOG.md` for any change users, operators or API clients notice, in the matching group (`Added`, `Changed`, `Fixed`, `Security`); say what an operator must do under `Upgrade notes`. Do not change version numbers: maintainers set them when releasing (`docs/guides/releasing.md`). Run `pnpm verify`.
 4. Open a PR using the template. Complete the clean-room attestation.
 5. A maintainer reviews against `REVIEW.md`. Address comments with new commits; we squash on merge.
 
