@@ -66,7 +66,7 @@ jobs:
             echo "BETTER_AUTH_URL=https://${DRILL_DOMAIN}"
             echo "SMTP_HOST=localhost"
           } > "${DRILL_ENV_FILE}"
-          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD; do
+          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD LIBREHR_WORKER_PASSWORD; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::${value}"
             echo "${name}=${value}" >> "${DRILL_ENV_FILE}"

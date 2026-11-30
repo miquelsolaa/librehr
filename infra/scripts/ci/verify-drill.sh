@@ -72,7 +72,7 @@ import { loadWorkerEnv } from "./src/env.ts";
 import { handleAuditVerifyChain } from "./src/queues/audit.verify-chain.ts";
 
 const env = loadWorkerEnv();
-const sql = createDatabaseClient(env.DATABASE_URL);
+const sql = createDatabaseClient(env.RUNTIME_DATABASE_URL);
 const quiet = { info() {}, error() {} };
 try {
   const report = await handleAuditVerifyChain(
