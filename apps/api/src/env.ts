@@ -1,6 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { connectsAsNonRuntimeUser, databaseUser } from "@librehr/db/db-roles";
+import {
+  ENVELOPE_KEY_ID_PATTERN,
+  isStrictEnvelopeKey,
+  parseEnvelopePreviousKeys,
+  type EnvelopeKeyInput,
+} from "@librehr/db/crypto/envelope-keys";
 import {
   DEFAULT_GLOBAL_IP_PER_MIN,
   DEFAULT_GLOBAL_USER_PER_MIN,
@@ -55,31 +62,15 @@ const DEV_SECRET_VALUES: Record<(typeof FILE_SECRETS)[number], string> = {
   TIME_CHAIN_KEY: DEV_TIME_CHAIN_KEY,
 };
 
+// Decrypt-only keys after a rotation; a list, so it is not one of the 32+
+// character secrets above, but it may come from a file all the same.
+const FILE_VALUES = [...FILE_SECRETS, "ENVELOPE_PREVIOUS_KEYS"] as const;
+
 const PROD_HINT = "generate one with `openssl rand -base64 32`";
 
 const DEV_BETTER_AUTH_URL = "http://localhost:3001";
 const DEV_APP_URL = "http://localhost:3000";
 const DEV_STORAGE_LOCAL_DIR = "./data/storage";
-
-/**
- * Roles that must never serve requests: the migration/owner role and the
- * usual name of the bootstrap superuser. The API runs as librehr_app so RLS
- * applies to every request.
- */
-const NON_RUNTIME_DB_USERS = ["librehr_owner", "postgres"];
-
-/** The URL's user name, or null when it does not parse as a Postgres URL. */
-function databaseUser(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-      return null;
-    }
-    return decodeURIComponent(parsed.username);
-  } catch {
-    return null;
-  }
-}
 
 function isLocalhostUrl(url: string): boolean {
   try {
@@ -177,7 +168,37 @@ const RawEnvSchema = z
     // Only used to recognise the bootstrap superuser in DATABASE_URL.
     POSTGRES_USER: optionalString,
     ENVELOPE_MASTER_KEY: secret(DEV_ENVELOPE_MASTER_KEY),
-    ENVELOPE_KEY_ID: z.string().default("v1"),
+    // Id of the active key, written into every new ciphertext (EMP-004).
+    ENVELOPE_KEY_ID: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z
+        .string()
+        .regex(ENVELOPE_KEY_ID_PATTERN, {
+          message:
+            "must be 1-32 letters, digits, '.', '_' or '-' (for example v2)",
+        })
+        .default("v1"),
+    ),
+    // Keys rotated out, as `id:key,id:key`: they still decrypt older values.
+    ENVELOPE_PREVIOUS_KEYS: optionalString.transform((v, ctx) => {
+      if (!v) return [];
+      try {
+        return parseEnvelopePreviousKeys(v);
+      } catch (err) {
+        // The parser's messages never contain key material.
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: err instanceof Error ? err.message : "is malformed",
+        });
+        return z.NEVER;
+      }
+    }),
+    /**
+     * Production opt-in for an ENVELOPE_MASTER_KEY that is not base64 of
+     * exactly 32 bytes: data written under such a key used a SHA-256
+     * derivation, which this keeps readable until the key is rotated.
+     */
+    ENVELOPE_LEGACY_DERIVED_KEY: booleanFlag,
     SESSION_SECRET: secret(DEV_SESSION_SECRET),
     TIME_CHAIN_KEY: secret(DEV_TIME_CHAIN_KEY),
     SMTP_HOST: z.string().default("localhost"),
@@ -235,6 +256,14 @@ const RawEnvSchema = z
         });
       }
     }
+    if (env.ENVELOPE_PREVIOUS_KEYS.some((k) => k.id === env.ENVELOPE_KEY_ID)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ENVELOPE_PREVIOUS_KEYS"],
+        message:
+          "must not reuse the active ENVELOPE_KEY_ID; give the new key a new id",
+      });
+    }
     if (env.NODE_ENV !== "production") return;
     for (const key of FILE_SECRETS) {
       if (env[key] === DEV_SECRET_VALUES[key]) {
@@ -244,6 +273,17 @@ const RawEnvSchema = z
           message: `is missing or uses the public development default; set ${key} (or ${key}_FILE) to a unique value in production (${PROD_HINT})`,
         });
       }
+    }
+    if (
+      env.ENVELOPE_MASTER_KEY !== DEV_ENVELOPE_MASTER_KEY &&
+      !isStrictEnvelopeKey(env.ENVELOPE_MASTER_KEY) &&
+      !env.ENVELOPE_LEGACY_DERIVED_KEY
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ENVELOPE_MASTER_KEY"],
+        message: `must be base64 of exactly 32 bytes (${PROD_HINT}). An install whose data was encrypted under an older key of another shape sets ENVELOPE_LEGACY_DERIVED_KEY=true until it rotates to a new key`,
+      });
     }
     if (env.LIBREHR_LICENSE_PUBLIC_KEY) {
       ctx.addIssue({
@@ -270,12 +310,12 @@ const RawEnvSchema = z
         });
       }
     }
-    const runtimeUser = databaseUser(env.DATABASE_URL);
-    const forbiddenUsers = new Set(NON_RUNTIME_DB_USERS);
-    if (env.POSTGRES_USER) forbiddenUsers.add(env.POSTGRES_USER);
-    const migrationUser = databaseUser(env.DATABASE_MIGRATION_URL);
-    if (migrationUser) forbiddenUsers.add(migrationUser);
-    if (runtimeUser !== null && forbiddenUsers.has(runtimeUser)) {
+    if (
+      connectsAsNonRuntimeUser(env.DATABASE_URL, {
+        privilegedUrls: [env.DATABASE_MIGRATION_URL],
+        postgresUser: env.POSTGRES_USER,
+      })
+    ) {
       // Never echo the user name: name the variable and the expected role.
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -305,6 +345,8 @@ export interface ApiEnv {
   APP_URL: string;
   ENVELOPE_MASTER_KEY: string;
   ENVELOPE_KEY_ID: string;
+  ENVELOPE_PREVIOUS_KEYS: EnvelopeKeyInput[];
+  ENVELOPE_LEGACY_DERIVED_KEY: boolean;
   SESSION_SECRET: string;
   TIME_CHAIN_KEY: string;
   SMTP_HOST: string;
@@ -333,7 +375,7 @@ function resolveFileSecrets(
   input: Record<string, string | undefined>,
 ): Record<string, string | undefined> {
   const resolved = { ...input };
-  for (const key of FILE_SECRETS) {
+  for (const key of FILE_VALUES) {
     const filePath = input[`${key}_FILE`];
     if (!filePath) continue;
     if (!fs.existsSync(filePath)) {
@@ -371,6 +413,8 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     APP_URL: parsed.APP_URL,
     ENVELOPE_MASTER_KEY: parsed.ENVELOPE_MASTER_KEY,
     ENVELOPE_KEY_ID: parsed.ENVELOPE_KEY_ID,
+    ENVELOPE_PREVIOUS_KEYS: parsed.ENVELOPE_PREVIOUS_KEYS,
+    ENVELOPE_LEGACY_DERIVED_KEY: parsed.ENVELOPE_LEGACY_DERIVED_KEY,
     SESSION_SECRET: parsed.SESSION_SECRET,
     TIME_CHAIN_KEY: parsed.TIME_CHAIN_KEY,
     SMTP_HOST: parsed.SMTP_HOST,

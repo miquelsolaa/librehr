@@ -85,7 +85,7 @@ describe("custom fields, checklist tasks and notifications scope", () => {
     });
 
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([
         a.admin,
         a.manager,

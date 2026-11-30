@@ -6,6 +6,7 @@ import {
   ClockRequestSchema,
   TimesheetQuerySchema,
   CreateTimeBankEntrySchema,
+  TimeBankQuerySchema,
 } from "@librehr/contracts";
 import { calculateTimeBankBalance, isWithinClockWindow } from "@librehr/core";
 import {
@@ -19,7 +20,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { permissionScope } from "../policies/can.js";
 import { ForbiddenError, TimeEventOutOfWindowError } from "../errors/index.js";
-import { parseJsonBody } from "../lib/validate.js";
+import { parseJsonBody, parseQuery } from "../lib/validate.js";
 import { buildTimesheet } from "../lib/timesheet.js";
 import { loadTimesheetClosure } from "../lib/timesheet-closure.js";
 import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
@@ -309,7 +310,7 @@ export function createTimeRoutes(
   // TIM-012: GET /time/time-bank - Get employee time bank summary and history
   router.get("/time/time-bank", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestedEmpId = c.req.query("employeeId");
+    const { employeeId: requestedEmpId } = parseQuery(c, TimeBankQuerySchema);
 
     const result = await withTenant(
       sql,

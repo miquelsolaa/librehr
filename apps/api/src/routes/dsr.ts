@@ -12,6 +12,7 @@ import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 
 /** Default DSR export rate limit per user: 5 per minute. */
 export const DEFAULT_DSR_EXPORT_RATE_LIMIT = { windowMs: 60_000, max: 5 };
@@ -53,12 +54,16 @@ export function createDsrRoutes(sql: Sql, options: DsrRouteOptions) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const currentEmp = await empRepo.findByUserId(tx, user.id);
+        // Unknown and other-tenant ids are 404 for everyone: RLS hides them.
+        const subject = await empRepo.findById(tx, employeeId);
+        if (!subject) return null;
 
-        // Must be either an admin or the employee themselves requesting their own DSR dump
+        // ADM-004: the data subject themselves, or a role that may read the
+        // employee's sensitive data (ADM-001).
+        const ctx = await resolvePolicyContext(c, tx);
         if (
-          user.role !== "admin" &&
-          (!currentEmp || currentEmp.id !== employeeId)
+          ctx.employeeId !== subject.id &&
+          !canOnEmployee(ctx, "employee.read_sensitive", subject)
         ) {
           return "FORBIDDEN";
         }

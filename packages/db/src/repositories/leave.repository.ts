@@ -84,6 +84,14 @@ export interface LeaveRequestRow {
   updatedAt: Date;
 }
 
+/**
+ * Outcome of cancelling a leave request: the cancelled row, or why it could
+ * not be cancelled (unknown in this tenant, or already rejected/cancelled).
+ */
+export type CancelLeaveRequestResult =
+  | { ok: true; request: LeaveRequestRow }
+  | { ok: false; reason: "NOT_FOUND" | "NOT_CANCELLABLE" };
+
 export interface TeamAbsenceRow {
   requestId: string;
   employeeId: string;
@@ -109,6 +117,12 @@ export interface LeaveDeciderCandidate {
   isManager: boolean;
   /** Linked to an active LEA-008 delegate of the requester's manager. */
   isDelegate: boolean;
+  /**
+   * Current role of the requester's manager while that manager can still
+   * sign in (null when expired, terminated or without a membership). A
+   * delegation counts only when this role approves for others.
+   */
+  delegatorRole: string | null;
 }
 
 export class LeaveRepository {
@@ -595,17 +609,23 @@ export class LeaveRepository {
    * effect on it. The decision reason is kept: who cancelled is in the
    * `leave.request.cancel` audit entry, and an approver's reason (for
    * example a LEA-004 self-approval) must survive cancellation.
+   *
+   * The row is locked first, so two cancellations at once cannot both
+   * append a reversal. An expected refusal is a result, not a thrown
+   * message, so callers never have to forward error text to a client.
    */
   async cancelLeaveRequest(
     tx: TenantTx,
     id: string,
     today: string,
-  ): Promise<LeaveRequestRow> {
-    const req = await this.getLeaveRequestById(tx, id);
-    if (!req) throw new Error("Leave request not found");
-    if (req.status === "cancelled" || req.status === "rejected") {
-      throw new Error("Request cannot be cancelled in current status");
+  ): Promise<CancelLeaveRequestResult> {
+    const lockedStatus = await this.lockForDecision(tx, id);
+    if (lockedStatus === null) return { ok: false, reason: "NOT_FOUND" };
+    if (lockedStatus === "cancelled" || lockedStatus === "rejected") {
+      return { ok: false, reason: "NOT_CANCELLABLE" };
     }
+    const req = await this.getLeaveRequestById(tx, id);
+    if (!req) return { ok: false, reason: "NOT_FOUND" };
 
     let reversalEntryId: string | null = null;
 
@@ -631,7 +651,7 @@ export class LeaveRepository {
     `;
 
     const updated = await this.getLeaveRequestById(tx, id);
-    return updated!;
+    return { ok: true, request: updated! };
   }
 
   async getTeamAbsences(
@@ -770,6 +790,40 @@ export class LeaveRepository {
     `;
   }
 
+  /** One blackout of the current tenant (RLS-scoped), or null. */
+  async findBlackoutPeriodById(
+    tx: TenantTx,
+    id: string,
+  ): Promise<{
+    id: string;
+    departmentId: string | null;
+    startDate: string;
+    endDate: string;
+  } | null> {
+    const rows = await tx<
+      {
+        id: string;
+        departmentId: string | null;
+        startDate: string;
+        endDate: string;
+      }[]
+    >`
+      SELECT id, department_id as "departmentId",
+             start_date::text as "startDate", end_date::text as "endDate"
+      FROM blackout_periods
+      WHERE id = ${id}
+    `;
+    return rows[0] ?? null;
+  }
+
+  /** Removes a blackout; returns false when the tenant has no such row. */
+  async deleteBlackoutPeriod(tx: TenantTx, id: string): Promise<boolean> {
+    const rows = await tx`
+      DELETE FROM blackout_periods WHERE id = ${id} RETURNING id
+    `;
+    return rows.length > 0;
+  }
+
   // LEA-008: Approval delegations
   async createApprovalDelegation(
     tx: TenantTx,
@@ -878,17 +932,41 @@ export class LeaveRepository {
     `;
   }
 
+  /**
+   * LEA-008: delegations naming `delegateEmployeeId` that are active on
+   * `onDate`, with the delegating employee's current membership role. The
+   * role is null without a linked user or membership, and also when the
+   * delegator can no longer sign in (membership expired, TIM-008, or
+   * termination effective in the organization's time zone, EMP-007: the
+   * same liveness rule as `listOtherLeaveDeciderCandidates`). It is read at
+   * decision time so callers can ignore a delegation whose manager no
+   * longer approves.
+   */
   async getActiveDelegationsForDelegate(
     tx: TenantTx,
     delegateEmployeeId: string,
     onDate: string,
-  ): Promise<{ managerEmployeeId: string }[]> {
-    return tx<{ managerEmployeeId: string }[]>`
-      SELECT manager_employee_id as "managerEmployeeId"
-      FROM approval_delegations
-      WHERE delegate_employee_id = ${delegateEmployeeId}
-        AND start_date <= ${onDate}
-        AND end_date >= ${onDate}
+  ): Promise<{ managerEmployeeId: string; managerRole: string | null }[]> {
+    return tx<{ managerEmployeeId: string; managerRole: string | null }[]>`
+      SELECT ad.manager_employee_id as "managerEmployeeId",
+             CASE
+               WHEN ms.access_expires_at IS NOT NULL
+                    AND ms.access_expires_at <= now() THEN NULL
+               WHEN m.status = 'terminated'
+                    AND (m.termination_date IS NULL
+                         OR m.termination_date
+                            <= (now() AT TIME ZONE o.timezone)::date) THEN NULL
+               ELSE ms.role
+             END as "managerRole"
+      FROM approval_delegations ad
+      JOIN organizations o ON o.id = ad.organization_id
+      LEFT JOIN employees m ON m.id = ad.manager_employee_id
+      LEFT JOIN memberships ms
+        ON ms.user_id = m.user_id
+       AND ms.organization_id = ad.organization_id
+      WHERE ad.delegate_employee_id = ${delegateEmployeeId}
+        AND ad.start_date <= ${onDate}
+        AND ad.end_date >= ${onDate}
     `;
   }
 
@@ -897,7 +975,8 @@ export class LeaveRepository {
    * right now (membership not expired, TIM-008; termination not yet
    * effective, EMP-007: the conditions of `librehr_auth_membership`), with
    * whether each one is the requester's manager or an active delegate of
-   * that manager on `onDate`. Roles and flags only, no personal data.
+   * that manager on `onDate`, and that manager's role while they can still
+   * sign in (`delegatorRole`). Roles and flags only, no personal data.
    */
   async listOtherLeaveDeciderCandidates(
     tx: TenantTx,
@@ -922,7 +1001,22 @@ export class LeaveRepository {
                  AND d.user_id = m.user_id
                  AND ad.start_date <= ${input.onDate}
                  AND ad.end_date >= ${input.onDate}
-             ) AS "isDelegate"
+             ) AS "isDelegate",
+             (
+               SELECT dm.role FROM employees de
+               JOIN memberships dm
+                 ON dm.user_id = de.user_id
+                AND dm.organization_id = de.organization_id
+               WHERE de.id = ${managerId}::uuid
+                 AND (dm.access_expires_at IS NULL OR dm.access_expires_at > now())
+                 AND NOT (
+                   de.status = 'terminated'
+                   AND (
+                     de.termination_date IS NULL
+                     OR de.termination_date <= (now() AT TIME ZONE o.timezone)::date
+                   )
+                 )
+             ) AS "delegatorRole"
       FROM memberships m
       JOIN organizations o ON o.id = m.organization_id
       WHERE m.organization_id = ${orgId}
