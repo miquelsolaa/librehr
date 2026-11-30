@@ -49,6 +49,25 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     );
   });
 
+  it("defaults the API-wide ceiling and accepts 0 to turn it off", () => {
+    const dev = loadEnv({ NODE_ENV: "development" });
+    expect(dev.API_RATE_LIMIT_USER_PER_MIN).toBe(600);
+    expect(dev.API_RATE_LIMIT_IP_PER_MIN).toBe(300);
+    const off = loadEnv({
+      NODE_ENV: "development",
+      API_RATE_LIMIT_USER_PER_MIN: "0",
+      API_RATE_LIMIT_IP_PER_MIN: "",
+    });
+    expect(off.API_RATE_LIMIT_USER_PER_MIN).toBe(0);
+    expect(off.API_RATE_LIMIT_IP_PER_MIN).toBe(300);
+    expect(
+      errorMessage(() => loadEnv({ API_RATE_LIMIT_IP_PER_MIN: "-5" })),
+    ).toContain("API_RATE_LIMIT_IP_PER_MIN");
+    expect(
+      errorMessage(() => loadEnv({ API_RATE_LIMIT_USER_PER_MIN: "lots" })),
+    ).toContain("API_RATE_LIMIT_USER_PER_MIN");
+  });
+
   it("accepts strong, explicit values in production", () => {
     const env = loadEnv(strongProdEnv);
     expect(env.NODE_ENV).toBe("production");

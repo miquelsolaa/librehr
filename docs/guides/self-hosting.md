@@ -88,7 +88,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
 
    Generate each secret separately (never reuse one value for two variables).
    Database role passwords (`POSTGRES_PASSWORD`, `LIBREHR_OWNER_PASSWORD`,
-   `LIBREHR_APP_PASSWORD`) are placed inside `postgres://user:password@host`
+   `LIBREHR_APP_PASSWORD`, `LIBREHR_WORKER_PASSWORD`) are placed inside `postgres://user:password@host`
    URLs, so generate them as hex, which is URL-safe:
 
    ```bash
@@ -102,39 +102,50 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    start with an unparseable database URL (the error names the variable, never
    its value).
 
-   | Variable                 | Required | Purpose                                                                                                                           |
-   | ------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
-   | `POSTGRES_PASSWORD`      | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
-   | `LIBREHR_OWNER_PASSWORD` | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker (hex)                                                       |
-   | `LIBREHR_APP_PASSWORD`   | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
-   | `BETTER_AUTH_SECRET`     | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
-   | `SESSION_SECRET`         | yes      | Signs two-factor sign-in challenges; the first-run setup token is derived from it                                                 |
-   | `SETUP_TOKEN`            | no       | Your own first-run setup token (32+ characters) instead of the derived one; see [First-run setup token](#first-run-setup-token)   |
-   | `ENVELOPE_MASTER_KEY`    | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
-   | `TIME_CHAIN_KEY`         | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
-   | `BETTER_AUTH_URL`        | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
-   | `APP_URL`                | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
-   | `DOMAIN`                 | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                               |
-   | `PUBLIC_API_URL`         | no       | Browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
-   | `SMTP_HOST`              | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                 |
-   | `SCHEDULER_*`            | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                              |
-   | `STORAGE_LOCAL_DIR`      | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up            |
+   | Variable                  | Required | Purpose                                                                                                                           |
+   | ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+   | `POSTGRES_PASSWORD`       | yes      | Bootstrap superuser of the Postgres container (hex)                                                                               |
+   | `LIBREHR_OWNER_PASSWORD`  | yes      | `librehr_owner` role: owns the schema, runs migrations and the worker's pg-boss queue (hex)                                       |
+   | `LIBREHR_APP_PASSWORD`    | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
+   | `LIBREHR_WORKER_PASSWORD` | yes      | `librehr_worker` role: runtime role for worker job handlers; inherits `librehr_app` plus a few export grants, bound by RLS (hex)  |
+   | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
+   | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges; the first-run setup token is derived from it                                                 |
+   | `SETUP_TOKEN`             | no       | Your own first-run setup token (32+ characters) instead of the derived one; see [First-run setup token](#first-run-setup-token)   |
+   | `ENVELOPE_MASTER_KEY`     | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
+   | `ENVELOPE_KEY_ID`         | no       | Id of the active `ENVELOPE_MASTER_KEY`, stored with each encrypted value (default `v1`); change it only to rotate                 |
+   | `ENVELOPE_PREVIOUS_KEYS`  | no       | Rotated-out keys as `id:key,id:key`; they only decrypt. See [key rotation](#rotating-the-encryption-key)                          |
+   | `TIME_CHAIN_KEY`          | yes      | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**     |
+   | `BETTER_AUTH_URL`         | yes      | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)        |
+   | `APP_URL`                 | yes      | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                 |
+   | `DOMAIN`                  | yes      | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                               |
+   | `PUBLIC_API_URL`          | no       | Browser-facing API URL baked into the web image. Leave empty (same origin); see [Public URLs](#public-urls-and-the-reverse-proxy) |
+   | `SMTP_HOST`               | yes      | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                 |
+   | `SCHEDULER_*`             | no       | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                              |
+   | `STORAGE_LOCAL_DIR`       | no       | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up            |
 
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser
    (`postgres` or `POSTGRES_USER`): requests must run as `librehr_app`.
 
-   The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`)
-   for the four application secrets and for `SETUP_TOKEN`, to use Docker
-   secrets instead of plain environment variables. The bundled compose file
-   passes plain variables; adapt it if you switch to `_FILE`.
+   In production `ENVELOPE_MASTER_KEY` must be base64 of exactly 32 bytes
+   (`openssl rand -base64 32`). An install that already encrypted data under a
+   key of another shape sets `ENVELOPE_LEGACY_DERIVED_KEY=true` to keep
+   reading it, then rotates (see [upgrading.md](upgrading.md)).
+
+   The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
+   or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets, the
+   previous-key list and `SETUP_TOKEN`, to use Docker secrets instead of plain
+   environment variables. The bundled compose file passes plain variables;
+   adapt it if you switch to `_FILE`.
 
    Compose derives the database URLs from these passwords: the API serves
    requests as `librehr_app` (`DATABASE_URL`) and runs migrations as
-   `librehr_owner` (`DATABASE_MIGRATION_URL`); the worker also uses
-   `librehr_owner` because it owns the `pgboss` schema. Neither role is a
-   superuser or has `BYPASSRLS`; the bootstrap superuser is only used by the
-   init script. Upgrading an older install: see [upgrading.md](upgrading.md).
+   `librehr_owner` (`DATABASE_MIGRATION_URL`). The worker runs its job
+   handlers as `librehr_worker` (`WORKER_DATABASE_URL`) and uses
+   `librehr_owner` only for pg-boss, which owns the `pgboss` schema; in
+   production it refuses to start without `WORKER_DATABASE_URL` or with one
+   that connects as the owner. No role is a superuser or has `BYPASSRLS`; the
+   bootstrap superuser is only used by the init script. Upgrading an older install: see [upgrading.md](upgrading.md).
 
    `TRUST_PROXY` (optional, default `0`) is the number of reverse proxies in
    front of the API that append to `X-Forwarded-For`. The bundled compose file
@@ -290,13 +301,90 @@ your `.env`. When you configure a provider:
 ## 2. Production Security Checklist
 
 - [ ] Enforce HTTPS using Caddy or your reverse proxy (`infra/compose/Caddyfile.example`). Session cookies are `Secure` when `NODE_ENV=production`, so the web app and API must be served over HTTPS from the same site (the bundled Caddyfile serves both from one origin).
-- [ ] If you run several API replicas, give them all the same `SESSION_SECRET`. Rate limits and lockouts (sign-in, two-factor, kiosk PINs, setup, exports) are kept in Postgres (`rate_limit_buckets`) and shared by every replica, timed by the database clock. Their keys are HMACs under a key derived from `SESSION_SECRET`, so replicas with different secrets count separately: rotating the secret resets every counter and lockout, and during a rolling rotation (old and new secret both serving) each client briefly gets up to twice its budget. The API refuses to start in production without `SESSION_SECRET`. IPv6 clients are counted per /64 network, IPv4 clients per address. A large site whose users all reach the API from one IPv6 /64 therefore shares one per-IP budget, as users behind one IPv4 NAT address already do; the per-account limits are unaffected. If Postgres is unreachable, rate-limited routes such as sign-in fail closed with a 500 rather than skip the limit. Kiosk PIN attempts are reserved per identifier and per client IP before the PIN is checked, so a burst across replicas never checks more PINs than those limits allow; a correct PIN, or an attempt refused because its identifier is locked, gives the IP's attempt back, so a shared kiosk's normal clock-ins never use up the site's failure budget. The correct PIN that reaches the IP limit locks the IP for as long as it takes to check it; attempts from that IP refused in that moment get a `Retry-After` of at most 3 seconds, and any refusal while a lock is under 3 seconds old does too (a lock that stays reports its full remaining time on the next try).
+- [ ] If you run several API replicas, give them all the same `SESSION_SECRET`. Rate limits and lockouts (sign-in, two-factor, kiosk PINs, setup, invitations, documents, employee import, exports, webhook tests) are kept in Postgres (`rate_limit_buckets`) and shared by every replica, timed by the database clock. Their keys are HMACs under a key derived from `SESSION_SECRET`, so replicas with different secrets count separately: rotating the secret resets every counter and lockout, and during a rolling rotation (old and new secret both serving) each client briefly gets up to twice its budget. The API refuses to start in production without `SESSION_SECRET`. IPv6 clients are counted per /64 network, IPv4 clients per address. A large site whose users all reach the API from one IPv6 /64 therefore shares one per-IP budget, as users behind one IPv4 NAT address already do; the per-account limits are unaffected. If Postgres is unreachable, rate-limited routes such as sign-in fail closed with a 500 rather than skip the limit. Kiosk PIN attempts are reserved per identifier and per client IP before the PIN is checked, so a burst across replicas never checks more PINs than those limits allow; a correct PIN, or an attempt refused because its identifier is locked, gives the IP's attempt back, so a shared kiosk's normal clock-ins never use up the site's failure budget. The correct PIN that reaches the IP limit locks the IP for as long as it takes to check it; attempts from that IP refused in that moment get a `Retry-After` of at most 3 seconds, and any refusal while a lock is under 3 seconds old does too (a lock that stays reports its full remaining time on the next try).
 - [ ] Set `TRUST_PROXY` to the exact number of reverse proxies in front of the API (`1` with the bundled Caddy).
 - [ ] Ensure database port 5432 is not exposed to the public internet (bind to internal Docker network only).
 - [ ] Check owners, grants and forced row-level security with `infra/scripts/verify-restore.sql` (see [Backup and Restore](backup-restore.md#5-restoring)).
 - [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets.
 - [ ] If the API host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
+
+### API-wide request ceiling
+
+Besides the per-route limits below, every API request counts against a coarse ceiling that stops a runaway script or a flood from one client. A signed-in request (session or personal access token) is counted against its user, from any address; a request without a valid session is counted against its client address (IPv6 per /64, behind `TRUST_PROXY` hops). Over the ceiling the API answers `429 Too Many Requests` (`application/problem+json`, code `RATE_LIMIT_EXCEEDED`) with a `Retry-After` header. `/healthz` and `/readyz` are never limited.
+
+| Variable                      | Default | Meaning                                          |
+| ----------------------------- | ------- | ------------------------------------------------ |
+| `API_RATE_LIMIT_USER_PER_MIN` | `600`   | Requests per minute per signed-in user           |
+| `API_RATE_LIMIT_IP_PER_MIN`   | `300`   | Requests per minute per anonymous client address |
+
+`0` turns that ceiling off. The counters live in each API process's memory and reset every minute, so they cost no database write and keep working while Postgres is down; with several replicas behind a load balancer each replica counts on its own, so a client can make up to that many times the limit. Anonymous traffic from behind one office NAT address (or one IPv6 /64) shares one budget: people opening the sign-in or invitation pages at the same moment from one office may see a retry if they exceed it together, which is unlikely at the default. Signed-in users never share a budget. Set `TRUST_PROXY` correctly, or every client behind your reverse proxy counts as the proxy's address. Requests that carry a session cookie or `Authorization: Bearer` token which does not resolve to a user are also counted per address; once an address reaches `API_RATE_LIMIT_IP_PER_MIN` of those in a minute, its further requests with credentials get `429` before any session or token lookup, so a flood of made-up tokens does not reach the database. Valid credentials never add to that count.
+
+### Invitation rate limits
+
+Invitations (`AUTH-005`) are rate-limited like the other auth endpoints (`AUTH-001`). The limits are fixed in code (`apps/api/src/routes/invitation-rate-limits.ts`); a refused request gets `429 Too Many Requests` (`application/problem+json`, code `RATE_LIMIT_EXCEEDED`) with a `Retry-After` header.
+
+| Request                       | Limit                                                        |
+| ----------------------------- | ------------------------------------------------------------ |
+| `POST /v1/invitations`        | 30 per hour per user, from any address (each sends an email) |
+| `GET /v1/invitations/:token`  | 30 per minute per client address                             |
+| `POST /v1/invitations/accept` | 10 per minute per client address                             |
+| `POST /v1/invitations/accept` | 5 per 15 minutes per invitation, from any address            |
+
+The per-invitation bucket bounds password guesses against an existing account that an invitation names, even from rotating addresses. Lookup and accept are counted per client address, so people accepting invitations from behind one office NAT share that budget; onboarding more than ten people in the same minute from one address may need a retry.
+
+### Document and import rate limits
+
+Requests that carry or return whole files are capped per signed-in user, from any address, so a script or a loop cannot hold the API's memory. The limits are fixed in code (`apps/api/src/routes/document-rate-limits.ts` and `apps/api/src/routes/employee-import.ts`) and answer like the invitation limits (`429`, `RATE_LIMIT_EXCEEDED`, `Retry-After`). They run after the session check and before the body is read, so an invalid request still counts.
+
+| Request                                   | Limit                                                    |
+| ----------------------------------------- | -------------------------------------------------------- |
+| `POST /v1/documents`                      | 30 per minute per user                                   |
+| `GET /v1/documents/:id/download`          | 120 per minute per user                                  |
+| `POST /v1/documents/payslips/bulk`        | 20 per minute per user (up to 100 files each)            |
+| `POST /v1/documents/templates/:id/render` | 30 per minute per user, previews and saved renders alike |
+| `POST /v1/employees/import`               | 10 per minute per user, dry runs included                |
+
+The web app sends a bulk payslip upload in batches of up to 100 files, once as a dry run and once to publish, so the bulk limit covers checking and publishing about 1 000 payslips within one minute. A run that hits the limit stops with a message saying how many payslips were already published.
+
+### Export and webhook test rate limits
+
+Exports that read a whole data set, and the webhook test that makes an outbound request, are capped the same way: per signed-in user, from any address, after the session check and before the request is validated or permissions are checked (`429`, `RATE_LIMIT_EXCEEDED`, `Retry-After`). The limits are fixed in code, next to each route.
+
+| Request                                                                  | Limit                                         |
+| ------------------------------------------------------------------------ | --------------------------------------------- |
+| `GET /v1/reports/headcount/export` and `GET /v1/reports/gestoria/export` | 10 per minute per user, both counted together |
+| `GET /v1/employees/:id/dsr-export`                                       | 5 per minute per user                         |
+| `POST /v1/webhooks/:id/test`                                             | 10 per minute per user                        |
+
+The on-screen headcount report (`GET /v1/reports/headcount`) is not limited. A webhook test refused by the limit sends nothing.
+
+### Request body size
+
+The API refuses an oversized request body with `413 Payload Too Large` (an `application/problem+json` body with the code `PAYLOAD_TOO_LARGE`) before it checks the session or reads the body. The limits are fixed in code (`apps/api/src/middleware/body-limit.ts`):
+
+| Request                            | Limit                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `POST /v1/documents`               | 20 MiB + 64 KiB: a 15 MiB file encoded as base64 (4 bytes per 3) plus room for the JSON |
+| `POST /v1/documents/payslips/bulk` | 50 MiB                                                                                  |
+| `POST /v1/employees/import`        | 5 MiB                                                                                   |
+| Every other request                | 1 MiB                                                                                   |
+
+The upload limit is derived from the 15 MiB document limit, so the two cannot drift apart. A body sent without `Content-Length` (chunked) is counted while it arrives and refused as soon as it passes the limit. The bundled `infra/compose/Caddyfile.example` also caps `/v1/*` bodies at the proxy (`request_body { max_size 60MB }`), so oversized bodies stop before they reach the API. If you use another proxy, you may set a similar limit; it must not be smaller than 50 MiB, or bulk payslip uploads fail at the proxy.
+
+### Document uploads
+
+Uploads are base64 inside JSON. Before a file is decoded, the API checks the base64 is well formed (standard alphabet, padded, no whitespace; otherwise `400 INVALID_BASE64`) and computes the decoded size from the string length, so a file over 15 MiB is refused (`400 FILE_VALIDATION_ERROR`) without being decoded. After decoding, the API reads the file's first bytes (and, for DOCX, the ZIP directory) to find its real type. A type outside the allowlist (PDF, PNG, JPEG, WebP, DOCX), or content that does not match the declared type (for example a renamed `.txt` sent as `application/pdf`), is refused with `415 Unsupported Media Type` and the code `UNSUPPORTED_MEDIA_TYPE`. Nothing is stored for a refused file. The stored type is always the detected one; aliases such as `image/jpg` are accepted and stored as `image/jpeg`.
+
+A bulk payslip request takes at most 100 files. Each file goes through the same checks; a file that fails is listed in the report with the status `rejected` and its reason, counts as unmatched, and is not stored, while the valid files in the same request are processed.
+
+The web app applies the same size and type rules before it reads a file, so an oversized or unsupported file is refused in the browser without being sent, and it shows a specific message for each refusal the API returns (413, 415, 429 and file validation errors). For bulk payslips it splits the selected files into several requests, each within the 100-file and 50 MiB limits; the limits it uses come from `@librehr/contracts`, the same package the API reads them from.
+
+### Request logs
+
+The API writes one JSON line per request to stdout (pino; set the level with `LOG_LEVEL`). Each line carries the request id, method, status, duration and the **route template** the request matched, for example `/v1/invitations/:token`, never the raw path: path parameters can be bearer credentials (the invitation token) or record ids. A request that matched no route is logged with the path `unmatched`. Unexpected 500 errors are logged the same way, with only the error class and driver code. As a second safeguard the logger censors any field named `authorization`, `cookie`, `token` or `password` (top level or one level down) as `[redacted]`.
+
+The `instance` field of an error response still echoes the caller's own request path back to the caller. Your reverse proxy keeps its own access log: the bundled Caddyfile does not enable one, but if you turn it on, URLs such as `/invite/<token>` and `/v1/invitations/<token>` will appear in it, so restrict or filter that log.
 
 ### Outbound webhooks and proxies
 
@@ -305,6 +393,56 @@ Webhook deliveries only go to public `https://` addresses. The API resolves the 
 By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a proxy would resolve the hostname again and could reach an address that was never checked. If your network only allows egress through a proxy, open direct outbound HTTPS (port 443) from the API container to your webhook receivers, or webhook deliveries will fail.
 
 `WEBHOOKS_ALLOW_PRIVATE=true` (development only, refused in production) also allows `http://` and private addresses; the connection is still pinned to the address resolved before sending.
+
+### Rotating the encryption key
+
+Every encrypted value names the id of the key that wrapped it, so you can
+replace `ENVELOPE_MASTER_KEY` without losing data:
+
+1. Generate a new key (`openssl rand -base64 32`) and back it up with the old one.
+2. Move the old key to `ENVELOPE_PREVIOUS_KEYS` under its current id, for
+   example `ENVELOPE_PREVIOUS_KEYS=v1:<old key>`.
+3. Set `ENVELOPE_MASTER_KEY` to the new key and `ENVELOPE_KEY_ID` to a new id
+   (for example `v2`), then restart the API.
+
+New values are encrypted under the new key; values under a previous key keep
+decrypting. Keep every previous key until all values have been re-encrypted
+under the active key; until then, removing it makes those values unreadable.
+A key id is 1-32 letters, digits, `.`, `_` or `-`, and a key in the list must
+not contain a comma.
+
+4. Re-encrypt the stored values under the new key. Take a backup first, then
+   preview and run the rewrap command in the API container (it uses the
+   container's `DATABASE_MIGRATION_URL`, the owner role, and its keys):
+
+   ```bash
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts --dry-run
+   docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts
+   ```
+
+   From a source checkout, run `pnpm --filter @librehr/api crypto:rewrap`
+   (add `-- --dry-run` to preview) with the same environment.
+
+5. When the run reports `failed: 0` for every column, remove the old key from
+   `ENVELOPE_PREVIOUS_KEYS` and restart the API.
+
+The command rewrites national ids, IBANs, SSO client secrets and two-factor
+secrets that are version 1 envelopes, version 2 envelopes under a key other
+than the active one, or legacy plaintext (SSO client secrets and two-factor
+secrets written before encryption) as version 2 under the active key. Values
+already current are not touched, so a second run changes nothing. It works one
+organization at a time under Row-Level Security, then the users' two-factor
+secrets, in batches; a value saved by the API while it runs is never
+overwritten. It logs counts, table and column names and row ids, never
+values, and writes one `crypto.rewrap` audit entry with the counts for each
+organization where it rewrote or failed to read something. `--dry-run` reads
+and decrypts everything and writes nothing.
+
+A value it cannot decrypt (its key is not configured, or it was copied from
+another row) is left unchanged, logged as a warning with its table, column and
+row id, and makes the command exit with status 1. Find the key it was written
+under before removing any previous key. Uploaded document files are not
+rewrapped yet.
 
 ## 2a. Editions and licence key
 

@@ -7,6 +7,7 @@ import {
   parsePatScopes,
 } from "@librehr/contracts";
 import { withTenant, TokenRepository, AuditRepository } from "@librehr/db";
+import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 
 export function createTokenRoutes(sql: Sql) {
@@ -41,22 +42,12 @@ export function createTokenRoutes(sql: Sql) {
   router.post("/tokens", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    const body = await c.req.json();
-    const parsed = CreatePersonalAccessTokenSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        createProblemDetails({
-          status: 422,
-          title: "Validation Error",
-          detail: "Invalid token creation payload",
-          code: "VALIDATION_ERROR",
-        }),
-        422,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const input = await parseJsonBody(c, CreatePersonalAccessTokenSchema, {
+      status: 422,
+      detail: "Invalid token creation payload",
+    });
 
-    const { name, scopes, expiresInDays } = parsed.data;
+    const { name, scopes, expiresInDays } = input;
     const expiresAt = expiresInDays
       ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
       : null;
@@ -105,7 +96,9 @@ export function createTokenRoutes(sql: Sql) {
   // 3. DELETE /tokens/:id - Revoke a PAT
   router.delete("/tokens/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const id = c.req.param("id");
+    const { id } = parseParams(c, IdParamSchema, {
+      detail: "Token not found or not owned by user",
+    });
 
     const deleted = await withTenant(
       sql,

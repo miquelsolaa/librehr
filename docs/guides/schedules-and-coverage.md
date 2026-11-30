@@ -10,6 +10,23 @@ Schedule assignments are effective-dated. This first version rejects a new assig
 
 Coverage and schedule changes are recorded in the audit log. Authorization is enforced by the API. Work-time reporting still has known timezone and period-boundary limitations and should not be treated as a complete payroll export; see the redesign plan for outstanding report work.
 
+## Blackout periods (LEA-007)
+
+A blackout period blocks new leave requests on its dates. Without a department it applies to the whole organization; with one it applies to that department's primary and active secondary members.
+
+- **Org-wide blackouts** are created and removed by administrators (`org.write`).
+- **Department blackouts** are created and removed by administrators, or by a manager (approve scope beyond self) who is that department's lead. The lead is set when the department is created (`leadEmployeeId` on `POST /v1/org/departments`); changing it later is not yet available in the API or the settings screen. Leading a department gives an employee-role user no blackout rights.
+- `POST /v1/leave/blackouts` creates one (`endDate` on or after `startDate`) and `DELETE /v1/leave/blackouts/{id}` removes one. Both are audited with ids and dates; a department or blackout of another organization gets the same 404 as an unknown id.
+
+## Approval delegations (LEA-008)
+
+A manager who will be away can let a colleague decide their team's leave requests for a date range. A delegation hands over approve power, so the rules are:
+
+- Only a role that approves leave for others (`leave.request.approve` beyond self: administrators and managers) can create one with `POST /v1/leave/delegations`. Employees and auditors get 403, even when they are someone's manager of record.
+- The delegate must be another employee of the same organization: yourself gets `422 SELF_DELEGATION`; an unknown id or one of another organization gets `404 DELEGATE_NOT_FOUND`. `endDate` must be on or after `startDate`.
+- A delegation counts only while the delegating employee's current role still approves for others. It is checked when a request is decided and when the approvals inbox is built, so a downgraded manager's delegations stop working without being deleted. Delegations never cover time corrections.
+- Creation is audited with ids and dates only (the free-text reason is not copied into the audit log).
+
 # Manager access to time records
 
 Managers can view and export time records for their direct reports (TIM-004).
