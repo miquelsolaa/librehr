@@ -24,8 +24,11 @@ COPY --from=builder --chown=worker:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=worker:nodejs /app/packages ./packages
 COPY --from=builder --chown=worker:nodejs /app/apps/worker ./apps/worker
 
-# The worker has no HTTP port; check that the node process (PID 1) is alive.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["node", "-e", "process.kill(1, 0)"]
+# The worker has no HTTP port. Every 30 s it checks Postgres and pg-boss and,
+# when both answer, touches a heartbeat file (src/lib/heartbeat.ts); the probe
+# only checks that file is under 90 s old. The start period covers start-up,
+# which writes the first heartbeat after every queue is registered.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD ["node", "apps/worker/healthcheck.mjs"]
 
-CMD ["node", "--import", "tsx", "apps/worker/src/index.ts"]
+CMD ["node", "--import", "tsx", "apps/worker/src/main.ts"]

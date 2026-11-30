@@ -7,6 +7,7 @@ import {
   SCHEDULER_MAX_GRACE_MINUTES,
   type ScheduledJob,
 } from "@librehr/core";
+import { DEFAULT_HEARTBEAT_FILE } from "./lib/heartbeat.js";
 
 /** Local-only defaults. Never applied when NODE_ENV=production. */
 const DEV_DEFAULTS = {
@@ -86,6 +87,9 @@ const RawEnvSchema = z.object({
     (v) => (v === "" ? undefined : v),
     z.coerce.number().int().min(1).max(1024).default(100),
   ),
+  // Liveness file read by the container healthcheck (healthcheck.mjs reads
+  // the same variable); see src/lib/heartbeat.ts.
+  WORKER_HEARTBEAT_FILE: optionalString,
 });
 
 export interface SmtpConfig {
@@ -119,6 +123,8 @@ export interface WorkerEnv {
     /** Exports larger than this fail instead of being stored. */
     maxFileBytes: number;
   };
+  /** File touched on each successful liveness check (container healthcheck). */
+  HEARTBEAT_FILE: string;
 }
 
 function isPostgresUrl(url: string): boolean {
@@ -262,5 +268,6 @@ export function loadWorkerEnv(
       fileTtlHours: parsed.TIME_EXPORT_FILE_TTL_HOURS,
       maxFileBytes: parsed.TIME_EXPORT_MAX_FILE_MB * 1024 * 1024,
     },
+    HEARTBEAT_FILE: parsed.WORKER_HEARTBEAT_FILE ?? DEFAULT_HEARTBEAT_FILE,
   };
 }
