@@ -48,8 +48,9 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   },
   {
     reason:
-      "First-run bootstrap: creates the first organization and admin, rate " +
-      "limited per IP (password-creation, email-verification suites).",
+      "First-run bootstrap: creates the first organization and admin, gated " +
+      "by the setup token and rate limited per IP (setup-wizard, " +
+      "password-creation, email-verification suites).",
     public: true,
     routes: ["POST /v1/org/setup-wizard"],
   },

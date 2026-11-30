@@ -55,6 +55,9 @@ const FILE_SECRETS = [
   "TIME_CHAIN_KEY",
 ] as const;
 
+/** Optional secrets that also accept `<NAME>_FILE`; they have no default. */
+const OPTIONAL_FILE_SECRETS = ["SETUP_TOKEN"] as const;
+
 const DEV_SECRET_VALUES: Record<(typeof FILE_SECRETS)[number], string> = {
   BETTER_AUTH_SECRET: DEV_BETTER_AUTH_SECRET,
   ENVELOPE_MASTER_KEY: DEV_ENVELOPE_MASTER_KEY,
@@ -201,6 +204,14 @@ const RawEnvSchema = z
     ENVELOPE_LEGACY_DERIVED_KEY: booleanFlag,
     SESSION_SECRET: secret(DEV_SESSION_SECRET),
     TIME_CHAIN_KEY: secret(DEV_TIME_CHAIN_KEY),
+    // ORG-001: overrides the setup token derived from SESSION_SECRET.
+    SETUP_TOKEN: z.preprocess(
+      (v) => (typeof v === "string" ? v.trim() || undefined : v),
+      z
+        .string()
+        .min(32, { message: "must be at least 32 characters" })
+        .optional(),
+    ),
     SMTP_HOST: z.string().default("localhost"),
     SMTP_PORT: z.coerce.number().default(1025),
     SMTP_USER: optionalString,
@@ -349,6 +360,7 @@ export interface ApiEnv {
   ENVELOPE_LEGACY_DERIVED_KEY: boolean;
   SESSION_SECRET: string;
   TIME_CHAIN_KEY: string;
+  SETUP_TOKEN?: string | undefined;
   SMTP_HOST: string;
   SMTP_PORT: number;
   SMTP_USER?: string | undefined;
@@ -375,7 +387,7 @@ function resolveFileSecrets(
   input: Record<string, string | undefined>,
 ): Record<string, string | undefined> {
   const resolved = { ...input };
-  for (const key of FILE_VALUES) {
+  for (const key of [...FILE_VALUES, ...OPTIONAL_FILE_SECRETS]) {
     const filePath = input[`${key}_FILE`];
     if (!filePath) continue;
     if (!fs.existsSync(filePath)) {
@@ -417,6 +429,7 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     ENVELOPE_LEGACY_DERIVED_KEY: parsed.ENVELOPE_LEGACY_DERIVED_KEY,
     SESSION_SECRET: parsed.SESSION_SECRET,
     TIME_CHAIN_KEY: parsed.TIME_CHAIN_KEY,
+    ...(parsed.SETUP_TOKEN ? { SETUP_TOKEN: parsed.SETUP_TOKEN } : {}),
     SMTP_HOST: parsed.SMTP_HOST,
     SMTP_PORT: parsed.SMTP_PORT,
     ...(parsed.SMTP_USER ? { SMTP_USER: parsed.SMTP_USER } : {}),

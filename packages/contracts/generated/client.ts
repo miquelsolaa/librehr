@@ -431,9 +431,11 @@ export class LibreHrApiClient {
     });
   }
 
-  async runSetupWizard(data: SetupWizardRequest): Promise<{ success: boolean; organizationId: string }> {
+  // ORG-001: the operator's setup token travels in a header, not the body.
+  async runSetupWizard(data: SetupWizardRequest, setupToken: string): Promise<{ success: boolean; organizationId: string }> {
     return this.request<{ success: boolean; organizationId: string }>('/v1/org/setup-wizard', {
       method: 'POST',
+      headers: { 'X-Setup-Token': setupToken },
       body: JSON.stringify(data),
     });
   }

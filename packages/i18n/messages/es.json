@@ -543,7 +543,13 @@
     "adminPasswordHint": "Mínimo 8 caracteres. No reutilices una contraseña.",
     "alreadyCompletedTitle": "La configuración ya se ha completado",
     "alreadyCompletedDescription": "Esta instancia de LibreHR ya tiene una organización. Inicia sesión con tu cuenta o pide a un administrador que te invite.",
-    "goToSignIn": "Ir a iniciar sesión"
+    "goToSignIn": "Ir a iniciar sesión",
+    "setupToken": "Token de configuración",
+    "setupTokenHint": "El operador del servidor lo obtiene con el comando setup-token. Protege esta página hasta que se complete la configuración.",
+    "setupTokenGuide": "Cómo obtener el token de configuración",
+    "showSetupToken": "Mostrar el token de configuración",
+    "setupTokenRequired": "Introduce el token de configuración.",
+    "setupTokenInvalid": "El token de configuración no es válido. Compruébalo con el operador del servidor y vuelve a intentarlo."
   },
   "invitations": {
     "title": "Aceptar Invitación",

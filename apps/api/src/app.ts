@@ -79,13 +79,14 @@ import { communityLicense } from "./extensions/community.js";
 import type { ApiExtension } from "./extensions/types.js";
 import { requireAuth } from "./middleware/auth.js";
 import { AppError } from "./errors/index.js";
-import type { LicenseState } from "@librehr/contracts";
+import { SETUP_TOKEN_HEADER, type LicenseState } from "@librehr/contracts";
 import { createCorsOriginMatcher } from "./lib/cors-origin.js";
 import type { HostResolver } from "./lib/outbound-url.js";
 import type { OutboundSender } from "./lib/outbound-request.js";
 import { createOidcHttpClient, type OidcHttpClient } from "./lib/oidc-http.js";
 import { createCompleteSignIn } from "./lib/complete-sign-in.js";
 import { challengeSecret } from "./lib/two-factor-challenge.js";
+import { resolveSetupToken } from "./lib/setup-token.js";
 import { createRateLimiter } from "./middleware/rate-limit.js";
 import { UserRepository } from "@librehr/db";
 import {
@@ -109,6 +110,11 @@ export interface AppDependencies {
   storagePort?: StoragePort | undefined;
   /** From the validated env; 2FA challenges are refused without it. */
   sessionSecret?: string | undefined;
+  /**
+   * The operator's SETUP_TOKEN override (ORG-001). Unset derives the token
+   * from `sessionSecret`; with neither, the setup wizard stays closed.
+   */
+  setupToken?: string | undefined;
   /**
    * HMAC key of the time-event chain (TIM-002), from the validated env.
    * Required in production; tests and local runs fall back to the dev key.
@@ -250,6 +256,7 @@ export function createApp(deps: AppDependencies) {
         "Authorization",
         "X-Request-ID",
         "X-Tenant-ID",
+        SETUP_TOKEN_HEADER,
       ],
       exposeHeaders: [
         "Content-Length",
@@ -355,6 +362,10 @@ export function createApp(deps: AppDependencies) {
     "/v1",
     createSetupRoutes(deps.sql, {
       rateLimitStore,
+      setupToken: resolveSetupToken({
+        setupToken: deps.setupToken,
+        sessionSecret: deps.sessionSecret,
+      }),
       trustProxy: deps.trustProxy,
       mailPort: deps.mailPort,
       appUrl: config.appUrl,

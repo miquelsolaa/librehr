@@ -4,6 +4,7 @@ import { runMigrations } from "@librehr/db/migrate";
 import type { AuthUser } from "@librehr/contracts";
 import type { AuthPort } from "../src/ports/auth.js";
 import { createApp } from "../src/app.js";
+import { TEST_SETUP_TOKEN, setupTokenHeaders } from "./support/setup-token.js";
 
 const org = "10000000-0000-0000-0000-000000000301";
 const admin: AuthUser = {
@@ -40,7 +41,12 @@ describe("typed route errors against Postgres", () => {
     await runMigrations(db.connectionString);
     await db.sql`INSERT INTO organizations (id, name, slug) VALUES (${org}, 'Errors', 'route-errors-test')`;
     await db.sql`INSERT INTO users (id, email, name) VALUES (${admin.id}, ${admin.email}, ${admin.name})`;
-    app = createApp({ sql: await db.appSql(), authPort: auth });
+    app = createApp({
+      sql: await db.appSql(),
+      authPort: auth,
+      // The setup wizard checks its token before it reads the body.
+      setupToken: TEST_SETUP_TOKEN,
+    });
   }, 30000);
   afterAll(async () => {
     if (db) await db.close();
@@ -52,6 +58,7 @@ describe("typed route errors against Postgres", () => {
       headers: {
         Authorization: "Bearer admin",
         "Content-Type": "application/json",
+        ...setupTokenHeaders,
       },
       ...(body === undefined ? {} : { body }),
     });

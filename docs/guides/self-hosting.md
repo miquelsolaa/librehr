@@ -109,7 +109,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    | `LIBREHR_APP_PASSWORD`    | yes      | `librehr_app` role: runtime role, always bound by Row-Level Security (hex)                                                        |
    | `LIBREHR_WORKER_PASSWORD` | yes      | `librehr_worker` role: runtime role for worker job handlers; inherits `librehr_app` plus a few export grants, bound by RLS (hex)  |
    | `BETTER_AUTH_SECRET`      | yes      | Validated at startup (unique, 32+ characters) but not used by the current release                                                 |
-   | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges                                                                                               |
+   | `SESSION_SECRET`          | yes      | Signs two-factor sign-in challenges; the first-run setup token is derived from it                                                 |
+   | `SETUP_TOKEN`             | no       | Your own first-run setup token (32+ characters) instead of the derived one; see [First-run setup token](#first-run-setup-token)   |
    | `ENVELOPE_MASTER_KEY`     | yes      | Encrypts sensitive fields at rest. **Back it up: losing it loses that data**                                                      |
    | `ENVELOPE_KEY_ID`         | no       | Id of the active `ENVELOPE_MASTER_KEY`, stored with each encrypted value (default `v1`); change it only to rotate                 |
    | `ENVELOPE_PREVIOUS_KEYS`  | no       | Rotated-out keys as `id:key,id:key`; they only decrypt. See [key rotation](#rotating-the-encryption-key)                          |
@@ -132,8 +133,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    reading it, then rotates (see [upgrading.md](upgrading.md)).
 
    The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
-   or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets and the
-   previous-key list, to use Docker secrets instead of plain
+   or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets, the
+   previous-key list and `SETUP_TOKEN`, to use Docker secrets instead of plain
    environment variables. The bundled compose file passes plain variables;
    adapt it if you switch to `_FILE`.
 
@@ -167,13 +168,73 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
 4. **Verify installation:**
    Only Caddy publishes ports; the web app and API are reached through it.
    Visit `APP_URL` or check system health:
+
    ```bash
    curl https://hr.example.com/healthz
    ```
+
    `docker compose -f infra/compose/docker-compose.yml ps` should show
    `postgres`, `api`, `worker` and `web` as `healthy`. CI starts this same
    compose file with freshly built images on every change to the images
    (the "Compose smoke test" job in `.github/workflows/ci.yml`).
+
+5. **Run the setup wizard:** print the setup token (below), open
+   `APP_URL/setup` and enter it with your organization and administrator
+   details.
+
+### First-run setup token
+
+The setup wizard (`/setup`, `ORG-001`) creates the first organization and its
+administrator. It is reachable as soon as the stack is up, so the API only
+accepts it from someone holding the instance's **setup token**: an attacker
+who finds a fresh instance first cannot claim it. Print the token on the
+server:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api \
+  node --import tsx apps/api/src/cli/setup-token.ts
+```
+
+From a source checkout (`pnpm dev`), run `pnpm --filter @librehr/api setup-token`.
+
+- The token is derived from `SESSION_SECRET` (an HMAC, so the secret cannot
+  be recovered from it). Every API replica computes the same value and
+  nothing is stored. Changing `SESSION_SECRET` before setup changes the
+  token; print it again.
+- To choose the token yourself, set `SETUP_TOKEN` (or `SETUP_TOKEN_FILE`) to
+  a value of at least 32 characters, for example `openssl rand -base64 32`.
+  It replaces the derived token.
+- The token is never written to the logs. While no organization exists the
+  API logs a warning that tells you to run the command above, nothing more.
+- The wizard sends the token in the `X-Setup-Token` header. A missing or
+  wrong token gets 403 `SETUP_TOKEN_INVALID`, and every attempt counts
+  against the setup rate limit (10 per client IP per 15 minutes). The audit
+  entry of the setup records that a valid token was used, never the token.
+- Once an organization exists the wizard is closed for good (409
+  `SETUP_ALREADY_COMPLETED`), even with the right token. The token then has
+  no use; you can remove `SETUP_TOKEN` from your environment.
+- The API refuses every setup attempt if it has neither `SESSION_SECRET` nor
+  `SETUP_TOKEN`; production cannot start without `SESSION_SECRET` anyway.
+
+Optionally, you can also keep the wizard off the internet until setup is done,
+for example by allowing `/v1/org/setup-wizard` only from your own network in
+the Caddyfile. This is not needed for safety (the token is enough), and it
+blocks finishing setup from elsewhere:
+
+```caddyfile
+handle /v1/* {
+    @setup_remote {
+        path /v1/org/setup-wizard
+        not remote_ip 203.0.113.0/24
+    }
+    # Caddy runs respond before reverse_proxy inside one handle block.
+    respond @setup_remote 403
+    reverse_proxy api:3001
+}
+```
+
+This replaces the `handle /v1/*` block of `Caddyfile.example`; put your own
+address or network in place of the example range.
 
 ### Public URLs and the reverse proxy
 

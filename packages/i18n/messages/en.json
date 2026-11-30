@@ -543,7 +543,13 @@
     "adminPasswordHint": "At least 8 characters. Do not reuse a password.",
     "alreadyCompletedTitle": "Setup already completed",
     "alreadyCompletedDescription": "This LibreHR instance already has an organization. Sign in with your account, or ask an administrator to invite you.",
-    "goToSignIn": "Go to sign in"
+    "goToSignIn": "Go to sign in",
+    "setupToken": "Setup token",
+    "setupTokenHint": "The server operator prints it with the setup-token command. It protects this page until setup is complete.",
+    "setupTokenGuide": "How to get the setup token",
+    "showSetupToken": "Show setup token",
+    "setupTokenRequired": "Enter the setup token.",
+    "setupTokenInvalid": "The setup token is not valid. Check it with the server operator and try again."
   },
   "invitations": {
     "title": "Accept Invitation",

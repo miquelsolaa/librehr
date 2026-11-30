@@ -543,7 +543,13 @@
     "adminPasswordHint": "Com a mínim 8 caràcters. No reutilitzis una contrasenya.",
     "alreadyCompletedTitle": "La configuració ja s'ha completat",
     "alreadyCompletedDescription": "Aquesta instància de LibreHR ja té una organització. Inicia sessió amb el teu compte o demana a un administrador que et convidi.",
-    "goToSignIn": "Anar a iniciar sessió"
+    "goToSignIn": "Anar a iniciar sessió",
+    "setupToken": "Token de configuració",
+    "setupTokenHint": "L'operador del servidor l'obté amb l'ordre setup-token. Protegeix aquesta pàgina fins que es completi la configuració.",
+    "setupTokenGuide": "Com obtenir el token de configuració",
+    "showSetupToken": "Mostra el token de configuració",
+    "setupTokenRequired": "Introdueix el token de configuració.",
+    "setupTokenInvalid": "El token de configuració no és vàlid. Comprova'l amb l'operador del servidor i torna-ho a provar."
   },
   "invitations": {
     "title": "Acceptar Invitació",

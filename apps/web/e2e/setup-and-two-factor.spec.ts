@@ -6,13 +6,18 @@ const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const USER_ID = "00000000-0000-4000-8000-000000000004";
 const VALID_CODE = "123456";
+const SETUP_TOKEN = "sample-setup-token-for-e2e-0123456789";
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
 }
 
-async function fillSetupWizard(page: Page): Promise<void> {
+async function fillSetupWizard(
+  page: Page,
+  token: string = SETUP_TOKEN,
+): Promise<void> {
+  await page.getByLabel("Setup token", { exact: true }).fill(token);
   await page.getByLabel("Organization name").fill("Example Org");
   await page.getByLabel("Administrator full name").fill("Sample Admin");
   await page.getByLabel("Administrator email").fill("admin@example.invalid");
@@ -33,6 +38,107 @@ test.describe("setup wizard (AUTH-002)", () => {
     await expect(password).toHaveAttribute("type", "password");
     await expect(password).toHaveAttribute("autocomplete", "new-password");
     await expect(page.getByLabel("Organization name")).toHaveValue("");
+    const token = page.getByLabel("Setup token", { exact: true });
+    await expect(token).toHaveValue("");
+    await expect(token).toHaveAttribute("type", "password");
+  });
+
+  test("sends the setup token as a header and goes to sign in (ORG-001)", async ({
+    page,
+  }) => {
+    let header: string | null = null;
+    let submitted: Record<string, unknown> = {};
+    await mockRoute(page, "**/v1/org/setup-wizard", async (route) => {
+      header = route.request().headers()["x-setup-token"] ?? null;
+      submitted = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 200,
+        json: { success: true, organizationId: ORG_ID },
+      });
+    });
+    await page.goto("/en/setup");
+    await expectNoAxeViolations(page);
+    const token = page.getByLabel("Setup token", { exact: true });
+    await token.fill(SETUP_TOKEN);
+    const toggle = page.getByRole("button", { name: "Show setup token" });
+    await toggle.click();
+    await expect(token).toHaveAttribute("type", "text");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.click();
+    await expect(token).toHaveAttribute("type", "password");
+
+    await fillSetupWizard(page);
+    await page
+      .getByRole("button", { name: "Finish Setup & Launch LibreHR" })
+      .click();
+    await expect(page).toHaveURL(/\/en\/sign-in/);
+    expect(header).toBe(SETUP_TOKEN);
+    // The token never travels in the body.
+    expect(JSON.stringify(submitted)).not.toContain(SETUP_TOKEN);
+  });
+
+  test("asks for the token before leaving the first step", async ({ page }) => {
+    await page.goto("/en/setup");
+    await page.getByLabel("Organization name").fill("Example Org");
+    await page.getByLabel("Administrator email").fill("admin@example.invalid");
+    await page.getByLabel("Administrator password").fill("sample-password-1");
+    // Bypass native validation to reach the page's own check.
+    await page.locator("form").evaluate((form) => {
+      (form as HTMLFormElement).noValidate = true;
+    });
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "Enter the setup token." }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Legal company name")).toHaveCount(0);
+  });
+
+  test("a wrong setup token returns to the token field with a translated error", async ({
+    page,
+  }) => {
+    await mockRoute(page, "**/v1/org/setup-wizard", (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: "application/problem+json",
+        json: {
+          type: "about:blank",
+          title: "Forbidden",
+          status: 403,
+          code: "SETUP_TOKEN_INVALID",
+        },
+      }),
+    );
+    await page.goto("/ca/setup");
+    await page
+      .getByLabel("Token de configuració", { exact: true })
+      .fill("wrong-token");
+    await page.getByLabel("Nom de l'organització").fill("Example Org");
+    await page.getByLabel("Nom de l'administrador").fill("Sample Admin");
+    await page
+      .getByLabel("Correu de l'administrador")
+      .fill("a@example.invalid");
+    await page
+      .getByLabel("Contrasenya de l'administrador")
+      .fill("sample-password-1");
+    await page.getByRole("button", { name: "Següent" }).click();
+    await page.getByLabel("Raó social de l'empresa").fill("Example S.L.");
+    await page.getByLabel("CIF / NIF de l'empresa").fill("TEST-ID");
+    await page
+      .getByLabel("Nom del centre de treball principal")
+      .fill("Oficina");
+    await page.getByLabel("Ciutat").fill("Example City");
+    await page.getByRole("button", { name: "Següent" }).click();
+    await page.getByRole("button", { name: /Finalitza/ }).click();
+
+    await expect(
+      page.getByRole("alert").filter({
+        hasText: "El token de configuració no és vàlid.",
+      }),
+    ).toBeVisible();
+    const token = page.getByLabel("Token de configuració", { exact: true });
+    await expect(token).toHaveAttribute("aria-invalid", "true");
+    await expect(token).toHaveValue("wrong-token");
+    await expectNoAxeViolations(page);
   });
 
   test("shows a sign-in path when setup was already completed", async ({
@@ -81,6 +187,9 @@ test.describe("setup wizard (AUTH-002)", () => {
       route.fulfill({ status: 500, json: { status: 500, title: "Error" } }),
     );
     await page.goto("/es/setup");
+    await page
+      .getByLabel("Token de configuración", { exact: true })
+      .fill(SETUP_TOKEN);
     await page.getByLabel("Nombre de la organización").fill("Example Org");
     await page.getByLabel("Nombre del administrador").fill("Sample Admin");
     await page.getByLabel("Correo del administrador").fill("a@example.invalid");

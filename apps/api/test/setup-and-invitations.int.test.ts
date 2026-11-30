@@ -7,6 +7,7 @@ import {
   isolatedRateLimitStore,
   memoryRateLimitStore,
 } from "./support/rate-limit.js";
+import { TEST_SETUP_TOKEN, setupTokenHeaders } from "./support/setup-token.js";
 import type { AuthPort, AuthSession } from "../src/ports/auth.js";
 import type { AuthUser, ProblemDetails } from "@librehr/contracts";
 
@@ -50,6 +51,7 @@ describe("Setup Wizard & Invitations API (ORG-001, AUTH-005)", () => {
         sql: await db.appSql(),
         rateLimitStore: isolatedRateLimitStore(await db.appSql()),
         authPort,
+        setupToken: TEST_SETUP_TOKEN,
       });
     }
   });
@@ -67,11 +69,12 @@ describe("Setup Wizard & Invitations API (ORG-001, AUTH-005)", () => {
           sql: {} as unknown as Sql,
           authPort,
           rateLimitStore: memoryRateLimitStore(),
+          setupToken: TEST_SETUP_TOKEN,
         });
 
     const res = await testApp.request("/v1/org/setup-wizard", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...setupTokenHeaders },
       body: JSON.stringify({
         orgName: "A", // min 2
         orgSlug: "Invalid Slug with spaces",

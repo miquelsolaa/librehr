@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Building2, Check, ArrowRight, ArrowLeft } from "lucide-react";
 import { Button, Input } from "@librehr/ui";
 import { apiClient } from "../../../../lib/api-client.js";
+import { SetupTokenField } from "@/components/setup-token-field";
 
 export default function SetupWizardPage() {
   const params = useParams();
@@ -20,6 +21,9 @@ export default function SetupWizardPage() {
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState("");
   const [alreadyCompleted, setAlreadyCompleted] = React.useState(false);
+  // ORG-001: sent as a header, never part of the form data.
+  const [setupToken, setSetupToken] = React.useState("");
+  const [tokenRejected, setTokenRejected] = React.useState(false);
   const completedHeading = React.useRef<HTMLHeadingElement>(null);
 
   // The submit button disappears with the form; keep keyboard and screen
@@ -68,6 +72,10 @@ export default function SetupWizardPage() {
 
   const handleNextStep1 = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!setupToken) {
+      setError(t("setupTokenRequired"));
+      return;
+    }
     if (
       !formData.orgName ||
       !formData.orgSlug ||
@@ -101,30 +109,39 @@ export default function SetupWizardPage() {
     setSubmitting(true);
     setError("");
     try {
-      await apiClient.runSetupWizard({
-        orgName: formData.orgName,
-        orgSlug: formData.orgSlug,
-        adminName: formData.adminName,
-        adminEmail: formData.adminEmail,
-        adminPassword: formData.adminPassword,
-        defaultLocale: formData.defaultLocale,
-        timezone: formData.timezone,
-        legalEntityName: formData.legalEntityName,
-        legalEntityCif: formData.legalEntityCif,
-        locationName: formData.locationName,
-        locationCity: formData.locationCity,
-        locationRegion: formData.locationRegion,
-      });
+      await apiClient.runSetupWizard(
+        {
+          orgName: formData.orgName,
+          orgSlug: formData.orgSlug,
+          adminName: formData.adminName,
+          adminEmail: formData.adminEmail,
+          adminPassword: formData.adminPassword,
+          defaultLocale: formData.defaultLocale,
+          timezone: formData.timezone,
+          legalEntityName: formData.legalEntityName,
+          legalEntityCif: formData.legalEntityCif,
+          locationName: formData.locationName,
+          locationCity: formData.locationCity,
+          locationRegion: formData.locationRegion,
+        },
+        setupToken,
+      );
 
       router.push(`/${locale}/sign-in`);
     } catch (err) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? err.code
+          : undefined;
+      // A wrong token: back to the step that holds the field.
+      if (code === "SETUP_TOKEN_INVALID") {
+        setTokenRejected(true);
+        setStep(1);
+        setError(t("setupTokenInvalid"));
+        return;
+      }
       // The API refuses setup once an organization exists (409).
-      if (
-        typeof err === "object" &&
-        err !== null &&
-        "code" in err &&
-        err.code === "SETUP_ALREADY_COMPLETED"
-      ) {
+      if (code === "SETUP_ALREADY_COMPLETED") {
         setAlreadyCompleted(true);
         setFormData((prev) => ({ ...prev, adminPassword: "" }));
         return;
@@ -213,6 +230,15 @@ export default function SetupWizardPage() {
       {/* Step 1: Org & Admin */}
       {!alreadyCompleted && step === 1 && (
         <form onSubmit={handleNextStep1} className="space-y-4">
+          <SetupTokenField
+            value={setupToken}
+            invalid={tokenRejected}
+            onChange={(value) => {
+              setSetupToken(value);
+              setTokenRejected(false);
+            }}
+          />
+
           <div className="space-y-1.5">
             <label
               htmlFor="org-name"
