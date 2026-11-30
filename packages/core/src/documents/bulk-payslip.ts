@@ -11,7 +11,8 @@ export interface PayslipMatchResult {
   matchedEmployeeId: string | null;
   employeeName?: string | undefined;
   periodYearMonth?: string | undefined; // YYYY-MM
-  status: "matched" | "unmatched" | "ambiguous";
+  /** "rejected": the file failed size/type validation and is not stored. */
+  status: "matched" | "unmatched" | "ambiguous" | "rejected";
   error?: string | undefined;
 }
 
@@ -104,6 +105,41 @@ export function matchBulkPayslips(
     totalFiles: filenames.length,
     matchedCount,
     unmatchedCount,
+    matches,
+  };
+}
+
+/**
+ * Marks files that failed upload validation as rejected in a match report,
+ * so the dry run shows them and the commit skips them (DOC-005). Rejections
+ * are keyed by the file's index in the request; a rejected file counts as
+ * unmatched.
+ *
+ * @example
+ * const report = matchBulkPayslips(["a_12345678Z.pdf"], employees);
+ * rejectBulkPayslips(report, new Map([[0, "Unsupported file type"]]));
+ * // matches[0].status === "rejected", matchedCount === 0
+ */
+export function rejectBulkPayslips(
+  report: BulkPayslipReport,
+  rejections: ReadonlyMap<number, string>,
+): BulkPayslipReport {
+  const matches = report.matches.map((m, i): PayslipMatchResult => {
+    const error = rejections.get(i);
+    if (error === undefined) return m;
+    return {
+      filename: m.filename,
+      matchedEmployeeId: null,
+      periodYearMonth: m.periodYearMonth,
+      status: "rejected",
+      error,
+    };
+  });
+  const matchedCount = matches.filter((m) => m.status === "matched").length;
+  return {
+    totalFiles: report.totalFiles,
+    matchedCount,
+    unmatchedCount: matches.length - matchedCount,
     matches,
   };
 }

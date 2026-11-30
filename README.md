@@ -396,14 +396,15 @@ Follow these steps to set up a local development environment.
    refuses to start with them when `NODE_ENV=production`; for a production
    install follow [docs/guides/self-hosting.md](docs/guides/self-hosting.md).
 
-   The database is used through two roles:
+   The database is used through three roles:
 
-   | Variable                 | Role            | Used by                                               |
-   | ------------------------ | --------------- | ----------------------------------------------------- |
-   | `DATABASE_URL`           | `librehr_app`   | API requests; `NOBYPASSRLS`, always bound by RLS      |
-   | `DATABASE_MIGRATION_URL` | `librehr_owner` | Migrations, `db:seed`, and the worker (owns `pgboss`) |
+   | Variable                 | Role             | Used by                                                 |
+   | ------------------------ | ---------------- | ------------------------------------------------------- |
+   | `DATABASE_URL`           | `librehr_app`    | API requests; `NOBYPASSRLS`, always bound by RLS        |
+   | `DATABASE_MIGRATION_URL` | `librehr_owner`  | Migrations, `db:seed`, and the worker's pg-boss queue   |
+   | `WORKER_DATABASE_URL`    | `librehr_worker` | Worker job handlers; `NOBYPASSRLS`, always bound by RLS |
 
-   Neither role is a superuser or has `BYPASSRLS`. Existing installs: see
+   No role is a superuser or has `BYPASSRLS`. Existing installs: see
    [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
 4. **Start local infrastructure (Postgres 18, Mailpit, and an unused MinIO reserved for the planned S3 driver):**

@@ -42,7 +42,7 @@ describe("GET /v1/audit", () => {
     await log(b, b.report.employeeId);
     otherTenantEntry = b.report.employeeId;
     app = createApp({
-      sql: db.sql,
+      sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin, a.auditor, a.manager, a.report]),
     });
   }, 60000);

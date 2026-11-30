@@ -1,8 +1,5 @@
 import { z } from "zod";
-
-// Empty query values (`?actorId=`) have always meant "no filter".
-const optionalFilter = <S extends z.ZodTypeAny>(schema: S) =>
-  z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
+import { optionalFilter } from "./common.js";
 
 export const ListAuditLogQuerySchema = z.object({
   resourceType: optionalFilter(z.string().max(100)),

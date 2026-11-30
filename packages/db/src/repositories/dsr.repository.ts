@@ -1,5 +1,5 @@
 import type { TenantTx } from "../with-tenant.js";
-import { decryptEnvelope } from "../crypto/envelope.js";
+import { openColumn } from "../crypto/encrypted-columns.js";
 import {
   EmployeeRepository,
   type EmployeeProfile,
@@ -69,9 +69,21 @@ export function toDataSubjectEmployee(
   return {
     ...rest,
     nationalId: nationalIdEncrypted
-      ? decryptEnvelope(nationalIdEncrypted)
+      ? openColumn(nationalIdEncrypted, {
+          table: "employees",
+          column: "national_id_encrypted",
+          organizationId: employee.organizationId,
+          rowId: employee.id,
+        })
       : null,
-    iban: ibanEncrypted ? decryptEnvelope(ibanEncrypted) : null,
+    iban: ibanEncrypted
+      ? openColumn(ibanEncrypted, {
+          table: "employees",
+          column: "iban_encrypted",
+          organizationId: employee.organizationId,
+          rowId: employee.id,
+        })
+      : null,
   };
 }
 

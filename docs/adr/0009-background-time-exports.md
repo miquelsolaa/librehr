@@ -33,8 +33,9 @@ and the worker may run on different hosts and share only the database.
 3. **Outbox and dispatch.** `POST /v1/time/exports` only inserts a queued
    `time_exports` row (migration 0045). The worker's `time.export.dispatch`
    (every minute, independent of `SCHEDULER_ENABLED`) reads queued ids through
-   the `SECURITY DEFINER` function `librehr_queued_time_exports` (owner-only,
-   same pattern as ADR 0006) and enqueues `time.export` with ids only. The API
+   the `SECURITY DEFINER` function `librehr_queued_time_exports` (executable
+   only by `librehr_owner` and, since migration 0051, `librehr_worker`, the
+   role the worker's job handlers run as; same pattern as ADR 0006) and enqueues `time.export` with ids only. The API
    stays free of pg-boss; pickup takes up to a minute. `NOTIFY` is a possible
    later optimisation.
 4. **Storage.** The bytes of a ready export live in Postgres, in the

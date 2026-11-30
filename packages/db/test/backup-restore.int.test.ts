@@ -40,7 +40,11 @@ async function snapshot(sql: Sql): Promise<Record<string, unknown>> {
       c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls,
       array(SELECT format('%s:%s:%s', coalesce(pg_get_userbyid(nullif(a.grantee, 0)), 'PUBLIC'),
                           a.privilege_type, a.is_grantable)
-            FROM aclexplode(c.relacl) a ORDER BY 1) AS acl
+            -- NULL means the default ACL; pg_dump omits an explicit one that
+            -- equals it (0049's REVOKE leaves owner-only), so compare effective.
+            FROM aclexplode(coalesce(c.relacl, acldefault(
+              CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END::"char", c.relowner))) a
+            ORDER BY 1) AS acl
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = ANY(${SCHEMAS}) AND c.relkind IN ('r','p','v','m','S','f')
     ORDER BY 1`;
