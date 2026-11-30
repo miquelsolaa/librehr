@@ -5,6 +5,7 @@ import {
   createProblemDetails,
   CreateTimeCorrectionSchema,
   DecideTimeCorrectionSchema,
+  ListTimeCorrectionsQuerySchema,
 } from "@librehr/contracts";
 import {
   withTenant,
@@ -15,9 +16,14 @@ import {
   NotificationRepository,
   type TimeChainSigner,
 } from "@librehr/db";
-import { IdParamSchema, parseParams } from "../lib/validate.js";
+import {
+  IdParamSchema,
+  parseJsonBody,
+  parseParams,
+  parseQuery,
+} from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
-import { ConflictError } from "../errors/index.js";
+import { ConflictError, NotFoundError } from "../errors/index.js";
 import {
   assertNotSelfApproval,
   canDecideCorrection,
@@ -43,8 +49,10 @@ export function createTimeCorrectionRoutes(
   // 1. GET /time/corrections - List proposed corrections
   router.get("/time/corrections", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const requestedEmpId = c.req.query("employeeId");
-    const status = c.req.query("status");
+    const { employeeId: requestedEmpId, status } = parseQuery(
+      c,
+      ListTimeCorrectionsQuerySchema,
+    );
 
     const items = await withTenant(
       sql,
@@ -70,24 +78,7 @@ export function createTimeCorrectionRoutes(
   // 2. POST /time/corrections - Submit a forgotten clocking correction
   router.post("/time/corrections", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const body = await c.req.json().catch(() => null);
-    const parsed = CreateTimeCorrectionSchema.safeParse(body);
-
-    if (!parsed.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Bad Request",
-        detail: parsed.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_ERROR",
-        errors: parsed.error.issues.map((i) => ({
-          field: i.path.join("."),
-          message: i.message,
-        })),
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const data = await parseJsonBody(c, CreateTimeCorrectionSchema);
 
     const created = await withTenant(
       sql,
@@ -96,12 +87,24 @@ export function createTimeCorrectionRoutes(
         const emp = await employeeRepo.findByUserId(tx, user.id);
         if (!emp) return null;
 
+        // TIM-003: only the caller's own events can be corrected. A foreign
+        // tenant's, a colleague's and an unknown id get the same 404.
+        if (
+          data.refEventId &&
+          !(await timeRepo.findEventForEmployee(tx, data.refEventId, emp.id))
+        ) {
+          throw new NotFoundError({
+            code: "REF_EVENT_NOT_FOUND",
+            detail: "Referenced time event not found",
+          });
+        }
+
         const corr = await correctionRepo.create(tx, {
           employeeId: emp.id,
-          refEventId: parsed.data.refEventId,
-          proposedEventType: parsed.data.proposedEventType,
-          proposedOccurredAt: new Date(parsed.data.proposedOccurredAt),
-          reason: parsed.data.reason,
+          refEventId: data.refEventId,
+          proposedEventType: data.proposedEventType,
+          proposedOccurredAt: new Date(data.proposedOccurredAt),
+          reason: data.reason,
         });
 
         // Notify manager if assigned
@@ -111,7 +114,7 @@ export function createTimeCorrectionRoutes(
             await notificationRepo.create(tx, {
               userId: mgr.userId,
               title: "Timesheet Correction Request",
-              body: `${emp.firstName} ${emp.lastName} requested a timesheet correction (${parsed.data.proposedEventType}).`,
+              body: `${emp.firstName} ${emp.lastName} requested a timesheet correction (${data.proposedEventType}).`,
               category: "time_correction",
               link: "/approvals",
             });
@@ -159,20 +162,7 @@ export function createTimeCorrectionRoutes(
     const { id: correctionId } = parseParams(c, IdParamSchema, {
       detail: "Correction not found",
     });
-    const body = await c.req.json().catch(() => null);
-    const parsed = DecideTimeCorrectionSchema.safeParse(body);
-
-    if (!parsed.success) {
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Bad Request",
-        detail: parsed.error.issues.map((e) => e.message).join(", "),
-        code: "VALIDATION_ERROR",
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
+    const body = await parseJsonBody(c, DecideTimeCorrectionSchema);
 
     const result = await withTenant(
       sql,
@@ -209,7 +199,25 @@ export function createTimeCorrectionRoutes(
 
         let createdEventId: string | null = null;
 
-        if (parsed.data.decision === "approve") {
+        if (body.decision === "approve") {
+          // Re-check the reference: rows stored before the create-time check
+          // may name another employee's event or none at all, and approving
+          // them would make resolveCorrections fail for this employee's
+          // timesheet. Rejecting such a row stays possible.
+          const refValid = corr.refEventId
+            ? !!(await timeRepo.findEventForEmployee(
+                tx,
+                corr.refEventId,
+                corr.employeeId,
+              ))
+            : corr.proposedEventType !== "correction";
+          if (!refValid) {
+            throw new ConflictError({
+              code: "INVALID_REFERENCE",
+              detail: "The correction references an invalid time event",
+            });
+          }
+
           // The correction is a new event that references the original; the
           // original stays in the chain untouched (TIM-003).
           const createdEv = await timeRepo.appendEvent(tx, options.sign, {
@@ -232,20 +240,20 @@ export function createTimeCorrectionRoutes(
         }
 
         const updated = await correctionRepo.updateDecision(tx, correctionId, {
-          status: parsed.data.decision === "approve" ? "approved" : "rejected",
+          status: body.decision === "approve" ? "approved" : "rejected",
           approverId,
-          decisionReason: parsed.data.reason,
+          decisionReason: body.reason,
           createdEventId,
         });
 
         await auditRepo.log(tx, {
           actorId: user.id,
-          action: `time.correction.${parsed.data.decision}`,
+          action: `time.correction.${body.decision}`,
           resourceType: "time_correction",
           resourceId: correctionId,
           metadata: {
-            decision: parsed.data.decision,
-            reason: parsed.data.reason ?? null,
+            decision: body.decision,
+            reason: body.reason ?? null,
             createdEventId,
           },
         });
@@ -254,8 +262,8 @@ export function createTimeCorrectionRoutes(
         if (targetEmp.userId) {
           await notificationRepo.create(tx, {
             userId: targetEmp.userId,
-            title: `Time Correction ${parsed.data.decision === "approve" ? "Approved" : "Rejected"}`,
-            body: `Your timesheet correction request was ${parsed.data.decision}d.`,
+            title: `Time Correction ${body.decision === "approve" ? "Approved" : "Rejected"}`,
+            body: `Your timesheet correction request was ${body.decision}d.`,
             category: "time_decision",
             link: "/time",
           });

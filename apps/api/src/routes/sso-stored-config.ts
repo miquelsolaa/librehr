@@ -9,6 +9,7 @@ import {
   type SsoConfigRow,
 } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
+import { can, roleContext } from "../policies/can.js";
 
 function toResponse(config: SsoConfigRow) {
   return {
@@ -42,7 +43,8 @@ export function createStoredSsoConfigRoutes(
 
   router.get("/sso/config", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin" && user.role !== "hr_admin") {
+    // Identity-provider settings are organization configuration (ADM-001).
+    if (!can(roleContext(user), "org.write")) {
       throw new ForbiddenError({
         detail: "Only administrators can view SSO configuration",
       });
@@ -57,7 +59,7 @@ export function createStoredSsoConfigRoutes(
 
   router.post("/sso/config/disable", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (user.role !== "admin") {
+    if (!can(roleContext(user), "org.write")) {
       throw new ForbiddenError({
         detail: "Only organization admins can disable SSO",
       });

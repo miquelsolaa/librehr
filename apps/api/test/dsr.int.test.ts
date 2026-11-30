@@ -107,4 +107,13 @@ describe("GET /v1/employees/:id/dsr-export", () => {
     });
     expect(res.status).toBe(404);
   });
+
+  it("returns 404, not 403, for another tenant's employee to anyone", async () => {
+    for (const who of [a.report, a.manager]) {
+      const res = await app.request(path(b.report.employeeId), {
+        headers: as(who),
+      });
+      expect(res.status).toBe(404);
+    }
+  });
 });
