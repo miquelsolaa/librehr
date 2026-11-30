@@ -10,11 +10,13 @@ Welcome to the LibreHR documentation repository.
 - [ADR 0002: Initial Dependencies and Licensing Audit](adr/0002-initial-dependencies.md)
 - [ADR 0003: Multi-Tenancy Architecture and RLS](adr/0003-multi-tenancy-rls.md)
 - [ADR 0004: Open-Core Licensing, Editions and CLA](adr/0004-open-core-licensing.md)
+- [ADR 0005: HR Admin and Kiosk Device Roles](adr/0005-hr-and-kiosk-roles.md)
+- [ADR 0006: Scheduling Periodic Worker Jobs](adr/0006-job-scheduling.md)
 - [ADR 0007: Cloud Early Access, Pricing and Installation Service](adr/0007-cloud-early-access-and-pricing.md)
 - [ADR 0008: Employee Memberships in Several Departments, Projects and Areas](adr/0008-employee-memberships.md)
+- [ADR 0009: Background Time Exports](adr/0009-background-time-exports.md)
 - [Architecture Blueprint](../ARCHITECTURE.md)
 - [UI Design Guidelines](../DESIGN.md)
-- [Stubs Registry](stubs.md)
 
 ## Compliance & Legal
 
@@ -44,5 +46,8 @@ Welcome to the LibreHR documentation repository.
 - [Translation Guide](guides/translations.md)
 - [Adding Holiday Calendars](guides/adding-a-holiday-calendar.md)
 - [Working-Time Exports (TIM-006)](guides/time-exports.md)
+- [Schedule and Coverage Configuration](guides/schedules-and-coverage.md)
+- [Job Scheduler (worker)](guides/job-scheduler.md)
+- [Employment History API (EMP-003)](guides/employment-history.md)
 - [Leave Accrual (LEA-002)](guides/leave-accrual.md)
 - [Require Single Sign-On (AUTH-004)](guides/sso-enforcement.md)

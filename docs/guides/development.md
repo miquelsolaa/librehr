@@ -4,7 +4,7 @@
 
 - Node.js >= 22.0.0
 - pnpm >= 9.0.0 (via `corepack enable`)
-- Docker & Docker Compose (optional, for local postgres/mailpit/minio)
+- Docker & Docker Compose (optional, for local Postgres and Mailpit; the dev compose also starts MinIO, reserved for the planned S3 storage driver and unused today)
 
 ## Getting Started
 
@@ -14,7 +14,7 @@
    pnpm install
    ```
 
-2. **Start developer infra (Postgres, Mailpit, MinIO):**
+2. **Start developer infra (Postgres, Mailpit, and an unused MinIO):**
 
    ```bash
    pnpm infra:up

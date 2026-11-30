@@ -15,7 +15,7 @@ Self-hostable with minimal moving parts · tenant isolation by construction · c
                                 | typed client (generated from contracts/OpenAPI)
                                 v
                       +-------------------+        +------------------+
-                      |   apps/api        | -----> |  Object storage  |  (local FS or S3/MinIO)
+                      |   apps/api        | -----> |  Object storage  |  (local FS; S3 planned)
                       |   Hono REST       |        +------------------+
                       |   authn/authz     |
                       +----+---------+----+        +------------------+
@@ -170,7 +170,9 @@ Feature code imports from `packages/ui`, `packages/contracts`, `packages/i18n`. 
 
 ## 11. Deployment
 
-- `infra/compose/docker-compose.yml`: `web`, `api`, `worker`, `postgres`, `mailpit` (dev), `minio` (optional), `caddy` (TLS reverse proxy sample).
+- `infra/compose/docker-compose.yml` (production): `postgres`, `api`, `worker`, `web`, `caddy` (TLS reverse proxy).
+- `infra/compose/docker-compose.dev.yml` (development only): `postgres`, `mailpit`, and `minio` (reserved for the planned S3-compatible storage driver, PRD §10 v1.0; unused today).
+- Object storage: local filesystem only (`STORAGE_DRIVER=local`); an S3-compatible driver is planned (PRD §10 v1.0).
 - Single image build with multiple entrypoints or one image per app; non-root, read-only FS, healthchecks.
 - Config via env validated at boot (Zod); secrets also accepted as `*_FILE`.
 - Backups: `pg_dump`/WAL guidance + object storage sync; restore tested in CI nightly with a sample dataset.

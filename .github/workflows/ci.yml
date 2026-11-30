@@ -148,6 +148,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Env examples identical
+        run: pnpm env-example:check
+
       - name: Typecheck
         run: pnpm typecheck
 
