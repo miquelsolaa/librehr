@@ -12,6 +12,8 @@ export * from "./org-groups.js";
 export * from "./memberships.js";
 export * from "./leave.js";
 export * from "./time.js";
+export * from "./time-queries.js";
+export * from "./kiosk-badge.js";
 export * from "./time-export-jobs.js";
 export * from "./time-closures.js";
 export * from "./documents.js";

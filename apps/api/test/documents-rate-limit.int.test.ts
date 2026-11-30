@@ -149,10 +149,9 @@ describe("document and import rate limits", () => {
       expect(
         (await send(app, "POST", "/v1/documents", a.admin, {})).status,
       ).toBe(422);
-      // Cross-tenant reads are covered on download and render below. POST
-      // /documents not checking employeeId against the tenant is tracked in
-      // https://github.com/miquelsolaa/librehr/pull/246 (it.fails case in
-      // documents-upload.int.test.ts).
+      // Cross-tenant reads are covered on download and render below; the
+      // cross-tenant employeeId on POST /documents is covered in
+      // documents-upload.int.test.ts (fixed by sec-authz PR #246).
     });
   });
 

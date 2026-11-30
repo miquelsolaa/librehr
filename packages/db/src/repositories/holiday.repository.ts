@@ -21,31 +21,48 @@ export interface HolidayRow {
 }
 
 export class HolidayRepository {
+  /**
+   * Returns the id of the location's calendar for the year, creating it if
+   * needed. Safe under concurrency: the unique index of migration 0048 makes
+   * a racing INSERT a no-op, and the re-select then sees the winner's row
+   * (each statement takes a fresh snapshot under READ COMMITTED).
+   */
   async ensureCalendarForLocation(
     tx: TenantTx,
     locationId: string,
     year: number,
   ): Promise<string> {
-    const existing = await tx<HolidayCalendarRow[]>`
-      SELECT id, organization_id as "organizationId", location_id as "locationId",
-             year, created_at as "createdAt", updated_at as "updatedAt"
-      FROM holiday_calendars
+    const existing = await this.findCalendarId(tx, locationId, year);
+    if (existing) return existing;
+
+    const inserted = await tx<{ id: string }[]>`
+      INSERT INTO holiday_calendars (location_id, year)
+      VALUES (${locationId}, ${year})
+      ON CONFLICT (organization_id, location_id, year) DO NOTHING
+      RETURNING id
+    `;
+    if (inserted[0]) return inserted[0].id;
+
+    const winner = await this.findCalendarId(tx, locationId, year);
+    if (!winner) {
+      throw new Error(
+        "Holiday calendar insert conflicted but no row is visible",
+      );
+    }
+    return winner;
+  }
+
+  private async findCalendarId(
+    tx: TenantTx,
+    locationId: string,
+    year: number,
+  ): Promise<string | null> {
+    const rows = await tx<{ id: string }[]>`
+      SELECT id FROM holiday_calendars
       WHERE location_id = ${locationId} AND year = ${year}
       LIMIT 1
     `;
-
-    if (existing[0]) {
-      return existing[0].id;
-    }
-
-    const inserted = await tx<HolidayCalendarRow[]>`
-      INSERT INTO holiday_calendars (location_id, year)
-      VALUES (${locationId}, ${year})
-      RETURNING id, organization_id as "organizationId", location_id as "locationId",
-                year, created_at as "createdAt", updated_at as "updatedAt"
-    `;
-
-    return inserted[0]!.id;
+    return rows[0]?.id ?? null;
   }
 
   async getHolidaysForLocation(

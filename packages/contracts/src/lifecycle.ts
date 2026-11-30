@@ -1,4 +1,31 @@
 import { z } from "zod";
+import { optionalFilter } from "./common.js";
+
+export const ChecklistTypeSchema = z.enum(["onboarding", "offboarding"]);
+export const ChecklistInstanceStatusSchema = z.enum([
+  "in_progress",
+  "completed",
+  "cancelled",
+]);
+
+export const ListChecklistTemplatesQuerySchema = z.object({
+  type: optionalFilter(ChecklistTypeSchema),
+});
+export type ListChecklistTemplatesQuery = z.infer<
+  typeof ListChecklistTemplatesQuerySchema
+>;
+
+/**
+ * employeeId stays a plain string here: the route answers a malformed id with
+ * the same 404 as an unknown one (ONB-002).
+ */
+export const ListChecklistInstancesQuerySchema = z.object({
+  employeeId: optionalFilter(z.string().max(100)),
+  status: optionalFilter(ChecklistInstanceStatusSchema),
+});
+export type ListChecklistInstancesQuery = z.infer<
+  typeof ListChecklistInstancesQuerySchema
+>;
 
 export const ChecklistTemplateTaskSchema = z.object({
   id: z.guid().optional(),
@@ -61,7 +88,7 @@ export const ChecklistInstanceSchema = z.object({
   type: z.enum(["onboarding", "offboarding"]),
   title: z.string(),
   baseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  status: z.enum(["in_progress", "completed", "cancelled"]),
+  status: ChecklistInstanceStatusSchema,
   completedAt: z.string().datetime().nullable().optional(),
   totalTasks: z.number().int(),
   completedTasks: z.number().int(),

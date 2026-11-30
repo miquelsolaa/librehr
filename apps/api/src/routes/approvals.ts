@@ -17,6 +17,7 @@ import {
   canDecideCorrection,
   canDecideLeave,
   canSelfApproveLeave,
+  loadDelegatedManagerIds,
 } from "../policies/approvals.js";
 import { resolvePolicyContext } from "../policies/context.js";
 
@@ -52,13 +53,7 @@ export function createApprovalRoutes(sql: Sql) {
         const ctx = await resolvePolicyContext(c, tx);
         const today = await businessToday(c, tx);
         const delegatedManagerIds = ctx.employeeId
-          ? (
-              await leaveRepo.getActiveDelegationsForDelegate(
-                tx,
-                ctx.employeeId,
-                today,
-              )
-            ).map((d) => d.managerEmployeeId)
+          ? await loadDelegatedManagerIds(tx, ctx.employeeId, today)
           : [];
 
         const leave = await leaveRepo.getLeaveRequests(tx, {
