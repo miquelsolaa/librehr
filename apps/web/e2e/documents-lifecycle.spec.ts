@@ -25,7 +25,7 @@ test.describe("Documents & Lifecycle Management E2E (M4)", () => {
     await expect(page.getByText("Document Title")).toBeVisible();
     await expect(page.getByText("Select Category")).toBeVisible();
     await expect(
-      page.getByText("Max 15MB. Supported: PDF, PNG, JPEG, TIFF, DOCX, XLSX."),
+      page.getByText("Max 15 MB. Supported: PDF, PNG, JPEG, WebP, DOCX."),
     ).toBeVisible();
   });
 

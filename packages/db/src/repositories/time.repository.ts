@@ -63,6 +63,25 @@ function eventColumns(tx: TenantTx) {
 
 export class TimeRepository {
   /**
+   * Loads one event of one employee through the RLS-scoped transaction, or
+   * null. Another tenant's event, a colleague's event and an unknown id all
+   * give null, so callers can answer them identically (TIM-003 references).
+   */
+  async findEventForEmployee(
+    tx: TenantTx,
+    eventId: string,
+    employeeId: string,
+  ): Promise<TimeEventRow | null> {
+    const rows = await tx<TimeEventRow[]>`
+      SELECT ${eventColumns(tx)}
+      FROM time_events
+      WHERE id = ${eventId} AND employee_id = ${employeeId}
+      LIMIT 1
+    `;
+    return rows[0] ?? null;
+  }
+
+  /**
    * Appends an immutable, tamper-evident time event to the employee's v2 hash
    * chain (TIM-002). This is the only write path for `time_events`.
    *

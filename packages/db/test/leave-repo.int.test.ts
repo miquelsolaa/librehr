@@ -97,11 +97,13 @@ describe("LeaveRepository & Ledger Invariance (LEA-001, LEA-004, LEA-005)", () =
       expect(balance.totalUsed).toBe(5);
 
       // 6. Cancel Request -> appends compensating reversal (+5) to ledger
-      const cancelled = await leaveRepo.cancelLeaveRequest(
+      const outcome = await leaveRepo.cancelLeaveRequest(
         tx,
         req.id,
         "2026-07-01",
       );
+      if (!outcome.ok) throw new Error(`cancel refused: ${outcome.reason}`);
+      const cancelled = outcome.request;
       expect(cancelled.status).toBe("cancelled");
       expect(cancelled.reversalLedgerEntryId).toBeDefined();
       const reversal = (await leaveRepo.getLedgerEntries(tx, employee.id)).find(
@@ -111,6 +113,20 @@ describe("LeaveRepository & Ledger Invariance (LEA-001, LEA-004, LEA-005)", () =
       expect(reversal?.effectiveDate).toBe("2026-07-01");
 
       // Final balance is fully restored to 22 via compensating entry
+      balance = await leaveRepo.calculateBalance(tx, employee.id);
+      expect(balance.currentBalance).toBe(22);
+
+      // A second cancel is refused as a result and appends nothing.
+      expect(
+        await leaveRepo.cancelLeaveRequest(tx, req.id, "2026-07-02"),
+      ).toEqual({ ok: false, reason: "NOT_CANCELLABLE" });
+      expect(
+        await leaveRepo.cancelLeaveRequest(
+          tx,
+          "00000000-0000-4000-8000-000000000000",
+          "2026-07-02",
+        ),
+      ).toEqual({ ok: false, reason: "NOT_FOUND" });
       balance = await leaveRepo.calculateBalance(tx, employee.id);
       expect(balance.currentBalance).toBe(22);
     });

@@ -1,4 +1,5 @@
 import {
+  type AuthUser,
   type Permission,
   type Scope,
   ROLE_PERMISSIONS,
@@ -37,6 +38,25 @@ export interface PolicyResource {
   managerId?: string | undefined;
   departmentId?: string | undefined;
   locationId?: string | undefined;
+}
+
+/**
+ * A policy context built from the session alone, for role-level gates that
+ * need no resource (`can(ctx, p)` without a resource, `permissionScope`).
+ * Resource checks need `resolvePolicyContext`, which loads the caller's
+ * employee and reports.
+ *
+ * @example
+ * if (!can(roleContext(user), "org.write")) throw new ForbiddenError();
+ */
+export function roleContext(
+  user: Pick<AuthUser, "id" | "organizationId" | "role">,
+): PolicyUserContext {
+  return {
+    userId: user.id,
+    organizationId: user.organizationId,
+    role: user.role,
+  };
 }
 
 /** Returns the scope the role holds for a permission, or null when it lacks it. */

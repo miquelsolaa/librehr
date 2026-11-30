@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { Hono } from "hono";
+import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
   type AuthUser,
@@ -8,11 +9,13 @@ import {
   BulkPayslipUploadRequestSchema,
   CreateDocumentTemplateSchema,
   RenderDocumentTemplateRequestSchema,
+  ListDocumentsQuerySchema,
+  ListDocumentTemplatesQuerySchema,
 } from "@librehr/contracts";
 import {
-  validateDocumentFile,
   sanitizeDocumentFilename,
   matchBulkPayslips,
+  rejectBulkPayslips,
   renderDocumentTemplate,
 } from "@librehr/core";
 import {
@@ -26,9 +29,20 @@ import {
 } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
-import { IdParamSchema, parseParams } from "../lib/validate.js";
+import { decodeDocumentUpload } from "../lib/document-upload.js";
+import {
+  IdParamSchema,
+  parseJsonBody,
+  parseParams,
+  parseQuery,
+} from "../lib/validate.js";
+import {
+  requireDepartmentInTenant,
+  requireEmployeeInTenant,
+  requireLocationInTenant,
+} from "../lib/tenant-refs.js";
 import { requireAuth } from "../middleware/auth.js";
-import { can, permissionScope } from "../policies/can.js";
+import { can, permissionScope, roleContext } from "../policies/can.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import {
   canListDocument,
@@ -36,9 +50,39 @@ import {
   isInDocumentAudience,
 } from "../policies/documents.js";
 import type { StoragePort } from "../ports/storage.js";
+import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import {
+  createDocumentRateLimiters,
+  type DocumentRateLimits,
+} from "./document-rate-limits.js";
 
-export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
+export interface DocumentRouteOptions {
+  /** Shared store of the rate limits. */
+  rateLimitStore: RateLimitStore;
+  /** TRUST_PROXY: reverse-proxy hops whose X-Forwarded-For entries are trusted. */
+  trustProxy?: number | undefined;
+  /** Overrides of DEFAULT_DOCUMENT_RATE_LIMITS (tests). */
+  rateLimits?: Partial<DocumentRateLimits> | undefined;
+}
+
+export function createDocumentRoutes(
+  sql: Sql,
+  storagePort: StoragePort,
+  options: DocumentRouteOptions,
+) {
   const router = new Hono();
+  const limit = createDocumentRateLimiters(options.rateLimitStore, {
+    trustProxy: options.trustProxy,
+    limits: options.rateLimits,
+  });
+  // requireAuth, then the per-user limit: the limit runs before the body
+  // is read or any permission is checked.
+  const auth = {
+    upload: every(requireAuth, limit.upload),
+    download: every(requireAuth, limit.download),
+    bulkPayslips: every(requireAuth, limit.bulkPayslips),
+    render: every(requireAuth, limit.render),
+  };
   const docRepo = new DocumentRepository();
   const empRepo = new EmployeeRepository();
   const orgRepo = new OrganizationRepository();
@@ -47,13 +91,10 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   // 1. GET /documents - List accessible documents
   router.get("/documents", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const employeeId = c.req.query("employeeId");
-    const category = c.req.query("category");
-    const isCompanyWideParam = c.req.query("isCompanyWide");
-    const isCompanyWide =
-      isCompanyWideParam !== undefined
-        ? isCompanyWideParam === "true"
-        : undefined;
+    const { employeeId, category, isCompanyWide } = parseQuery(
+      c,
+      ListDocumentsQuerySchema,
+    );
 
     const docs = await withTenant(
       sql,
@@ -106,7 +147,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   });
 
   // 2. POST /documents - Upload a document (DOC-001, DOC-002, DOC-004)
-  router.post("/documents", requireAuth, async (c) => {
+  router.post("/documents", auth.upload, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
     const allowed = can(
@@ -132,67 +173,29 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       );
     }
 
-    const body = await c.req.json();
-    const parsed = CreateDocumentRequestSchema.safeParse(body);
-    if (!parsed.success) {
+    const data = await parseJsonBody(c, CreateDocumentRequestSchema, {
+      status: 422,
+      detail: "Invalid document payload",
+    });
+
+    const upload = decodeDocumentUpload(data);
+    if (!upload.ok) {
       return c.json(
         createProblemDetails({
-          status: 422,
-          title: "Validation Error",
-          detail: "Invalid document payload",
-          code: "VALIDATION_ERROR",
+          status: upload.status,
+          title: upload.title,
+          detail: upload.detail,
+          code: upload.code,
         }),
-        422,
+        upload.status,
         { "Content-Type": "application/problem+json" },
       );
     }
-
-    const data = parsed.data;
-
-    let fileBuffer: Buffer;
-    try {
-      fileBuffer = Buffer.from(data.fileDataBase64, "base64");
-    } catch {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Bad Request",
-          detail: "Invalid base64 encoding",
-          code: "INVALID_BASE64",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
-
-    const valResult = validateDocumentFile(
-      data.filename,
-      data.mimeType,
-      fileBuffer.length,
-    );
-
-    if (!valResult.valid) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: valResult.error ?? "Invalid file format or size",
-          code: "FILE_VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const { bytes: fileBuffer, sanitizedFilename } = upload;
 
     // Envelope encrypt file buffer (AES-256-GCM) per DOC-004
     const encryptedPayload = encryptEnvelope(fileBuffer.toString("base64"));
-    const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${valResult.sanitizedFilename}`;
-
-    await storagePort.put(
-      storageKey,
-      Buffer.from(encryptedPayload, "utf-8"),
-      "application/octet-stream",
-    );
+    const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${sanitizedFilename}`;
 
     const sha256Hash = crypto
       .createHash("sha256")
@@ -203,6 +206,20 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        // Tenancy: targets are checked before the blob is written, so a
+        // foreign or unknown id leaves no orphaned object in storage.
+        if (data.employeeId) await requireEmployeeInTenant(tx, data.employeeId);
+        if (data.targetDepartmentId)
+          await requireDepartmentInTenant(tx, data.targetDepartmentId);
+        if (data.targetLocationId)
+          await requireLocationInTenant(tx, data.targetLocationId);
+
+        await storagePort.put(
+          storageKey,
+          Buffer.from(encryptedPayload, "utf-8"),
+          "application/octet-stream",
+        );
+
         const created = await docRepo.createDocument(tx, {
           employeeId: data.employeeId,
           title: data.title,
@@ -212,8 +229,8 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
           targetDepartmentId: data.targetDepartmentId,
           targetLocationId: data.targetLocationId,
           createdById: user.id,
-          filename: valResult.sanitizedFilename,
-          mimeType: data.mimeType,
+          filename: sanitizedFilename,
+          mimeType: upload.mimeType,
           sizeBytes: fileBuffer.length,
           sha256Hash,
           storageKey,
@@ -227,7 +244,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
           metadata: {
             title: created.title,
             category: created.category,
-            filename: valResult.sanitizedFilename,
+            filename: sanitizedFilename,
           },
         });
 
@@ -246,7 +263,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   });
 
   // 3. GET /documents/:id/download - Download and decrypt document
-  router.get("/documents/:id/download", requireAuth, async (c) => {
+  router.get("/documents/:id/download", auth.download, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
@@ -418,15 +435,16 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   });
 
   // 5. POST /documents/payslips/bulk - Bulk payslip matcher and upload (DOC-005)
-  router.post("/documents/payslips/bulk", requireAuth, async (c) => {
+  router.post("/documents/payslips/bulk", auth.bulkPayslips, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin") {
+    if (!can(roleContext(user), "document.write")) {
       return c.json(
         createProblemDetails({
           status: 403,
           title: "Forbidden",
-          detail: "Bulk payslip upload requires admin role",
+          detail:
+            "Bulk payslip upload requires organization-wide document access",
           code: "FORBIDDEN",
         }),
         403,
@@ -434,22 +452,15 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       );
     }
 
-    const body = await c.req.json();
-    const parsed = BulkPayslipUploadRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        createProblemDetails({
-          status: 422,
-          title: "Validation Error",
-          detail: "Invalid bulk payslip payload",
-          code: "VALIDATION_ERROR",
-        }),
-        422,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const input = await parseJsonBody(c, BulkPayslipUploadRequestSchema, {
+      status: 422,
+      detail: "Invalid bulk payslip payload",
+    });
 
-    const { files, dryRun } = parsed.data;
+    const { files, dryRun } = input;
+    // Every file goes through the single-upload rules (DOC-004); a failing
+    // file is reported as rejected and never stored (DOC-005).
+    const uploads = files.map((f) => decodeDocumentUpload(f));
 
     const report = await withTenant(
       sql,
@@ -464,14 +475,21 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
         }));
 
         const filenames = files.map((f) => f.filename);
-        const matchReport = matchBulkPayslips(filenames, employeeTargets);
+        const matchReport = rejectBulkPayslips(
+          matchBulkPayslips(filenames, employeeTargets),
+          new Map(
+            [...uploads.entries()].flatMap(([i, u]) =>
+              u.ok ? [] : [[i, u.detail] as const],
+            ),
+          ),
+        );
 
         if (!dryRun) {
-          for (const match of matchReport.matches) {
+          for (const [i, match] of matchReport.matches.entries()) {
             if (match.status === "matched" && match.matchedEmployeeId) {
-              const fileObj = files.find((f) => f.filename === match.filename);
-              if (fileObj) {
-                const buffer = Buffer.from(fileObj.fileDataBase64, "base64");
+              const fileObj = uploads[i];
+              if (fileObj?.ok) {
+                const buffer = fileObj.bytes;
                 const encryptedPayload = encryptEnvelope(
                   buffer.toString("base64"),
                 );
@@ -496,7 +514,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
                   audienceType: "individual",
                   createdById: user.id,
                   filename: safeFilename,
-                  mimeType: fileObj.mimeType || "application/pdf",
+                  mimeType: fileObj.mimeType,
                   sizeBytes: buffer.length,
                   sha256Hash,
                   storageKey,
@@ -620,7 +638,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   // DOC-007: Document Templates & Merge Generation
   router.get("/documents/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const category = c.req.query("category");
+    const { category } = parseQuery(c, ListDocumentTemplatesQuerySchema);
 
     const templates = await withTenant(
       sql,
@@ -642,7 +660,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   router.post("/documents/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin" && user.role !== "hr_admin") {
+    if (!can(roleContext(user), "document.write")) {
       return c.json(
         createProblemDetails({
           status: 403,
@@ -655,31 +673,19 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       );
     }
 
-    const body = await c.req.json();
-    const parsed = CreateDocumentTemplateSchema.safeParse(body);
-
-    if (!parsed.success) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: "Invalid document template payload",
-          code: "VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const input = await parseJsonBody(c, CreateDocumentTemplateSchema, {
+      detail: "Invalid document template payload",
+    });
 
     const template = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         const created = await docRepo.createTemplate(tx, {
-          name: parsed.data.name,
-          category: parsed.data.category,
-          description: parsed.data.description,
-          content: parsed.data.content,
+          name: input.name,
+          category: input.category,
+          description: input.description,
+          content: input.content,
           createdById: user.id,
         });
 
@@ -702,7 +708,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
     });
   });
 
-  router.post("/documents/templates/:id/render", requireAuth, async (c) => {
+  router.post("/documents/templates/:id/render", auth.render, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     // DOC-007: rendering merges another person's personal data (address,
     // email) and can file the result in their folder, so it is an HR/admin
@@ -725,21 +731,9 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       detail: "The requested document template does not exist",
       code: "TEMPLATE_NOT_FOUND",
     });
-    const body = await c.req.json().catch(() => null);
-    const parsed = RenderDocumentTemplateRequestSchema.safeParse(body);
-
-    if (!parsed.success) {
-      return c.json(
-        createProblemDetails({
-          status: 400,
-          title: "Validation Error",
-          detail: "Invalid render request payload",
-          code: "VALIDATION_ERROR",
-        }),
-        400,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const input = await parseJsonBody(c, RenderDocumentTemplateRequestSchema, {
+      detail: "Invalid render request payload",
+    });
 
     const result = await withTenant(
       sql,
@@ -748,7 +742,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
         const template = await docRepo.getTemplateById(tx, templateId);
         if (!template) return "TEMPLATE_NOT_FOUND";
 
-        const emp = await empRepo.findById(tx, parsed.data.employeeId);
+        const emp = await empRepo.findById(tx, input.employeeId);
         if (!emp) return "EMPLOYEE_NOT_FOUND";
         if (
           !canOnEmployee(
@@ -792,12 +786,9 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
               name: org?.name ?? "LibreHR",
             },
             currentDate: await businessToday(c, tx, emp.locationId),
-            ...(parsed.data.customFields
+            ...(input.customFields
               ? {
-                  custom: parsed.data.customFields as Record<
-                    string,
-                    string | number
-                  >,
+                  custom: input.customFields as Record<string, string | number>,
                 }
               : {}),
           },
@@ -806,9 +797,9 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
 
         let createdDocId: string | undefined;
 
-        if (parsed.data.saveAsDocument) {
+        if (input.saveAsDocument) {
           const docTitle =
-            parsed.data.title ??
+            input.title ??
             `${template.name} - ${emp.firstName} ${emp.lastName}`;
           const renderedBuffer = Buffer.from(rendered, "utf-8");
           const encryptedPayload = encryptEnvelope(
@@ -881,7 +872,7 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
   router.delete("/documents/templates/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
-    if (user.role !== "admin" && user.role !== "hr_admin") {
+    if (!can(roleContext(user), "document.write")) {
       return c.json(
         createProblemDetails({
           status: 403,
@@ -894,7 +885,10 @@ export function createDocumentRoutes(sql: Sql, storagePort: StoragePort) {
       );
     }
 
-    const templateId = c.req.param("id");
+    const { id: templateId } = parseParams(c, IdParamSchema, {
+      detail: "Template not found",
+      code: "TEMPLATE_NOT_FOUND",
+    });
 
     await withTenant(
       sql,

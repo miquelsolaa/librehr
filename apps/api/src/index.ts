@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import postgres from "postgres";
 import { runMigrations } from "@librehr/db/migrate";
-import { configureEnvelopeKey } from "@librehr/db";
+import { configureEnvelopeKeys, isStrictEnvelopeKey } from "@librehr/db";
 import { loadEnv } from "./env.js";
 import { createApp } from "./app.js";
 import {
@@ -16,15 +16,29 @@ import { isSsoEnforcementActive } from "./lib/sso-enforcement.js";
 
 async function bootstrap() {
   const env = loadEnv();
-  // loadEnv resolves ENVELOPE_MASTER_KEY_FILE into env only; hand the key to
+  // loadEnv resolves ENVELOPE_MASTER_KEY_FILE into env only; hand the keys to
   // the crypto layer instead of letting it read process.env.
-  configureEnvelopeKey(env.ENVELOPE_MASTER_KEY);
+  configureEnvelopeKeys({
+    active: { id: env.ENVELOPE_KEY_ID, key: env.ENVELOPE_MASTER_KEY },
+    previous: env.ENVELOPE_PREVIOUS_KEYS,
+    allowLegacyDerivedKey: env.ENVELOPE_LEGACY_DERIVED_KEY,
+  });
 
   logger.info({
     msg: "Bootstrapping LibreHR API...",
     env: env.NODE_ENV,
     port: env.PORT,
   });
+  if (
+    env.NODE_ENV === "production" &&
+    !isStrictEnvelopeKey(env.ENVELOPE_MASTER_KEY)
+  ) {
+    // Only reachable with ENVELOPE_LEGACY_DERIVED_KEY=true (env.ts refuses
+    // otherwise). Never log the key itself.
+    logger.warn({
+      msg: "ENVELOPE_MASTER_KEY is not base64 of exactly 32 bytes; running in legacy derived-key mode. Rotate to a new key (docs/guides/self-hosting.md, key rotation).",
+    });
+  }
 
   // 1. Run migrations automatically with advisory lock
   try {
@@ -97,6 +111,10 @@ async function bootstrap() {
     timeChainKey: env.TIME_CHAIN_KEY,
     nodeEnv: env.NODE_ENV,
     trustProxy: env.TRUST_PROXY,
+    globalRateLimit: {
+      userPerMinute: env.API_RATE_LIMIT_USER_PER_MIN,
+      ipPerMinute: env.API_RATE_LIMIT_IP_PER_MIN,
+    },
     config: {
       nodeEnv: env.NODE_ENV,
       appUrl: env.APP_URL,
