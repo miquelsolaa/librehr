@@ -9,6 +9,8 @@ import {
   openStorage,
 } from "./adapters/storage-open.js";
 import type { StoragePort } from "./ports/storage.js";
+import { ClamAvMalwareScanner } from "./adapters/malware-scanner-clamav.js";
+import { NoopMalwareScanner } from "./adapters/malware-scanner-noop.js";
 import { loadEdition } from "./extensions/load.js";
 import { BetterAuthAdapter } from "./adapters/better-auth.js";
 import { SmtpMailAdapter } from "./adapters/mail-smtp.js";
@@ -100,6 +102,13 @@ async function bootstrap() {
     process.exit(1);
   }
 
+  // DOC-004: uploads are scanned by the clamd the operator configured, or
+  // accepted unscanned when MALWARE_SCANNER=none (the default).
+  const malwareScanner = env.CLAMAV
+    ? new ClamAvMalwareScanner(env.CLAMAV)
+    : new NoopMalwareScanner();
+  logger.info({ msg: "Malware scan configured", scanner: malwareScanner.name });
+
   // AUTH-004: "Require SSO" applies only with a licence granting sso;
   // otherwise it is stored but inert.
   const authPort = new BetterAuthAdapter(sql, {
@@ -114,6 +123,7 @@ async function bootstrap() {
     extensions: edition.extensions,
     mailPort,
     storagePort,
+    malwareScanner,
     sessionSecret: env.SESSION_SECRET,
     setupToken: env.SETUP_TOKEN,
     timeChainKey: env.TIME_CHAIN_KEY,

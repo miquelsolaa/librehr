@@ -18,6 +18,12 @@ import {
   s3ConfigFrom,
   storageEnvShape,
 } from "./env-storage.js";
+import type { ClamAvConfig } from "./adapters/malware-scanner-clamav.js";
+import {
+  clamAvConfigFrom,
+  malwareScanEnvShape,
+  refineMalwareScanEnv,
+} from "./env-malware-scan.js";
 
 function tryLoadEnv(): void {
   if (typeof process.loadEnvFile === "function") {
@@ -253,9 +259,12 @@ const RawEnvSchema = z
     API_RATE_LIMIT_IP_PER_MIN: perMinuteLimit(DEFAULT_GLOBAL_IP_PER_MIN),
     // DOC-004 document storage (local disk or S3-compatible), env-storage.ts.
     ...storageEnvShape,
+    // DOC-004 malware scan hook (off by default), env-malware-scan.ts.
+    ...malwareScanEnvShape,
   })
   .superRefine((env, ctx) => {
     refineStorageEnv(env, ctx);
+    refineMalwareScanEnv(env, ctx);
     for (const key of ["DATABASE_URL", "DATABASE_MIGRATION_URL"] as const) {
       if (databaseUser(env[key]) === null) {
         ctx.addIssue({
@@ -375,6 +384,9 @@ export interface ApiEnv {
   STORAGE_LOCAL_DIR: string;
   /** Set when STORAGE_DRIVER=s3. */
   STORAGE_S3?: S3StorageConfig | undefined;
+  MALWARE_SCANNER: "none" | "clamav";
+  /** Set when MALWARE_SCANNER=clamav. */
+  CLAMAV?: ClamAvConfig | undefined;
   LIBREHR_LICENSE_KEY?: string | undefined;
   LIBREHR_LICENSE_PUBLIC_KEY?: string | undefined;
 }
@@ -416,6 +428,7 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
   }
   const parsed = result.data;
   const s3 = s3ConfigFrom(parsed);
+  const clamAv = clamAvConfigFrom(parsed);
 
   return {
     NODE_ENV: parsed.NODE_ENV,
@@ -446,6 +459,8 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     STORAGE_DRIVER: parsed.STORAGE_DRIVER,
     STORAGE_LOCAL_DIR: parsed.STORAGE_LOCAL_DIR,
     ...(s3 ? { STORAGE_S3: s3 } : {}),
+    MALWARE_SCANNER: parsed.MALWARE_SCANNER,
+    ...(clamAv ? { CLAMAV: clamAv } : {}),
     ...(parsed.LIBREHR_LICENSE_KEY
       ? { LIBREHR_LICENSE_KEY: parsed.LIBREHR_LICENSE_KEY }
       : {}),

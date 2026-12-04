@@ -8,6 +8,8 @@ import type { AuthPort } from "./ports/auth.js";
 import type { MailPort } from "./ports/mail.js";
 import type { StoragePort } from "./ports/storage.js";
 import { LocalStorageAdapter } from "./adapters/storage-local.js";
+import type { MalwareScannerPort } from "./ports/malware-scanner.js";
+import { NoopMalwareScanner } from "./adapters/malware-scanner-noop.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import { loggerMiddleware } from "./middleware/logger.js";
 import { securityHeadersMiddleware } from "./middleware/security-headers.js";
@@ -108,6 +110,8 @@ export interface AppDependencies {
   extensions?: readonly ApiExtension[] | undefined;
   mailPort?: MailPort | undefined;
   storagePort?: StoragePort | undefined;
+  /** DOC-004 upload scan; defaults to the no-op scanner. */
+  malwareScanner?: MalwareScannerPort | undefined;
   /** From the validated env; 2FA challenges are refused without it. */
   sessionSecret?: string | undefined;
   /**
@@ -433,6 +437,7 @@ export function createApp(deps: AppDependencies) {
     createDocumentRoutes(deps.sql, storagePort, {
       ...limited,
       rateLimits: limits.documents,
+      malwareScanner: deps.malwareScanner ?? new NoopMalwareScanner(),
     }),
   );
   app.route("/v1", createChecklistRoutes(deps.sql));

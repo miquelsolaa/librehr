@@ -1852,6 +1852,16 @@ registry.registerPath({
         "The employee, target department or target location is not in this organization (EMPLOYEE_NOT_FOUND, DEPARTMENT_NOT_FOUND, LOCATION_NOT_FOUND); nothing is stored",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
+    422: {
+      description:
+        "Invalid payload, or the malware scan flagged the file (MALWARE_DETECTED); nothing is stored",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    503: {
+      description:
+        "The malware scan is on but gave no verdict (MALWARE_SCAN_UNAVAILABLE); nothing is stored",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
     429: {
       description:
         "RATE_LIMIT_EXCEEDED: more than 30 uploads by this user in a minute; Retry-After gives the seconds to wait",
@@ -1889,6 +1899,11 @@ registry.registerPath({
     200: {
       description: "Bulk payslip processing report",
       content: { "application/json": { schema: BulkPayslipReportSchema } },
+    },
+    503: {
+      description:
+        "The malware scan is on but gave no verdict (MALWARE_SCAN_UNAVAILABLE); nothing is stored. Files the scan flags are reported as rejected",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
     429: {
       description:

@@ -1064,9 +1064,11 @@
     "uploadErrorEmpty": "El fitxer és buit. Tria un altre fitxer.",
     "uploadErrorInvalidFile": "No s'ha pogut acceptar el fitxer. Revisa'n el nom i la mida i torna-ho a provar.",
     "uploadErrorRateLimited": "Massa pujades en poc temps. Espera un minut i torna-ho a provar.",
+    "uploadErrorMalware": "L'anàlisi antimalware ha rebutjat el fitxer i no s'ha desat.",
+    "uploadErrorScanUnavailable": "L'anàlisi antimalware no està disponible ara mateix. Torna a provar la pujada més tard.",
     "bulkPartialError": "{count, plural, one {S'ha publicat # nòmina} other {S'han publicat # nòmines}} abans que s'aturés la pujada. Revisa la llista abans de tornar a provar els fitxers restants.",
     "rejected": "Rebutjat",
-    "rejectedHint": "No s'ha desat: el fitxer és buit, supera els 15 MB o no és un PDF vàlid."
+    "rejectedHint": "No s'ha desat: el fitxer és buit, supera els 15 MB, no és un PDF vàlid o l'ha marcat l'anàlisi antimalware."
   },
   "onboarding": {
     "signInRequired": "Inicia la sessió per veure les llistes.",

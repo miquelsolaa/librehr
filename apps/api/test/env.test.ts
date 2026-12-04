@@ -209,6 +209,59 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     });
   });
 
+  describe("malware scan (DOC-004)", () => {
+    it("is off by default", () => {
+      const env = loadEnv(strongProdEnv);
+      expect(env.MALWARE_SCANNER).toBe("none");
+      expect(env.CLAMAV).toBeUndefined();
+    });
+
+    it("builds the ClamAV settings with defaults", () => {
+      const env = loadEnv({
+        ...strongProdEnv,
+        MALWARE_SCANNER: "clamav",
+        CLAMAV_HOST: "clamav",
+      });
+      expect(env.CLAMAV).toEqual({
+        host: "clamav",
+        port: 3310,
+        timeoutMs: 30_000,
+      });
+      expect(
+        loadEnv({
+          ...strongProdEnv,
+          MALWARE_SCANNER: "clamav",
+          CLAMAV_HOST: "scanner.internal",
+          CLAMAV_PORT: "3311",
+          CLAMAV_TIMEOUT_MS: "5000",
+        }).CLAMAV,
+      ).toEqual({ host: "scanner.internal", port: 3311, timeoutMs: 5000 });
+    });
+
+    it("requires CLAMAV_HOST and refuses unknown scanners", () => {
+      expect(
+        errorMessage(() =>
+          loadEnv({ ...strongProdEnv, MALWARE_SCANNER: "clamav" }),
+        ),
+      ).toContain("CLAMAV_HOST");
+      expect(
+        errorMessage(() =>
+          loadEnv({ ...strongProdEnv, MALWARE_SCANNER: "other" }),
+        ),
+      ).toContain("MALWARE_SCANNER");
+      expect(
+        errorMessage(() =>
+          loadEnv({
+            ...strongProdEnv,
+            MALWARE_SCANNER: "clamav",
+            CLAMAV_HOST: "clamav",
+            CLAMAV_TIMEOUT_MS: "0",
+          }),
+        ),
+      ).toContain("CLAMAV_TIMEOUT_MS");
+    });
+  });
+
   it("keeps private webhook targets off by default", () => {
     const env = loadEnv(strongProdEnv);
     expect(env.WEBHOOKS_ALLOW_PRIVATE).toBe(false);
