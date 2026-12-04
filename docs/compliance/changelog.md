@@ -2,6 +2,14 @@
 
 All legal and regulatory revisions affecting LibreHR are tracked here.
 
+## [2026-12-04] - Audit log retention enforcement (`ADM-005`, #193)
+
+- **First retention delete path, off by default:** the daily `retention.enforce` job can delete `audit_log` entries older than the organization's `audit_log` period (default 1095 days, still **pending confirmation by counsel**). It does so only when the instance sets `RETENTION_ENFORCEMENT_ENABLED=true` **and** the organization switched enforcement on for `audit_log` (`retention_policies.enforcement_enabled`, migration 0053). Both default to off, so upgrading changes nothing; no default period changed.
+- **What is kept:** the newest `retention.run` and `time.chain_verified` entries are never purged, whatever their age, because later runs read them (the time-record chain verifier compares against its last recorded heads).
+- **Accountability:** each run that enforces writes its `retention.run` entry with `enforced: true` and the number of entries deleted (counts only, no personal data), in the same transaction as the delete.
+- **Append-only guarantees kept:** the runtime roles still hold no DELETE on `audit_log`. The delete runs through a `SECURITY DEFINER` function executable only by the worker role, which re-checks the organization's switch and period in the database and refuses a cutoff inside the period.
+- **Not changed:** time records, leave records and documents remain report-only (issues #192, #194, #191).
+
 ## [2026-11-27] - Background working-time exports (`TIM-006`, issue #38)
 
 - **Asynchronous export path (`TIM-006`):** organization exports above the synchronous cap of 50,000 employee-days, up to 500,000, are queued (`POST /v1/time/exports`) and built by the worker with the same builder, so the document and its SHA-256 hash match the synchronous export for the same data. Each build writes the same ADM-002 `time.export` audit entry, marked `delivery: "async"`.

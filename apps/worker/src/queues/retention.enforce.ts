@@ -15,14 +15,14 @@ import {
   type Sql,
 } from "@librehr/db";
 import { isoDateString, parsePayload } from "../lib/payload.js";
+import { RETENTION_ENFORCERS } from "../lib/retention-purge.js";
 
 export const RetentionEnforcePayloadSchema = z.object({
   organizationId: z.guid(),
   runDate: isoDateString(),
   /**
-   * Accepted for compatibility with jobs already queued. Every run is a dry
-   * run for now: no purge code path exists until counsel confirms the
-   * periods (issue #32).
+   * true: report only, whatever is enabled. Omitted or false: enforce the
+   * categories the organization enabled, if the instance allows it.
    */
   dryRun: z.boolean().optional(),
 });
@@ -40,6 +40,11 @@ export const RETENTION_RUN_ACTION = "retention.run";
 export interface RetentionEnforceDeps {
   sql: Sql;
   logger: { info(obj: object): void };
+  /**
+   * Instance switch (`RETENTION_ENFORCEMENT_ENABLED`, default off). While
+   * off, every run only reports, whatever organizations enabled.
+   */
+  enforcementEnabled?: boolean;
 }
 
 export interface RetentionCategoryReport {
@@ -48,8 +53,12 @@ export interface RetentionCategoryReport {
   source: RetentionPlanEntry["source"];
   /** First local day still kept, `YYYY-MM-DD`. */
   cutoffDate: string;
-  /** Rows past the period. Counted, never deleted. */
+  /** Rows past the period, counted before any enforcement. */
   eligible: number;
+  /** This run deleted or anonymised the category's eligible rows. */
+  enforced: boolean;
+  /** Rows deleted or anonymised by this run (0 unless enforced). */
+  affected: number;
   /**
    * Only on `statutory_documents`: soft-deleted contracts and payslips past
    * the `deleted_documents` grace that this period still holds back. These
@@ -62,8 +71,12 @@ export interface RetentionCategoryReport {
 export interface RetentionEnforceReport {
   organizationId: string;
   runDate: string;
-  /** Always true: this release reports and never deletes. */
-  dryRun: true;
+  /** The payload asked for a report only. */
+  dryRun: boolean;
+  /** The instance allows enforcement (`RETENTION_ENFORCEMENT_ENABLED`). */
+  instanceEnforcement: boolean;
+  /** At least one category was enforced. */
+  enforced: boolean;
   categories: Record<RetentionCategory, RetentionCategoryReport>;
 }
 
@@ -89,6 +102,7 @@ const COUNT_OF: Record<
 function categoryReport(
   entry: RetentionPlanEntry,
   counts: RetentionEligibleCounts,
+  affected: number | null,
 ): RetentionCategoryReport {
   const key = COUNT_OF[entry.category];
   return {
@@ -97,6 +111,8 @@ function categoryReport(
     source: entry.source,
     cutoffDate: entry.cutoffDate,
     eligible: key === null ? 0 : counts[key],
+    enforced: affected !== null,
+    affected: affected ?? 0,
     ...(entry.category === "statutory_documents"
       ? { heldBack: counts.statutoryDocumentsHeld }
       : {}),
@@ -113,18 +129,22 @@ function entryFor(
 }
 
 /**
- * Retention dry-run report of one organization (ADM-005, issue #32).
+ * Retention run of one organization (ADM-005, issues #32 and #193).
  *
  * Plans every category from the organization's configured periods (or the
- * core defaults) in its time zone, counts the rows past each period and
- * writes one `retention.run` audit entry with those counts. Nothing is
- * deleted or anonymised: every category is `report_only`, and `dryRun: false`
- * in a payload changes nothing, because enabling purges waits for counsel to
- * confirm the periods.
+ * core defaults) in its time zone and counts the rows past each period.
+ * A category is then enforced (its eligible rows deleted or anonymised) only
+ * when all of these hold: the payload is not a dry run, the instance allows
+ * enforcement, the organization enabled the category and the category has
+ * an enforcer. Both switches are off by default while counsel has not
+ * confirmed the periods, so by default every run is a report.
  *
- * Re-running for the same runDate is safe (it only adds another audit
- * entry). The audit metadata, the job output and the logs hold ids, dates
- * and counts only, never names, titles or file names.
+ * Counting, enforcement and the one `retention.run` audit entry share a
+ * transaction under the organization's RLS context. Re-running for the same
+ * runDate is safe: enforcement only touches rows past the cutoff, so a second
+ * run affects nothing more and only adds another audit entry. The audit
+ * metadata, the job output and the logs hold ids, dates and counts only,
+ * never names, titles or file names.
  */
 export async function handleRetentionEnforce(
   job: { id: string; data: unknown },
@@ -135,6 +155,8 @@ export async function handleRetentionEnforce(
     RetentionEnforcePayloadSchema,
     job.data,
   );
+  const dryRun = data.dryRun ?? false;
+  const instanceEnforcement = deps.enforcementEnabled ?? false;
   const retentionRepo = new RetentionRepository();
   const orgRepo = new OrganizationRepository();
   const auditRepo = new AuditRepository();
@@ -160,9 +182,22 @@ export async function handleRetentionEnforce(
         invitations: cutoff("invitations"),
       });
 
+      const affected = new Map<RetentionCategory, number>();
+      const enforcing = !dryRun && instanceEnforcement;
+      for (const entry of enforcing ? plan : []) {
+        const enforcer = RETENTION_ENFORCERS[entry.category];
+        if (entry.enforcementEnabled && enforcer) {
+          affected.set(entry.category, await enforcer(tx, entry));
+        }
+      }
+
       const categories = Object.fromEntries(
-        plan.map((e) => [e.category, categoryReport(e, counts)]),
+        plan.map((e) => [
+          e.category,
+          categoryReport(e, counts, affected.get(e.category) ?? null),
+        ]),
       ) as Record<RetentionCategory, RetentionCategoryReport>;
+      const enforced = affected.size > 0;
 
       await auditRepo.log(tx, {
         action: RETENTION_RUN_ACTION,
@@ -170,28 +205,40 @@ export async function handleRetentionEnforce(
         resourceId: data.organizationId,
         metadata: {
           runDate: data.runDate,
-          dryRun: true,
-          enforced: false,
+          dryRun,
+          instanceEnforcement,
+          enforced,
           categories,
         },
       });
       return {
         organizationId: data.organizationId,
         runDate: data.runDate,
-        dryRun: true as const,
+        dryRun,
+        instanceEnforcement,
+        enforced,
         categories,
       };
     },
   );
 
   deps.logger.info({
-    msg: "retention dry-run report finished",
+    msg: report.enforced
+      ? "retention run finished"
+      : "retention dry-run report finished",
     requirement: "ADM-005",
     jobId: job.id,
     organizationId: data.organizationId,
     runDate: data.runDate,
+    dryRun,
+    instanceEnforcement,
     eligible: Object.fromEntries(
       Object.entries(report.categories).map(([c, r]) => [c, r.eligible]),
+    ),
+    affected: Object.fromEntries(
+      Object.entries(report.categories)
+        .filter(([, r]) => r.enforced)
+        .map(([c, r]) => [c, r.affected]),
     ),
     statutoryDocumentsHeldBack: report.categories.statutory_documents.heldBack,
   });

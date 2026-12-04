@@ -14,7 +14,7 @@ the jobs that are due in its local time:
 | -------------------- | ---------- | ----------------------------------------- | ----------------------------------------------------- |
 | `time.close-day`     | each day   | that day has ended (local midnight+grace) | `{ organizationId, closeDate }`                       |
 | `audit.verify-chain` | each day   | that day has ended                        | `{ organizationId, runDate }`                         |
-| `retention.enforce`  | each day   | that day has ended                        | `{ organizationId, runDate, dryRun: true }`           |
+| `retention.enforce`  | each day   | that day has ended                        | `{ organizationId, runDate }`                         |
 | `leave.accrue`       | each month | the month's last day has ended            | `{ organizationId, runDate }` (last day of the month) |
 
 When `retention.enforce` is scheduled, each tick also enqueues the
@@ -162,12 +162,13 @@ nothing.
 
 ## Known limitations
 
-- **`retention.enforce` is a dry-run report (ADM-005).** Each run counts
-  the rows past their retention period per category and writes one
-  `retention.run` audit entry with the counts; it deletes nothing, and
-  `dryRun: false` changes nothing (see `COMPLIANCE.md` §5). The scheduler
-  sends `dryRun: true`; enabling purges waits for counsel to confirm the
-  periods (issue #32).
+- **`retention.enforce` reports unless two switches are on (ADM-005).** Each
+  run counts the rows past their retention period per category and writes
+  one `retention.run` audit entry with the counts. It deletes or anonymises
+  a category only when the instance sets `RETENTION_ENFORCEMENT_ENABLED=true`
+  and the organization enabled enforcement for that category; both are off
+  by default, and a payload with `dryRun: true` never enforces (see
+  `COMPLIANCE.md` §5). The default periods are pending counsel (issue #32).
 - **Monthly and daily accrual is credited after the month.** `leave.accrue`
   runs once a month has ended, so `monthly` and `daily` credits arrive just
   after the month they are for. `upfront` policies are credited by the same

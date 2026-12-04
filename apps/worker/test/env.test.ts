@@ -277,4 +277,28 @@ describe("worker env", () => {
       expect(() => loadWorkerEnv({ NODE_ENV: "test", [key]: value })).toThrow();
     });
   });
+
+  describe("retention enforcement switch (ADM-005)", () => {
+    it("is off by default and when empty", () => {
+      expect(
+        loadWorkerEnv({ NODE_ENV: "test" }).RETENTION_ENFORCEMENT_ENABLED,
+      ).toBe(false);
+      expect(
+        loadWorkerEnv({ NODE_ENV: "test", RETENTION_ENFORCEMENT_ENABLED: "" })
+          .RETENTION_ENFORCEMENT_ENABLED,
+      ).toBe(false);
+    });
+
+    it("is on only for the literal true", () => {
+      expect(
+        loadWorkerEnv({
+          NODE_ENV: "test",
+          RETENTION_ENFORCEMENT_ENABLED: "true",
+        }).RETENTION_ENFORCEMENT_ENABLED,
+      ).toBe(true);
+      expect(() =>
+        loadWorkerEnv({ NODE_ENV: "test", RETENTION_ENFORCEMENT_ENABLED: "1" }),
+      ).toThrow();
+    });
+  });
 });

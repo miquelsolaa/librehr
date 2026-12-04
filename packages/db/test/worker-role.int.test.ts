@@ -187,6 +187,7 @@ describe("librehr_worker role (0051)", () => {
       "SELECT * FROM public.librehr_scheduler_organizations()",
       "SELECT * FROM public.librehr_queued_time_exports(10)",
       "SELECT public.librehr_grant_worker_privileges()",
+      "SELECT public.librehr_retention_purge_audit_log(now(), '{}')",
     ]) {
       await expect(db.appSql.unsafe(call), call).rejects.toThrow(
         /permission denied/i,

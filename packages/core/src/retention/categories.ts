@@ -11,9 +11,12 @@
  * the maintainers' recommendation and are pending confirmation by counsel
  * (COMPLIANCE.md section 5); none of them is legal advice.
  *
- * Every category is `report_only` for now: the job counts what would be
- * eligible and deletes nothing. Enabling deletion is a separate, counsel-gated
- * change.
+ * A category whose action is not `report_only` can be enforced, but only
+ * when the organization switched enforcement on for it (a
+ * `retention_policies.enforcement_enabled` row, default off) and the instance
+ * allows enforcement (`RETENTION_ENFORCEMENT_ENABLED`, default off). Until
+ * counsel confirms the periods, both switches stay off by default and the job
+ * only reports.
  */
 
 export const RETENTION_CATEGORIES = [
@@ -29,7 +32,7 @@ export const RETENTION_CATEGORIES = [
 export type RetentionCategory = (typeof RETENTION_CATEGORIES)[number];
 
 /** What enforcement may do once a record is past its period. */
-export type RetentionAction = "delete" | "report_only";
+export type RetentionAction = "delete" | "anonymize" | "report_only";
 
 /**
  * The date a period is measured from:
@@ -83,11 +86,12 @@ export const RETENTION_CATEGORY_DEFINITIONS: Readonly<
     action: "report_only",
     basis: "employment_end",
   },
-  // Append-only audit trail; deletion needs its own design (follow-up).
+  // Append-only audit trail. Enforcement deletes entries past the period
+  // except the newest of each AUDIT_LOG_KEPT_ACTIONS (issue #193).
   audit_log: {
     legalMinimumDays: null,
     defaultDays: 1095,
-    action: "report_only",
+    action: "delete",
     basis: "created_at",
   },
   // Grace period after a DOC-001 soft delete.
@@ -118,6 +122,29 @@ export const RETENTION_CATEGORY_DEFINITIONS: Readonly<
     basis: "closed_at",
   },
 };
+
+/**
+ * Audit actions whose newest entry later runs read back, so an audit_log
+ * purge always keeps the newest entry of each, however old: the chain
+ * verifier compares against the heads of its last `time.chain_verified`, and
+ * the settings page shows the last `retention.run` report.
+ */
+export const AUDIT_LOG_KEPT_ACTIONS = [
+  "retention.run",
+  "time.chain_verified",
+] as const;
+
+/**
+ * Whether a category has an enforcement path at all. `report_only`
+ * categories are only counted, whatever the organization configured.
+ *
+ * @example
+ * isRetentionEnforceable("audit_log"); // true
+ * isRetentionEnforceable("deleted_documents"); // false (issue #191)
+ */
+export function isRetentionEnforceable(category: RetentionCategory): boolean {
+  return RETENTION_CATEGORY_DEFINITIONS[category].action !== "report_only";
+}
 
 export function isRetentionCategory(value: string): value is RetentionCategory {
   return (RETENTION_CATEGORIES as readonly string[]).includes(value);

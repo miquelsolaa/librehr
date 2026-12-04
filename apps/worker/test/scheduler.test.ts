@@ -120,7 +120,7 @@ describe("dispatchDueJobs", () => {
       [
         "retention.enforce",
         `${ORG_A}:2026-10-30`,
-        { organizationId: ORG_A, runDate: "2026-10-30", dryRun: true },
+        { organizationId: ORG_A, runDate: "2026-10-30" },
       ],
       [
         "time.close-day",
@@ -135,7 +135,7 @@ describe("dispatchDueJobs", () => {
       [
         "retention.enforce",
         `${ORG_A}:2026-10-31`,
-        { organizationId: ORG_A, runDate: "2026-10-31", dryRun: true },
+        { organizationId: ORG_A, runDate: "2026-10-31" },
       ],
       [
         "leave.accrue",

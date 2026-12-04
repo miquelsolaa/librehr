@@ -64,75 +64,66 @@ Encryption in transit (TLS 1.2+); at rest for sensitive columns and documents; s
 | Backups                                                                                               | <= 35 days rolling                           | Document erasure behavior in backups.                                                                                                                           |
 | After retention: anonymize or delete via `retention.enforce` job with dry-run report and audit entry. |
 
-**Known gap (ADM-005 is report-only).** The `retention.enforce` worker job
-runs daily per organization and produces a **dry-run report only**: it counts,
-per category below, the rows past their period and writes one `retention.run`
+**Retention enforcement (ADM-005).** The `retention.enforce` worker job runs
+daily per organization. It always counts, per category below, the rows past
+their period in the organization's time zone and writes one `retention.run`
 audit entry per run (dates and counts only, no names, titles or file names).
-It deletes and anonymises nothing, whatever the payload says. Until purging is
-enabled, after counsel confirms the periods (issue #32):
+It deletes or anonymises a category only when **all** of these hold:
+
+1. the instance allows enforcement: `RETENTION_ENFORCEMENT_ENABLED=true` in the
+   worker environment (default `false`);
+2. the organization switched enforcement on for that category
+   (`retention_policies.enforcement_enabled`, default off);
+3. the category has an enforcement path (column "Enforcement" below);
+4. the run is not a dry run (`dryRun: true` in the payload).
+
+Both switches stay off by default because the periods below are the
+maintainers' recommendation, **pending legal confirmation by counsel**
+(issue #32); counsel's sign-off is to be recorded in
+`docs/compliance/changelog.md`. When a category is enforced, the
+`retention.run` entry records `enforced: true` and the number of rows
+affected. The database re-checks the organization's switch and period
+itself: the delete runs through a `SECURITY DEFINER` function that only the
+worker role (`librehr_worker`) may execute, and the append-only tables still
+refuse every other UPDATE and DELETE (migration 0053).
+
+Until document purging is enabled (issue #191, gated on counsel):
 
 - Documents deleted by users are soft-deleted (DOC-001): rows, versions and
   stored files are kept and hidden from the app, but never purged. This
   includes payslips and other sensitive documents.
 - Soft-deleted documents still held are included in data-subject access
   exports (ADM-004), because GDPR art. 15 covers all data held.
-- Nothing is anonymised or deleted when a retention period above ends; the
-  report shows how much would be.
 
-The only deletion that runs is instance-wide: `retention.sweep-global` deletes
-password reset links (`password_reset_tokens`) older than their documented
-30 days once per UTC day. Sessions are not swept.
+The only deletion that runs without these switches is instance-wide:
+`retention.sweep-global` deletes password reset links
+(`password_reset_tokens`) older than their documented 30 days once per UTC
+day. Sessions are not swept.
 
-**Retention configuration (ADM-005, report-only).** Periods are configuration
-per organization: `retention_policies` (migration 0042) holds an optional
-override per category, and a missing row means the default in
-`packages/core/src/retention`. Every category is report-only: the daily
-dry-run report counts eligible rows in the organization's time zone, and
-nothing is deleted or anonymised. The defaults below are the maintainers' recommendation,
-**pending legal confirmation by counsel** (issue #32); only the time-records
-floor is law, and it is enforced by a database CHECK.
+**Retention configuration (ADM-005).** Periods are configuration per
+organization: `retention_policies` (migration 0042) holds an optional override
+per category and its enforcement switch (migration 0053); a missing row means
+the default in `packages/core/src/retention`, not enforced. Only the
+time-records floor is law, and it is enforced by a database CHECK.
 
-| Category              | Default (days)               | Measured from                       | Legal floor         |
-| --------------------- | ---------------------------- | ----------------------------------- | ------------------- |
-| `time_records`        | 1461 (4 years)               | the clock event                     | 1461 (ET art. 34.9) |
-| `leave_records`       | 1461 (4 years)               | the employee's termination date     | none                |
-| `audit_log`           | 1095 (3 years)               | the entry                           | none                |
-| `deleted_documents`   | 30 (grace after soft delete) | the soft delete                     | none                |
-| `statutory_documents` | 1461 (4 years)               | the upload (contracts and payslips) | none                |
-| `notifications`       | 365                          | the notification                    | none                |
-| `invitations`         | 90                           | acceptance or expiry                | none                |
+| Category              | Default (days)               | Measured from                       | Legal floor         | Enforcement                                                          |
+| --------------------- | ---------------------------- | ----------------------------------- | ------------------- | -------------------------------------------------------------------- |
+| `time_records`        | 1461 (4 years)               | the clock event                     | 1461 (ET art. 34.9) | report only (issue #192)                                             |
+| `leave_records`       | 1461 (4 years)               | the employee's termination date     | none                | report only (issue #194)                                             |
+| `audit_log`           | 1095 (3 years)               | the entry                           | none                | delete, keeping the newest `retention.run` and `time.chain_verified` |
+| `deleted_documents`   | 30 (grace after soft delete) | the soft delete                     | none                | report only (issue #191)                                             |
+| `statutory_documents` | 1461 (4 years)               | the upload (contracts and payslips) | none                | hold only                                                            |
+| `notifications`       | 365                          | the notification                    | none                | report only                                                          |
+| `invitations`         | 90                           | acceptance or expiry                | none                | report only                                                          |
 
 A soft-deleted contract or payslip counts as eligible (under
 `deleted_documents`) only once both its `deleted_documents` grace and its
 `statutory_documents` period have passed. `statutory_documents` is a hold,
 never a basis for deletion: the report gives it `eligible: 0` and lists the
-soft-deleted contracts and payslips it still holds back as `heldBack`. Password reset links
-(`password_reset_tokens`, instance-wide, not per organization) keep their
-30-day retention of migration 0040, enforced daily by `retention.sweep-global`.
-
-**Retention configuration (ADM-005, in progress).** Periods are configuration
-per organization: `retention_policies` (migration 0042) holds an optional
-override per category, and a missing row means the default in
-`packages/core/src/retention`. Every category is report-only: nothing is
-deleted or anonymised. The defaults below are the maintainers' recommendation,
-**pending legal confirmation by counsel** (issue #32); only the time-records
-floor is law, and it is enforced by a database CHECK.
-
-| Category              | Default (days)               | Measured from                       | Legal floor         |
-| --------------------- | ---------------------------- | ----------------------------------- | ------------------- |
-| `time_records`        | 1461 (4 years)               | the clock event                     | 1461 (ET art. 34.9) |
-| `leave_records`       | 1461 (4 years)               | the employee's termination date     | none                |
-| `audit_log`           | 1095 (3 years)               | the entry                           | none                |
-| `deleted_documents`   | 30 (grace after soft delete) | the soft delete                     | none                |
-| `statutory_documents` | 1461 (4 years)               | the upload (contracts and payslips) | none                |
-| `notifications`       | 365                          | the notification                    | none                |
-| `invitations`         | 90                           | acceptance or expiry                | none                |
-
-A soft-deleted contract or payslip counts as eligible only once both its
-`deleted_documents` grace and its `statutory_documents` period have passed;
-otherwise it is reported as held back. Password reset links
-(`password_reset_tokens`, instance-wide, not per organization) keep their
-30-day retention of migration 0040.
+soft-deleted contracts and payslips it still holds back as `heldBack`.
+Password reset links (`password_reset_tokens`, instance-wide, not per
+organization) keep their 30-day retention of migration 0040, enforced daily by
+`retention.sweep-global`.
 
 ## 6. Feature-level compliance requirements
 

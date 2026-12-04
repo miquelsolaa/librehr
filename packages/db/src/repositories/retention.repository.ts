@@ -5,6 +5,7 @@ import type { TenantTx } from "../with-tenant.js";
 export interface RetentionPolicyRow {
   category: string;
   retentionDays: number;
+  enforcementEnabled: boolean;
 }
 
 /**
@@ -47,14 +48,17 @@ export interface RetentionEligibleCounts {
 }
 
 /**
- * Reads for ADM-005 retention (issue #32). Report-only: nothing here deletes
- * tenant data. Every query is RLS-scoped through TenantTx and also filters on
- * the context's organization explicitly.
+ * ADM-005 retention (issue #32). Every query is RLS-scoped through TenantTx
+ * and also filters on the context's organization explicitly. The purge
+ * methods call SECURITY DEFINER functions that only librehr_worker may
+ * execute, and that re-check the organization's enforcement switch and
+ * period in the database (migration 0053).
  */
 export class RetentionRepository {
   async listPolicies(tx: TenantTx): Promise<RetentionPolicyRow[]> {
     return tx<RetentionPolicyRow[]>`
-      SELECT category, retention_days AS "retentionDays"
+      SELECT category, retention_days AS "retentionDays",
+             enforcement_enabled AS "enforcementEnabled"
       FROM retention_policies
       WHERE organization_id = ${tx.__tenantContext.organizationId}
       ORDER BY category
@@ -107,6 +111,25 @@ export class RetentionRepository {
     const row = rows[0];
     if (!row) throw new Error("retention count returned no row");
     return row;
+  }
+
+  /**
+   * Deletes the tenant's audit_log entries created before `cutoff`, keeping
+   * the newest entry of each `keepActions` action. The database refuses it
+   * unless the organization enabled audit_log enforcement and `cutoff` is
+   * outside its configured period. Returns the number deleted.
+   */
+  async purgeAuditLog(
+    tx: TenantTx,
+    cutoff: Date,
+    keepActions: readonly string[],
+  ): Promise<number> {
+    const rows = await tx<{ deleted: number }[]>`
+      SELECT public.librehr_retention_purge_audit_log(
+        ${cutoff}, ${[...keepActions]}::text[]
+      ) AS deleted
+    `;
+    return rows[0]?.deleted ?? 0;
   }
 }
 

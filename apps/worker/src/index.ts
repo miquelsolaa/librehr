@@ -86,7 +86,11 @@ export async function startWorker(): Promise<void> {
     handleLeaveAccrue(job, { sql, logger }),
   );
   await register("retention.enforce", (job) =>
-    handleRetentionEnforce(job, { sql, logger }),
+    handleRetentionEnforce(job, {
+      sql,
+      logger,
+      enforcementEnabled: env.RETENTION_ENFORCEMENT_ENABLED,
+    }),
   );
   await register("retention.sweep-global", (job) =>
     handleRetentionSweepGlobal(job, { sql, logger }),
