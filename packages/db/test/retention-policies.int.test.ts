@@ -146,8 +146,16 @@ describe("retention policies and eligibility counts (0042)", () => {
       await tx`INSERT INTO retention_policies (category, retention_days)
         VALUES ('notifications', 180), ('time_records', 1826)`;
       expect(await repo.listPolicies(tx)).toEqual([
-        { category: "notifications", retentionDays: 180 },
-        { category: "time_records", retentionDays: 1826 },
+        {
+          category: "notifications",
+          retentionDays: 180,
+          enforcementEnabled: false,
+        },
+        {
+          category: "time_records",
+          retentionDays: 1826,
+          enforcementEnabled: false,
+        },
       ]);
     });
     await withTenant(db.appSql, { organizationId: orgB }, async (tx) => {

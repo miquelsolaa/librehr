@@ -14,9 +14,10 @@ import { handleRetentionSweepGlobal } from "../src/queues/retention.sweep-global
 
 const CHAIN_KEY = "worker_test_time_chain_key_32_chars_min";
 
-// ADM-005 (issue #32): the dry-run report against a production-like database
-// (the worker's librehr_worker role, RLS forced). Nothing may be deleted.
-describe("retention.enforce dry-run report (ADM-005)", () => {
+// ADM-005 (issues #32, #193): the retention run against a production-like
+// database (the worker's librehr_worker role, RLS forced). Without both the
+// instance and the organization switch, nothing may be deleted.
+describe("retention.enforce (ADM-005)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
   let worker: Sql;
@@ -74,7 +75,11 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
     });
   }
 
-  const run = (organizationId: string, dryRun?: boolean) => {
+  const run = (
+    organizationId: string,
+    dryRun?: boolean,
+    enforcementEnabled = false,
+  ) => {
     const logger = { info: vi.fn() };
     const data =
       dryRun === undefined
@@ -84,7 +89,7 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
       logger,
       result: handleRetentionEnforce(
         { id: "job-r", data },
-        { sql: worker, logger },
+        { sql: worker, logger, enforcementEnabled },
       ),
     };
   };
@@ -131,7 +136,9 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
     expect(report).toMatchObject({
       organizationId: orgA,
       runDate: RUN_DATE,
-      dryRun: true,
+      dryRun: false,
+      instanceEnforcement: false,
+      enforced: false,
     });
     expect(report.categories.deleted_documents).toEqual({
       action: "report_only",
@@ -139,6 +146,8 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
       source: "default",
       cutoffDate: "2026-10-28",
       eligible: 2,
+      enforced: false,
+      affected: 0,
     });
     // A hold, never a deletion basis: the held payslip is not eligible; the
     // contract past both periods is already counted under deleted_documents.
@@ -153,8 +162,9 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
       cutoffDate: "2022-11-27",
       eligible: 1,
     });
+    expect(report.categories.audit_log.action).toBe("delete");
     for (const category of Object.values(report.categories)) {
-      expect(category.action).toBe("report_only");
+      expect(category.enforced).toBe(false);
     }
 
     expect(await countAll()).toEqual(before);
@@ -165,7 +175,7 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
       resourceId: orgA,
       metadata: {
         runDate: RUN_DATE,
-        dryRun: true,
+        dryRun: false,
         enforced: false,
         categories: {
           deleted_documents: { eligible: 2 },
@@ -187,11 +197,24 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
     expect(await runEntries(orgB)).toHaveLength(0);
   });
 
-  it("treats dryRun: false as a dry run and is safe to re-run", async () => {
+  it("only reports while the instance switch is off, even with dryRun: false, and is safe to re-run", async () => {
+    await withTenant(
+      db.adminSql,
+      { organizationId: orgB },
+      (
+        tx,
+      ) => tx`INSERT INTO retention_policies (category, retention_days, enforcement_enabled)
+        VALUES ('audit_log', 1095, true)`,
+    );
     const before = await countAll();
     const first = await run(orgB, false).result;
     const second = await run(orgB, false).result;
-    expect(first.dryRun).toBe(true);
+    expect(first.enforced).toBe(false);
+    expect(first.categories.audit_log).toMatchObject({
+      eligible: 1,
+      enforced: false,
+      affected: 0,
+    });
     expect(second).toEqual(first);
     expect(await countAll()).toEqual(before);
     expect(await runEntries(orgB)).toHaveLength(2);
@@ -216,6 +239,63 @@ describe("retention.enforce dry-run report (ADM-005)", () => {
       source: "configured",
       cutoffDate: "2026-09-28",
       eligible: 1,
+    });
+  });
+
+  it("enforces nothing in a dry run or for categories the organization did not enable", async () => {
+    // orgA enabled nothing; orgB (above) enabled audit_log.
+    const before = await countAll();
+    const notEnabled = await run(orgA, undefined, true).result;
+    expect(notEnabled).toMatchObject({
+      instanceEnforcement: true,
+      enforced: false,
+    });
+    const dry = await run(orgB, true, true).result;
+    expect(dry).toMatchObject({ dryRun: true, enforced: false });
+    expect(await countAll()).toEqual(before);
+  });
+
+  it("purges the enabled organization's old audit entries when both switches are on, and audits the run", async () => {
+    const auditOld = (org: string) =>
+      db.adminSql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log
+        WHERE organization_id = ${org} AND action = 'test.old'`;
+    const before = await countAll();
+    const { result, logger } = run(orgB, undefined, true);
+    const report = await result;
+    expect(report).toMatchObject({ dryRun: false, enforced: true });
+    expect(report.categories.audit_log).toMatchObject({
+      action: "delete",
+      eligible: 1,
+      enforced: true,
+      affected: 1,
+    });
+    // Other categories have no enforcer or are not enabled.
+    expect(report.categories.time_records.enforced).toBe(false);
+    expect(report.categories.deleted_documents.enforced).toBe(false);
+    expect((await auditOld(orgB))[0]?.n).toBe(0);
+    expect((await auditOld(orgA))[0]?.n).toBe(1);
+    expect(await countAll()).toEqual({
+      ...before,
+      audit: (before?.audit ?? 0) - 1,
+    });
+
+    const entries = await runEntries(orgB);
+    expect(entries.at(-1)?.metadata).toMatchObject({
+      dryRun: false,
+      instanceEnforcement: true,
+      enforced: true,
+      categories: { audit_log: { enforced: true, affected: 1 } },
+    });
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain(
+      "example.invalid",
+    );
+
+    // Idempotent: nothing more is eligible, and earlier run entries are newer
+    // than the cutoff.
+    const again = await run(orgB, undefined, true).result;
+    expect(again.categories.audit_log).toMatchObject({
+      eligible: 0,
+      affected: 0,
     });
   });
 

@@ -7,6 +7,7 @@ import {
   RETENTION_MAX_DAYS,
   assertRetentionDays,
   isRetentionCategory,
+  isRetentionEnforceable,
   planRetention,
   retentionCutoff,
 } from "../src/retention/index.js";
@@ -102,15 +103,42 @@ describe("retentionCutoff", () => {
 });
 
 describe("planRetention", () => {
-  it("covers every category with its default and report_only action", () => {
+  it("covers every category with its default, enforcement off", () => {
     const plan = planRetention({ runDate: "2026-11-26", timeZone: MADRID });
     expect(plan.map((e) => e.category)).toEqual([...RETENTION_CATEGORIES]);
     for (const entry of plan) {
       const definition = RETENTION_CATEGORY_DEFINITIONS[entry.category];
       expect(entry.source).toBe("default");
       expect(entry.retentionDays).toBe(definition.defaultDays);
-      expect(entry.action).toBe("report_only");
+      expect(entry.action).toBe(definition.action);
+      expect(entry.enforcementEnabled).toBe(false);
     }
+  });
+
+  it("enables enforcement only where configured and an enforcement path exists", () => {
+    const plan = planRetention({
+      runDate: "2026-11-26",
+      timeZone: MADRID,
+      configured: [
+        {
+          category: "audit_log",
+          retentionDays: 1095,
+          enforcementEnabled: true,
+        },
+        // No purge path yet (issue #191): the flag is ignored.
+        {
+          category: "deleted_documents",
+          retentionDays: 30,
+          enforcementEnabled: true,
+        },
+        { category: "notifications", retentionDays: 180 },
+      ],
+    });
+    const enabled = plan.filter((e) => e.enforcementEnabled);
+    expect(enabled.map((e) => e.category)).toEqual(["audit_log"]);
+    expect(isRetentionEnforceable("audit_log")).toBe(true);
+    expect(isRetentionEnforceable("deleted_documents")).toBe(false);
+    expect(isRetentionEnforceable("statutory_documents")).toBe(false);
   });
 
   it("applies a configured period", () => {

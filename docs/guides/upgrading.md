@@ -86,6 +86,23 @@ stack that was built from source:
   `localhost/librehr`); the version only tags your local images. For a Business edition build,
   set `LIBREHR_EDITION=business` in `.env`.
 
+## Retention enforcement switches (migration 0053)
+
+Retention enforcement (ADM-005) can now delete old `audit_log` entries
+(issue #193). Nothing changes on upgrade: it needs **both** switches, and both
+are off by default.
+
+- Instance: `RETENTION_ENFORCEMENT_ENABLED=true` in the worker environment.
+- Organization: `retention_policies.enforcement_enabled` for the category.
+
+While either is off, `retention.enforce` keeps writing its daily report and
+deletes nothing. The default periods are pending confirmation by counsel
+(`COMPLIANCE.md` section 5); do not turn enforcement on before your own legal
+review. The purge goes through a `SECURITY DEFINER` function that only
+`librehr_worker` may execute: on an install where the worker role was created
+after the migrations, re-run `infra/scripts/create-worker-role.sh` so it gets
+the new grant.
+
 ## Document files move to the storage volume (`STORAGE_LOCAL_DIR`)
 
 Earlier releases ignored `STORAGE_LOCAL_DIR`: the API wrote uploaded document

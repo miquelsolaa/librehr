@@ -12,6 +12,8 @@ import {
 export interface ConfiguredRetentionPolicy {
   category: string;
   retentionDays: number;
+  /** The organization switched enforcement on for this category. */
+  enforcementEnabled?: boolean;
 }
 
 export interface RetentionPlanInput {
@@ -30,6 +32,12 @@ export interface RetentionPlanEntry {
   retentionDays: number;
   legalMinimumDays: number | null;
   source: "default" | "configured";
+  /**
+   * The organization switched enforcement on and the category has an
+   * enforcement path. The job still enforces only when the instance allows
+   * it and the run is not a dry run.
+   */
+  enforcementEnabled: boolean;
   /** First local day still kept, `YYYY-MM-DD`. Earlier days are eligible. */
   cutoffDate: string;
   /** Start of `cutoffDate` in the time zone. Earlier instants are eligible. */
@@ -80,19 +88,19 @@ export function retentionCutoff(
  * // => { retentionDays: 180, source: "configured", cutoffDate: "2026-05-31", ... }
  */
 export function planRetention(input: RetentionPlanInput): RetentionPlanEntry[] {
-  const configured = new Map<RetentionCategory, number>();
+  const configured = new Map<RetentionCategory, ConfiguredRetentionPolicy>();
   for (const policy of input.configured ?? []) {
     if (!isRetentionCategory(policy.category)) {
       throw new RangeError(`unknown retention category: ${policy.category}`);
     }
-    configured.set(policy.category, policy.retentionDays);
+    configured.set(policy.category, policy);
   }
 
   return RETENTION_CATEGORIES.map((category) => {
     const definition = RETENTION_CATEGORY_DEFINITIONS[category];
     const own = configured.get(category);
     const retentionDays = Math.max(
-      own ?? definition.defaultDays,
+      own?.retentionDays ?? definition.defaultDays,
       definition.legalMinimumDays ?? 1,
     );
     return {
@@ -102,6 +110,8 @@ export function planRetention(input: RetentionPlanInput): RetentionPlanEntry[] {
       retentionDays,
       legalMinimumDays: definition.legalMinimumDays,
       source: own === undefined ? "default" : "configured",
+      enforcementEnabled:
+        own?.enforcementEnabled === true && definition.action !== "report_only",
       ...retentionCutoff(input.runDate, retentionDays, input.timeZone),
     };
   });

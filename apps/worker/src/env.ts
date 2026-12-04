@@ -87,6 +87,12 @@ const RawEnvSchema = z.object({
     (v) => (v === "" ? undefined : v),
     z.coerce.number().int().min(1).max(1024).default(100),
   ),
+  // Retention enforcement (ADM-005). Off: every retention.enforce run only
+  // reports, whatever organizations enabled. Periods are pending counsel.
+  RETENTION_ENFORCEMENT_ENABLED: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
   // Liveness file read by the container healthcheck (healthcheck.mjs reads
   // the same variable); see src/lib/heartbeat.ts.
   WORKER_HEARTBEAT_FILE: optionalString,
@@ -125,6 +131,11 @@ export interface WorkerEnv {
   };
   /** File touched on each successful liveness check (container healthcheck). */
   HEARTBEAT_FILE: string;
+  /**
+   * Instance switch for retention enforcement (ADM-005, default off). While
+   * off, retention runs only report.
+   */
+  RETENTION_ENFORCEMENT_ENABLED: boolean;
 }
 
 function isPostgresUrl(url: string): boolean {
@@ -269,5 +280,6 @@ export function loadWorkerEnv(
       maxFileBytes: parsed.TIME_EXPORT_MAX_FILE_MB * 1024 * 1024,
     },
     HEARTBEAT_FILE: parsed.WORKER_HEARTBEAT_FILE ?? DEFAULT_HEARTBEAT_FILE,
+    RETENTION_ENFORCEMENT_ENABLED: parsed.RETENTION_ENFORCEMENT_ENABLED,
   };
 }

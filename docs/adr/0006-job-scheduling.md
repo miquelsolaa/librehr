@@ -39,7 +39,10 @@ each organization's time zone.
    `librehr_app`; the function narrows the worker's read, it does not hide
    tenant ids from the API.
 5. **`retention.enforce` is scheduled as a dry run.** Enabling scheduled
-   purges is left to ADM-005 and a maintainer decision.
+   purges is left to ADM-005 and a maintainer decision. (Superseded in part,
+   issue #193: the scheduler no longer sends `dryRun: true`; enforcement
+   needs the instance switch `RETENTION_ENFORCEMENT_ENABLED` and a
+   per-organization, per-category switch, both off by default.)
 6. **`leave.accrue` is opt-in.** The default job list (empty
    `SCHEDULER_JOBS`) leaves it out: a first run does not subtract manual
    `adjustment` entries, so enabling it silently on an upgraded install could

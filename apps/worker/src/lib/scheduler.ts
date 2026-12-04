@@ -111,9 +111,10 @@ type ScheduledPayload =
   | LeaveAccruePayload;
 
 /**
- * The payload of a due job. `retention.enforce` is always sent as a dry run:
- * the handler has no purge path yet, and switching purges on is a compliance
- * decision for ADM-005 (COMPLIANCE.md section 5), pending counsel.
+ * The payload of a due job. `retention.enforce` is sent without `dryRun`:
+ * the handler enforces only what the instance (`RETENTION_ENFORCEMENT_ENABLED`)
+ * and the organization (`retention_policies.enforcement_enabled`) both
+ * enabled, and both are off by default (ADM-005, COMPLIANCE.md section 5).
  */
 export function payloadFor(
   organizationId: string,
@@ -123,7 +124,7 @@ export function payloadFor(
     case "time.close-day":
       return { organizationId, closeDate: due.date };
     case "retention.enforce":
-      return { organizationId, runDate: due.date, dryRun: true };
+      return { organizationId, runDate: due.date };
     case "audit.verify-chain":
     case "leave.accrue":
       return { organizationId, runDate: due.date };
