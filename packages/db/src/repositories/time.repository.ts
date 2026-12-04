@@ -1,55 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { TenantTx } from "../with-tenant.js";
+import {
+  TIME_CHAIN_HASH_VERSION,
+  type TimeChainLink,
+  type TimeChainSigner,
+  type TimeEventKind,
+  type TimeEventOrigin,
+  type TimeEventRow,
+} from "./time-event.types.js";
 
-export interface TimeEventRow {
-  id: string;
-  organizationId: string;
-  employeeId: string;
-  eventType: string; // clock_in, clock_out, break_start, break_end, correction
-  occurredAt: Date;
-  recordedAt: Date;
-  source: string;
-  actorId: string;
-  refEventId: string | null;
-  reason: string | null;
-  prevHash: string | null;
-  hash: string;
-  /** 1 = legacy unkeyed hash (unverifiable), 2 = keyed chain. */
-  hashVersion: number;
-  /** Position in the employee's v2 chain; null for legacy rows. */
-  seq: number | null;
-  createdAt: Date;
-}
-
-export type TimeEventKind =
-  "clock_in" | "clock_out" | "break_start" | "break_end" | "correction";
-
-/** Origin of a time event. Always chosen by the server route, never by the client. */
-export type TimeEventOrigin = "web" | "mobile" | "kiosk" | "manual" | "import";
-
-/**
- * Exactly the values stored for a v2 event, as the chain signer must hash
- * them. Timestamps are ISO 8601 UTC strings with milliseconds.
- */
-export interface TimeChainLink {
-  id: string;
-  organizationId: string;
-  employeeId: string;
-  seq: number;
-  eventType: TimeEventKind;
-  occurredAt: string;
-  recordedAt: string;
-  source: TimeEventOrigin;
-  actorId: string;
-  refEventId: string | null;
-  reason: string | null;
-  prevHash: string | null;
-}
-
-/** Computes the v2 chain hash of a link (the HMAC key lives outside this package). */
-export type TimeChainSigner = (link: TimeChainLink) => string;
-
-export const TIME_CHAIN_HASH_VERSION = 2;
+export * from "./time-event.types.js";
 
 function eventColumns(tx: TenantTx) {
   return tx`
@@ -59,6 +19,27 @@ function eventColumns(tx: TenantTx) {
     reason, prev_hash as "prevHash", hash, hash_version as "hashVersion",
     seq::float8 as "seq", created_at as "createdAt"
   `;
+}
+
+interface AppendEventInput {
+  organizationId: string;
+  employeeId: string;
+  eventType: TimeEventKind;
+  occurredAt?: Date | undefined;
+  source: TimeEventOrigin;
+  actorId: string;
+  refEventId?: string | null | undefined;
+  reason?: string | null | undefined;
+}
+
+/** Serializes the writers of one employee's chain until the transaction ends. */
+async function lockChain(
+  tx: TenantTx,
+  organizationId: string,
+  employeeId: string,
+): Promise<void> {
+  const lockKey = `time_chain:${organizationId}:${employeeId}`;
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
 }
 
 export class TimeRepository {
@@ -95,19 +76,9 @@ export class TimeRepository {
   async appendEvent(
     tx: TenantTx,
     sign: TimeChainSigner,
-    data: {
-      organizationId: string;
-      employeeId: string;
-      eventType: TimeEventKind;
-      occurredAt?: Date | undefined;
-      source: TimeEventOrigin;
-      actorId: string;
-      refEventId?: string | null | undefined;
-      reason?: string | null | undefined;
-    },
+    data: AppendEventInput,
   ): Promise<TimeEventRow> {
-    const lockKey = `time_chain:${data.organizationId}:${data.employeeId}`;
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+    await lockChain(tx, data.organizationId, data.employeeId);
 
     const previous = await tx<{ seq: number; hash: string }[]>`
       SELECT seq::float8 as "seq", hash
@@ -176,6 +147,36 @@ export class TimeRepository {
     `;
 
     return rows[0]!;
+  }
+
+  /**
+   * Appends a punch dated by the client, once (TIM-001 offline replay). The
+   * client's instant is its idempotency key: a replay with the same type,
+   * time, source and actor returns the stored event instead of adding a
+   * second one. The check runs under the chain lock, so concurrent replays
+   * cannot both insert. Nothing is updated; the chain stays append-only.
+   */
+  async appendEventOnce(
+    tx: TenantTx,
+    sign: TimeChainSigner,
+    data: AppendEventInput & { occurredAt: Date },
+  ): Promise<{ event: TimeEventRow; created: boolean }> {
+    await lockChain(tx, data.organizationId, data.employeeId);
+    const existing = await tx<TimeEventRow[]>`
+      SELECT ${eventColumns(tx)}
+      FROM time_events
+      WHERE organization_id = ${data.organizationId}
+        AND employee_id = ${data.employeeId}
+        AND occurred_at = ${data.occurredAt.toISOString()}::timestamptz
+        AND event_type = ${data.eventType}
+        AND source = ${data.source}
+        AND actor_id = ${data.actorId}
+        AND seq IS NOT NULL
+      ORDER BY seq
+      LIMIT 1
+    `;
+    if (existing[0]) return { event: existing[0], created: false };
+    return { event: await this.appendEvent(tx, sign, data), created: true };
   }
 
   /** The anchored newest link of an employee's chain (TIM-002), if any. */

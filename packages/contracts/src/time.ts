@@ -54,6 +54,9 @@ export type CreateScheduleAssignment = z.infer<
  * Direct clock request. The event source is set by the server from the route,
  * never from the body, and `occurredAt`, when given, must be within the
  * server's clock tolerance; older punches go through a correction (TIM-003).
+ * A request with `occurredAt` is idempotent: replaying the same type and
+ * instant answers 200 with the stored event instead of 201 with a new one,
+ * so an offline queue can resend a punch whose response it never saw.
  * Strict, so a client that sends `source` is told so instead of being
  * silently ignored.
  */
@@ -154,6 +157,11 @@ export const TimesheetQuerySchema = z.object({
 });
 export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
 
+/**
+ * Correction request (TIM-003). Proposing the same type, time and referenced
+ * event while an identical request is pending or approved answers 200 with
+ * that request instead of creating a second one.
+ */
 export const CreateTimeCorrectionSchema = z
   .object({
     refEventId: z.guid().optional(),

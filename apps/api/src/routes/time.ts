@@ -144,18 +144,27 @@ export function createTimeRoutes(
         const emp = await employeeRepo.findByUserId(tx, user.id);
         if (!emp) return { error: "NO_EMPLOYEE" as const };
 
-        const created = await timeRepo.appendEvent(tx, options.sign, {
+        const input = {
           organizationId: user.organizationId,
           employeeId: emp.id,
           eventType: clockData.eventType,
-          occurredAt,
           // Set by the route, never by the client: only the kiosk route records "kiosk".
-          source: "web",
+          source: "web" as const,
           actorId: user.id,
           reason: clockData.notes,
-        });
-
-        return { event: created };
+        };
+        // TIM-001: a client-dated punch may be replayed (offline queue, lost
+        // response); its instant makes the replay idempotent.
+        if (occurredAt) {
+          return timeRepo.appendEventOnce(tx, options.sign, {
+            ...input,
+            occurredAt,
+          });
+        }
+        return {
+          event: await timeRepo.appendEvent(tx, options.sign, input),
+          created: true,
+        };
       },
     );
 
@@ -186,7 +195,7 @@ export function createTimeRoutes(
         prevHash: e.prevHash,
         hash: e.hash,
       },
-      201,
+      result.created ? 201 : 200,
     );
   });
 
