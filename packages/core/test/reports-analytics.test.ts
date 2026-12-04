@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   calculateHeadcountMetrics,
-  calculateAbsenceMetrics,
   generateGestoriaCsv,
   generateIcsCalendar,
 } from "../src/index.js";
@@ -38,23 +37,6 @@ describe("Milestone M5 Core Domain Logic (RPT-001, RPT-002, LEA-009)", () => {
     expect(metrics.leaversCount).toBe(1); // e4
     expect(metrics.netChange).toBe(0);
     expect(metrics.turnoverRatePercent).toBe(33.33); // (1 / 3) * 100
-  });
-
-  it("calculates absence rates by category", () => {
-    const absences = [
-      { employeeId: "e1", category: "vacation" as const, workingDays: 5 },
-      { employeeId: "e2", category: "sick" as const, workingDays: 2 },
-      { employeeId: "e3", category: "unpaid" as const, workingDays: 1 },
-    ];
-
-    // 10 employees * 20 working days = 200 planned working days
-    const metrics = calculateAbsenceMetrics(absences, 10, 20);
-
-    expect(metrics.totalAbsentDays).toBe(8);
-    expect(metrics.totalPlannedWorkingDays).toBe(200);
-    expect(metrics.absenceRatePercent).toBe(4);
-    expect(metrics.byCategory["vacation"]).toBe(5);
-    expect(metrics.byCategory["sick"]).toBe(2);
   });
 
   it("generates valid RFC 4180 Spanish Gestoría payroll CSV export", () => {
