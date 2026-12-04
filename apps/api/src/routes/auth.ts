@@ -803,26 +803,29 @@ export function createAuthRoutes(
     // AUTH-004: the last break-glass admin of an organization that requires
     // SSO keeps TOTP, or nobody there could sign in with a password if the
     // identity provider fails. PATs never reach /auth, so this is a session.
+    // The check locks the user's organization rows, so it runs in the same
+    // transaction as the change: two admins disabling 2FA at once are
+    // serialized and the second one re-checks (#219).
     const session = (c.get as (key: string) => unknown)("session") as
       AuthSession | undefined;
-    if (
-      session &&
-      (await identityRepo.isLastBreakGlassAdmin(sql, session.token))
-    ) {
-      throw new SsoBreakGlassRequiredError();
-    }
-
-    await userRepo.disableTwoFactor(sql, user.id);
     await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
-      (tx) =>
-        auditRepo.log(tx, {
+      async (tx) => {
+        if (
+          session &&
+          (await identityRepo.isLastBreakGlassAdmin(tx, session.token))
+        ) {
+          throw new SsoBreakGlassRequiredError();
+        }
+        await userRepo.disableTwoFactor(tx, user.id);
+        await auditRepo.log(tx, {
           actorId: user.id,
           action: "auth.2fa.disable",
           resourceType: "user",
           resourceId: user.id,
-        }),
+        });
+      },
     );
 
     return c.json({ success: true });

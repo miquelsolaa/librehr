@@ -157,8 +157,15 @@ export class IdentityRepository {
    * AUTH-004: whether the session's user is the last break-glass admin (an
    * active admin with TOTP) of any organization that requires SSO, across
    * all their memberships (migration 0041). Keyed by the session token.
+   *
+   * It also locks the rows of the user's organizations until the end of the
+   * transaction (migration 0053), so call it inside the transaction that
+   * removes the second factor: a concurrent guard then waits and re-reads.
    */
-  async isLastBreakGlassAdmin(sql: Sql, token: string): Promise<boolean> {
+  async isLastBreakGlassAdmin(
+    sql: Sql | TenantTx,
+    token: string,
+  ): Promise<boolean> {
     const rows = await sql<{ last: boolean }[]>`
       SELECT librehr_auth_last_break_glass(${hashBearerToken(token)}) AS last
     `;

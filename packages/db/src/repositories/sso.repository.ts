@@ -127,6 +127,21 @@ export class SsoRepository {
   }
 
   /**
+   * AUTH-004 (#219): locks the current organization's row until the end of
+   * the transaction, so two requests that each remove a break-glass admin
+   * cannot both pass the guard. The 2FA disable path takes the same lock in
+   * librehr_auth_last_break_glass (0053). FOR NO KEY UPDATE does not block
+   * the foreign-key checks of inserts into tenant tables.
+   */
+  private async lockBreakGlassAdmins(tx: TenantTx): Promise<void> {
+    await tx`
+      SELECT id FROM organizations
+      WHERE id = current_setting('app.current_org', true)::uuid
+      FOR NO KEY UPDATE
+    `;
+  }
+
+  /**
    * AUTH-004: how many members of the current organization could still sign
    * in with a password while it requires SSO (break-glass): admins with
    * two-factor authentication whose access is not terminated. Same rule as
@@ -137,6 +152,7 @@ export class SsoRepository {
     tx: TenantTx,
     options: { excludeUserId?: string | undefined } = {},
   ): Promise<number> {
+    await this.lockBreakGlassAdmins(tx);
     const exclude = options.excludeUserId ?? null;
     const rows = await tx<{ count: number }[]>`
       SELECT count(*)::int AS count
@@ -169,6 +185,9 @@ export class SsoRepository {
    * `userId` is not one of its break-glass admins.
    */
   async isLastBreakGlassAdmin(tx: TenantTx, userId: string): Promise<boolean> {
+    // Locked before the configuration is read, so enabling "Require SSO" and
+    // removing an admin are serialized too.
+    await this.lockBreakGlassAdmins(tx);
     const config = await this.getConfig(tx);
     if (!config?.enabled || !config.enforceSso) return false;
     const all = await this.countBreakGlassAdmins(tx);

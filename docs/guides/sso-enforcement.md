@@ -74,6 +74,11 @@ taken away. These answer `409 SSO_BREAK_GLASS_REQUIRED` and change nothing:
 - terminating that admin's employee record, whatever the termination date;
 - accepting an invitation with a non-admin role, which would demote them.
 
+The check holds a lock on the organization until the change is saved, so
+two of these at the same moment (for example two admins switching off
+two-factor authentication together) cannot both pass: the second one waits,
+checks again, and gets the 409 if it would remove the last break-glass admin.
+
 Give a second admin two-factor authentication first. The rule applies to
 the stored setting even when enforcement is inactive on the instance, so it
 cannot lock members out once the licence comes back.
