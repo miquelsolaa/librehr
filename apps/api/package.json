@@ -6,6 +6,7 @@
   "type": "module",
   "main": "./src/index.ts",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@hono/node-server": "^2.0.0",
     "@hono/zod-openapi": "^1.6.3",
     "@librehr/contracts": "workspace:*",

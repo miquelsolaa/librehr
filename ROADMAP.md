@@ -30,9 +30,8 @@ TIM-001..007, TIM-009, schedules, exports, daily missing-clock-out job, PWA offl
 
 DOC-001..005, ONB-001..002, EMP-006, ADM-004/005.
 
-- **Exit Status:** Partial. Document repository (`/documents`) with AES-256-GCM envelope-encrypted files on the local storage driver, bulk PDF payslip upload with employee NIF/NIE matching, onboarding/offboarding checklists (`/onboarding`), atomic bulk employee CSV import, and GDPR Article 15 DSR export (`GET /v1/employees/:id/dsr-export`).
+- **Exit Status:** Partial. Document repository (`/documents`) with AES-256-GCM envelope-encrypted files on the local or S3-compatible storage driver (`STORAGE_DRIVER=local|s3`), bulk PDF payslip upload with employee NIF/NIE matching, onboarding/offboarding checklists (`/onboarding`), atomic bulk employee CSV import, and GDPR Article 15 DSR export (`GET /v1/employees/:id/dsr-export`).
 - **Open items:**
-  - S3-compatible object storage (DOC-004, PRD section 10). Only the local driver exists: the API accepts `STORAGE_DRIVER=local` and refuses to start with anything else.
   - The complete company-document, versioning, template-management, new-hire and offboarding screens. See [docs/functionality.md](docs/functionality.md).
   - ADM-005 retention is report-only: the daily job counts what is past its period and deletes nothing.
 

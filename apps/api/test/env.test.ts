@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import { loadEnv } from "../src/env.js";
 
@@ -116,7 +119,7 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     expect(msg).not.toContain("my_dev_password");
   });
 
-  it("reads STORAGE_LOCAL_DIR and only accepts the local storage driver", () => {
+  it("reads STORAGE_LOCAL_DIR and defaults to the local storage driver", () => {
     const dev = loadEnv({ NODE_ENV: "development" });
     expect(dev.STORAGE_DRIVER).toBe("local");
     expect(dev.STORAGE_LOCAL_DIR).toBe("./data/storage");
@@ -130,9 +133,80 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
       STORAGE_LOCAL_DIR: "/data/storage",
     });
     expect(prod.STORAGE_LOCAL_DIR).toBe("/data/storage");
+    expect(prod.STORAGE_S3).toBeUndefined();
     expect(
-      errorMessage(() => loadEnv({ ...strongProdEnv, STORAGE_DRIVER: "s3" })),
+      errorMessage(() => loadEnv({ ...strongProdEnv, STORAGE_DRIVER: "gcs" })),
     ).toContain("STORAGE_DRIVER");
+  });
+
+  describe("S3 storage driver (DOC-004)", () => {
+    const s3Env = {
+      ...strongProdEnv,
+      STORAGE_DRIVER: "s3",
+      STORAGE_S3_ENDPOINT: "http://minio:9000",
+      STORAGE_S3_BUCKET: "librehr-docs",
+      STORAGE_S3_ACCESS_KEY_ID: "librehr-test-access",
+      STORAGE_S3_SECRET_ACCESS_KEY: "librehr-test-secret-value",
+    };
+
+    it("builds the S3 settings with path-style and a default region", () => {
+      expect(loadEnv(s3Env).STORAGE_S3).toEqual({
+        endpoint: "http://minio:9000",
+        region: "us-east-1",
+        bucket: "librehr-docs",
+        accessKeyId: "librehr-test-access",
+        secretAccessKey: "librehr-test-secret-value",
+        forcePathStyle: true,
+      });
+      const hosted = loadEnv({
+        ...s3Env,
+        STORAGE_S3_REGION: "eu-south-2",
+        STORAGE_S3_FORCE_PATH_STYLE: "false",
+      }).STORAGE_S3;
+      expect(hosted).toMatchObject({
+        region: "eu-south-2",
+        forcePathStyle: false,
+      });
+    });
+
+    it("requires every connection setting without echoing values", () => {
+      for (const key of [
+        "STORAGE_S3_ENDPOINT",
+        "STORAGE_S3_BUCKET",
+        "STORAGE_S3_ACCESS_KEY_ID",
+        "STORAGE_S3_SECRET_ACCESS_KEY",
+      ] as const) {
+        const msg = errorMessage(() => loadEnv({ ...s3Env, [key]: "" }));
+        expect(msg).toContain(key);
+        expect(msg).not.toContain("librehr-test-secret-value");
+      }
+    });
+
+    it("refuses an endpoint that is not an http(s) URL", () => {
+      expect(
+        errorMessage(() =>
+          loadEnv({ ...s3Env, STORAGE_S3_ENDPOINT: "ftp://minio:21" }),
+        ),
+      ).toContain("STORAGE_S3_ENDPOINT");
+    });
+
+    it("reads the secret key from STORAGE_S3_SECRET_ACCESS_KEY_FILE", () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "librehr-s3-env-"));
+      const file = path.join(dir, "s3-secret");
+      fs.writeFileSync(file, "librehr-secret-from-file\n");
+      try {
+        const env = loadEnv({
+          ...s3Env,
+          STORAGE_S3_SECRET_ACCESS_KEY: "",
+          STORAGE_S3_SECRET_ACCESS_KEY_FILE: file,
+        });
+        expect(env.STORAGE_S3?.secretAccessKey).toBe(
+          "librehr-secret-from-file",
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 
   it("keeps private webhook targets off by default", () => {

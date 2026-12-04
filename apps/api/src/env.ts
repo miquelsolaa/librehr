@@ -12,6 +12,12 @@ import {
   DEFAULT_GLOBAL_IP_PER_MIN,
   DEFAULT_GLOBAL_USER_PER_MIN,
 } from "./middleware/global-rate-limit.js";
+import type { S3StorageConfig } from "./adapters/storage-s3.js";
+import {
+  refineStorageEnv,
+  s3ConfigFrom,
+  storageEnvShape,
+} from "./env-storage.js";
 
 function tryLoadEnv(): void {
   if (typeof process.loadEnvFile === "function") {
@@ -56,7 +62,10 @@ const FILE_SECRETS = [
 ] as const;
 
 /** Optional secrets that also accept `<NAME>_FILE`; they have no default. */
-const OPTIONAL_FILE_SECRETS = ["SETUP_TOKEN"] as const;
+const OPTIONAL_FILE_SECRETS = [
+  "SETUP_TOKEN",
+  "STORAGE_S3_SECRET_ACCESS_KEY",
+] as const;
 
 const DEV_SECRET_VALUES: Record<(typeof FILE_SECRETS)[number], string> = {
   BETTER_AUTH_SECRET: DEV_BETTER_AUTH_SECRET,
@@ -73,7 +82,6 @@ const PROD_HINT = "generate one with `openssl rand -base64 32`";
 
 const DEV_BETTER_AUTH_URL = "http://localhost:3001";
 const DEV_APP_URL = "http://localhost:3000";
-const DEV_STORAGE_LOCAL_DIR = "./data/storage";
 
 function isLocalhostUrl(url: string): boolean {
   try {
@@ -243,20 +251,11 @@ const RawEnvSchema = z
     // user and per anonymous client address; 0 turns that ceiling off.
     API_RATE_LIMIT_USER_PER_MIN: perMinuteLimit(DEFAULT_GLOBAL_USER_PER_MIN),
     API_RATE_LIMIT_IP_PER_MIN: perMinuteLimit(DEFAULT_GLOBAL_IP_PER_MIN),
-    // Only the local driver exists; refuse anything else instead of
-    // silently writing documents to the local disk.
-    STORAGE_DRIVER: z.preprocess(
-      (v) => (v === "" ? undefined : v),
-      z.enum(["local"]).default("local"),
-    ),
-    // Where the local driver keeps document files. The compose file mounts
-    // the storage volume here; relative paths resolve against the cwd.
-    STORAGE_LOCAL_DIR: z.preprocess(
-      (v) => (typeof v === "string" ? v.trim() || undefined : v),
-      z.string().default(DEV_STORAGE_LOCAL_DIR),
-    ),
+    // DOC-004 document storage (local disk or S3-compatible), env-storage.ts.
+    ...storageEnvShape,
   })
   .superRefine((env, ctx) => {
+    refineStorageEnv(env, ctx);
     for (const key of ["DATABASE_URL", "DATABASE_MIGRATION_URL"] as const) {
       if (databaseUser(env[key]) === null) {
         ctx.addIssue({
@@ -372,8 +371,10 @@ export interface ApiEnv {
   TRUST_PROXY: number;
   API_RATE_LIMIT_USER_PER_MIN: number;
   API_RATE_LIMIT_IP_PER_MIN: number;
-  STORAGE_DRIVER: "local";
+  STORAGE_DRIVER: "local" | "s3";
   STORAGE_LOCAL_DIR: string;
+  /** Set when STORAGE_DRIVER=s3. */
+  STORAGE_S3?: S3StorageConfig | undefined;
   LIBREHR_LICENSE_KEY?: string | undefined;
   LIBREHR_LICENSE_PUBLIC_KEY?: string | undefined;
 }
@@ -414,6 +415,7 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     throw new Error(`Invalid API environment configuration:\n${details}`);
   }
   const parsed = result.data;
+  const s3 = s3ConfigFrom(parsed);
 
   return {
     NODE_ENV: parsed.NODE_ENV,
@@ -443,6 +445,7 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     API_RATE_LIMIT_IP_PER_MIN: parsed.API_RATE_LIMIT_IP_PER_MIN,
     STORAGE_DRIVER: parsed.STORAGE_DRIVER,
     STORAGE_LOCAL_DIR: parsed.STORAGE_LOCAL_DIR,
+    ...(s3 ? { STORAGE_S3: s3 } : {}),
     ...(parsed.LIBREHR_LICENSE_KEY
       ? { LIBREHR_LICENSE_KEY: parsed.LIBREHR_LICENSE_KEY }
       : {}),

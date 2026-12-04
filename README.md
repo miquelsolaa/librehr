@@ -369,7 +369,7 @@ Follow these steps to set up a local development environment.
 
 - **Node.js** `>= 22.0.0`
 - **pnpm** `>= 10.0.0` (enable via `corepack enable`)
-- **Docker & Docker Compose** (for PostgreSQL and Mailpit; the dev compose also starts MinIO, reserved for the planned S3 storage driver and unused today)
+- **Docker & Docker Compose** (for PostgreSQL and Mailpit; the dev compose also starts MinIO, used only when you set `STORAGE_DRIVER=s3`)
 
 ### Installation & Setup
 
@@ -407,7 +407,7 @@ Follow these steps to set up a local development environment.
    No role is a superuser or has `BYPASSRLS`. Existing installs: see
    [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
-4. **Start local infrastructure (Postgres 18, Mailpit, and an unused MinIO reserved for the planned S3 driver):**
+4. **Start local infrastructure (Postgres 18, Mailpit, and MinIO, used only with `STORAGE_DRIVER=s3`):**
 
    Ports are bound to `127.0.0.1` only. Postgres 18 uses a new dev volume
    (`librehr_dev_pgdata18`), so an older dev database is not carried over:

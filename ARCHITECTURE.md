@@ -15,7 +15,7 @@ Self-hostable with minimal moving parts · tenant isolation by construction · c
                                 | typed client (generated from contracts/OpenAPI)
                                 v
                       +-------------------+        +------------------+
-                      |   apps/api        | -----> |  Object storage  |  (local FS; S3 planned)
+                      |   apps/api        | -----> |  Object storage  |  (local FS or S3)
                       |   Hono REST       |        +------------------+
                       |   authn/authz     |
                       +----+---------+----+        +------------------+
@@ -171,8 +171,8 @@ Feature code imports from `packages/ui`, `packages/contracts`, `packages/i18n`. 
 ## 11. Deployment
 
 - `infra/compose/docker-compose.yml` (production): `postgres`, `api`, `worker`, `web`, `caddy` (TLS reverse proxy).
-- `infra/compose/docker-compose.dev.yml` (development only): `postgres`, `mailpit`, and `minio` (reserved for the planned S3-compatible storage driver, PRD §10 v1.0; unused today).
-- Object storage: local filesystem only (`STORAGE_DRIVER=local`); an S3-compatible driver is planned (PRD §10 v1.0).
+- `infra/compose/docker-compose.dev.yml` (development only): `postgres`, `mailpit`, and `minio` (for trying the S3-compatible storage driver locally; the API uses it only with `STORAGE_DRIVER=s3`).
+- Object storage: local filesystem (`STORAGE_DRIVER=local`, default) or an S3-compatible bucket (`STORAGE_DRIVER=s3`, `apps/api/src/adapters/storage-s3.ts`), both behind `StoragePort`; files are envelope-encrypted before either driver sees them.
 - Single image build with multiple entrypoints or one image per app; non-root, read-only FS, healthchecks.
 - Config via env validated at boot (Zod); secrets also accepted as `*_FILE`.
 - Backups: `pg_dump`/WAL guidance + object storage sync; restore tested in CI nightly with a sample dataset.

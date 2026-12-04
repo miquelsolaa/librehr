@@ -5,9 +5,10 @@ import { configureEnvelopeKeys, isStrictEnvelopeKey } from "@librehr/db";
 import { loadEnv } from "./env.js";
 import { createApp } from "./app.js";
 import {
-  LocalStorageAdapter,
-  assertStorageWritable,
-} from "./adapters/storage-local.js";
+  StorageUnavailableError,
+  openStorage,
+} from "./adapters/storage-open.js";
+import type { StoragePort } from "./ports/storage.js";
 import { loadEdition } from "./extensions/load.js";
 import { BetterAuthAdapter } from "./adapters/better-auth.js";
 import { SmtpMailAdapter } from "./adapters/mail-smtp.js";
@@ -83,17 +84,18 @@ async function bootstrap() {
     features: edition.license.features,
   });
 
-  // Without STORAGE_LOCAL_DIR the adapter falls back to ./data/storage under
-  // the cwd, which in the container is outside the mounted storage volume.
-  let storagePort: LocalStorageAdapter;
+  let storagePort: StoragePort;
   try {
-    storagePort = new LocalStorageAdapter(env.STORAGE_LOCAL_DIR);
-    assertStorageWritable(env.STORAGE_LOCAL_DIR);
+    storagePort = await openStorage(env);
   } catch (err) {
+    const local = env.STORAGE_DRIVER === "local";
     logger.error({
-      msg: "Storage directory is not writable by the API user; see docs/guides/upgrading.md",
-      storageDir: env.STORAGE_LOCAL_DIR,
-      code: String((err as { code?: unknown } | null)?.code ?? "unknown"),
+      msg: local
+        ? "Storage directory is not writable by the API user; see docs/guides/upgrading.md"
+        : "S3 storage bucket is not reachable with the configured endpoint and keys; see docs/guides/self-hosting.md",
+      storageDriver: env.STORAGE_DRIVER,
+      ...(local ? { storageDir: env.STORAGE_LOCAL_DIR } : {}),
+      code: err instanceof StorageUnavailableError ? err.reason : "unknown",
     });
     process.exit(1);
   }
