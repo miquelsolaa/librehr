@@ -3,7 +3,6 @@ import {
   bootTwoTenantApp,
   describeEndpoint,
   PERSONAS,
-  type KnownFailing,
   type TwoTenantContext,
 } from "./support/authz-matrix.js";
 import { as } from "./support/fixture-app.js";
@@ -12,11 +11,6 @@ import { as } from "./support/fixture-app.js";
 // templates, rotational patterns, rosters and swaps (shift planning is
 // otherwise post-1.0, PRD N2), PRD section 8 "RLS tenant isolation verified
 // by tests". Runs on the RLS-bound librehr_app pool.
-const FOREIGN_PATTERN_TEMPLATE: KnownFailing = {
-  issue: "https://github.com/miquelsolaa/librehr/issues/281",
-  reason:
-    "POST /shifts/patterns stores a step pointing at another tenant's shiftTemplateId (201)",
-};
 
 describe("scheduling authorization matrix", () => {
   let ctx: TwoTenantContext;
@@ -214,7 +208,6 @@ describe("scheduling authorization matrix", () => {
         {
           label: "step with tenant B's shiftTemplateId",
           request: (c) => ({ body: pattern(c.rb.shiftTemplateId) }),
-          knownFailing: FOREIGN_PATTERN_TEMPLATE,
           verify: async (c) => {
             // Only B's own fixture step points at B's template.
             const refs = await count(c.db.sql<{ n: number }[]>`

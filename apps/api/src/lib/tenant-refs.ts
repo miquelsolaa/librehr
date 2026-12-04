@@ -3,6 +3,7 @@ import {
   EmployeeRepository,
   LocationRepository,
   type LocationRow,
+  ShiftRepository,
   type TenantTx,
 } from "@librehr/db";
 import { NotFoundError } from "../errors/index.js";
@@ -10,6 +11,7 @@ import { NotFoundError } from "../errors/index.js";
 const departments = new DepartmentRepository();
 const employees = new EmployeeRepository();
 const locations = new LocationRepository();
+const shifts = new ShiftRepository();
 
 /*
  * AGENTS.md section 5 (Tenancy): an id taken from a request body must belong
@@ -59,4 +61,23 @@ export async function requireEmployeeInTenant(
 ): Promise<void> {
   if (!(await employees.findById(tx, employeeId)))
     throw new NotFoundError(options);
+}
+
+/**
+ * Checks a batch of shift template ids (for example every step of a
+ * rotational pattern) with one RLS-scoped read.
+ */
+export async function requireShiftTemplatesInTenant(
+  tx: TenantTx,
+  shiftTemplateIds: readonly string[],
+): Promise<void> {
+  if (shiftTemplateIds.length === 0) return;
+  const visible = new Set(
+    (await shifts.getShiftTemplates(tx)).map((template) => template.id),
+  );
+  if (shiftTemplateIds.some((id) => !visible.has(id)))
+    throw new NotFoundError({
+      code: "SHIFT_TEMPLATE_NOT_FOUND",
+      detail: "Shift template not found",
+    });
 }
