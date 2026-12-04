@@ -5,7 +5,7 @@ ENV PATH="$PNPM_HOME:$PATH"
 # Node 25+ no longer bundles corepack: install it and activate pnpm. The
 # version is pinned here (not read from package.json) so this layer stays
 # cached; CI fails if it differs from package.json "packageManager".
-RUN npm install --global corepack@0.36.0 && corepack enable && corepack prepare pnpm@12.23.0 --activate
+RUN npm install --global corepack@0.36.0 && corepack enable && corepack prepare pnpm@12.25.1 --activate
 
 FROM base AS builder
 WORKDIR /app
