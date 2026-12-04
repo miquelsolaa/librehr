@@ -3,17 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   bootTwoTenantApp,
   describeEndpoint,
-  type KnownFailing,
   type TwoTenantContext,
 } from "./support/authz-matrix.js";
 
 // ORG-003 departments, ORG-006 / PRD section 8 "RLS tenant isolation
 // verified by tests". Runs on the RLS-bound librehr_app pool.
-const FOREIGN_DEPARTMENT_REFS: KnownFailing = {
-  issue: "https://github.com/miquelsolaa/librehr/issues/269",
-  reason:
-    "POST /org/departments stores another tenant's parentId/leadEmployeeId (201)",
-};
 
 describe("departments authorization matrix", () => {
   let ctx: TwoTenantContext;
@@ -79,7 +73,6 @@ describe("departments authorization matrix", () => {
         verify: async (c) => {
           expect(await departmentsInA("parent_id", c.rb.departmentId)).toBe(0);
         },
-        knownFailing: FOREIGN_DEPARTMENT_REFS,
       },
       {
         label: "leadEmployeeId of tenant B",
@@ -91,7 +84,6 @@ describe("departments authorization matrix", () => {
             await departmentsInA("lead_employee_id", c.b.manager.employeeId),
           ).toBe(0);
         },
-        knownFailing: FOREIGN_DEPARTMENT_REFS,
       },
     ],
   });
