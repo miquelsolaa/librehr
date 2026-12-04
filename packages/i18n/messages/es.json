@@ -290,7 +290,8 @@
       "savePin": "Guardar PIN",
       "pinActive": "El PIN de quiosco está configurado y activo para fichar desde tablet.",
       "pinHint": "Permite que esta persona empleada fiche la entrada y la salida en las tablets compartidas del centro con un PIN numérico seguro.",
-      "homeAddress": "Domicilio"
+      "homeAddress": "Domicilio",
+      "pinSaveError": "No se ha podido guardar el PIN. Inténtalo de nuevo."
     },
     "allGroups": "Todos los proyectos y áreas",
     "projects": "Proyectos",
@@ -678,7 +679,8 @@
     "calendarFilterProjects": "Proyectos",
     "calendarFilterAreas": "Áreas",
     "calendarFiltersError": "No se han podido cargar los filtros.",
-    "calendarFiltersRetry": "Reintentar"
+    "calendarFiltersRetry": "Reintentar",
+    "calendarLoadError": "No se ha podido cargar el calendario del equipo. Comprueba la conexión e inténtalo de nuevo."
   },
   "approvals": {
     "title": "Aprobaciones",
@@ -956,7 +958,8 @@
     "reopenReasonRequired": "Escribe un motivo de al menos {min} caracteres.",
     "reopenConfirm": "Reabrir mes",
     "reopenCancel": "Cancelar",
-    "reopenFailed": "No se ha podido reabrir el mes. Vuelve a intentarlo."
+    "reopenFailed": "No se ha podido reabrir el mes. Vuelve a intentarlo.",
+    "correctionsLoadError": "No se han podido cargar tus correcciones. Comprueba la conexión e inténtalo de nuevo."
   },
   "documents": {
     "signInRequired": "Inicia sesión para ver los documentos.",
@@ -1210,7 +1213,11 @@
     "headerHint": "Úsalo en la cabecera de la petición:",
     "done": "Hecho",
     "lastUsedOn": "Último uso: {date}",
-    "expiresOn": "Caduca: {date}"
+    "expiresOn": "Caduca: {date}",
+    "loadError": "No se han podido cargar tus tokens. Comprueba la conexión e inténtalo de nuevo.",
+    "retry": "Reintentar",
+    "createError": "No se ha podido crear el token. Inténtalo de nuevo.",
+    "revokeError": "No se ha podido revocar el token y sigue activo. Inténtalo de nuevo."
   },
   "webhooks": {
     "title": "Webhooks Salientes",

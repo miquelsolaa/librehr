@@ -9,6 +9,7 @@ import { ArrowLeft, CheckCircle2, Clock } from "lucide-react";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import { localIsoDate } from "@/lib/format";
+import { LoadError } from "@/components/load-error";
 import type { TimeCorrectionItem } from "@librehr/contracts";
 
 export default function TimeCorrectionsPage() {
@@ -52,6 +53,7 @@ export default function TimeCorrectionsPage() {
     [],
   );
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState(false);
   const [proposedType, setProposedType] = React.useState<
     "clock_in" | "clock_out" | "break_start" | "break_end"
   >("clock_out");
@@ -73,8 +75,10 @@ export default function TimeCorrectionsPage() {
       const client = getApiClient();
       const res = await client.listTimeCorrections();
       setCorrections(res);
+      setLoadError(false);
     } catch {
-      // Fallback
+      // An empty history would hide pending corrections the person sent.
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -237,6 +241,12 @@ export default function TimeCorrectionsPage() {
             <div className="py-12 text-center text-sm text-muted-foreground">
               {t("loadingCorrections")}
             </div>
+          ) : loadError ? (
+            <LoadError
+              message={t("correctionsLoadError")}
+              retryLabel={t("retry")}
+              onRetry={() => void fetchCorrections()}
+            />
           ) : corrections.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               {t("noCorrections")}

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
+import { LoadError } from "@/components/load-error";
 import type { Department, OrgGroup, TeamAbsence } from "@librehr/contracts";
 
 export default function TeamCalendarPage() {
@@ -24,6 +25,7 @@ export default function TeamCalendarPage() {
 
   const [absences, setAbsences] = React.useState<TeamAbsence[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState(false);
   const [currentMonth, setCurrentMonth] = React.useState(new Date());
   // ORG-007: "department:<id>" or "group:<id>"; empty shows everyone.
   const [filter, setFilter] = React.useState("");
@@ -80,8 +82,11 @@ export default function TeamCalendarPage() {
       });
 
       setAbsences(res);
+      setLoadError(false);
     } catch {
-      // Fallback
+      // An empty month here would wrongly read as "everyone is in".
+      setAbsences([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -211,7 +216,9 @@ export default function TeamCalendarPage() {
         <div className="flex items-center justify-between pb-3 border-b border-border">
           <div className="flex items-center gap-2 text-sm font-medium text-foreground">
             <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-            {t("scheduledAbsences", { count: absences.length })}
+            {loadError
+              ? null
+              : t("scheduledAbsences", { count: absences.length })}
           </div>
           <div className="text-xs text-muted-foreground">
             {t("calendarPrivacyNotice")}
@@ -222,6 +229,12 @@ export default function TeamCalendarPage() {
           <div className="py-12 text-center text-sm text-muted-foreground">
             {t("loadingCalendar")}
           </div>
+        ) : loadError ? (
+          <LoadError
+            message={t("calendarLoadError")}
+            retryLabel={t("retry")}
+            onRetry={() => void fetchAbsences()}
+          />
         ) : absences.length === 0 ? (
           <div className="py-12 text-center text-sm text-muted-foreground">
             {t("noAbsencesMonth")}
