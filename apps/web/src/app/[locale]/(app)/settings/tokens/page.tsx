@@ -29,6 +29,7 @@ import {
   PageHeader,
 } from "@librehr/ui";
 import { apiClient } from "../../../../../lib/api-client.js";
+import { LoadError } from "@/components/load-error";
 import type {
   PersonalAccessTokenItem,
   PersonalAccessTokenScope,
@@ -56,6 +57,9 @@ export default function TokensSettingsPage() {
 
   const [tokens, setTokens] = React.useState<PersonalAccessTokenItem[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState(false);
+  const [createError, setCreateError] = React.useState(false);
+  const [revokeError, setRevokeError] = React.useState(false);
 
   // Create token dialog state
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -76,8 +80,11 @@ export default function TokensSettingsPage() {
       setLoading(true);
       const res = await apiClient.listTokens();
       setTokens(res);
+      setLoadError(false);
     } catch {
-      // offline / mock fallback
+      // An empty list here would wrongly suggest no token can reach the API.
+      setTokens([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -97,6 +104,7 @@ export default function TokensSettingsPage() {
     e.preventDefault();
     if (scopes.length === 0) return;
     setSubmitting(true);
+    setCreateError(false);
     try {
       const res = await apiClient.createToken({
         name,
@@ -115,18 +123,21 @@ export default function TokensSettingsPage() {
 
       loadTokens();
     } catch {
-      // error handled
+      // Keep the dialog and its values so the person can try again.
+      setCreateError(true);
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleRevoke = async (id: string) => {
+    setRevokeError(false);
     try {
       await apiClient.revokeToken(id);
       loadTokens();
     } catch {
-      // error handled
+      // A token that still works must not look revoked.
+      setRevokeError(true);
     }
   };
 
@@ -156,7 +167,13 @@ export default function TokensSettingsPage() {
         title={t("title")}
         description={t("subtitle")}
         actions={
-          <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+          <Dialog
+            open={createOpen}
+            onOpenChange={(open) => {
+              setCreateOpen(open);
+              setCreateError(false);
+            }}
+          >
             <DialogTrigger asChild>
               <Button className="gap-2">
                 <Plus className="h-4 w-4" />
@@ -235,6 +252,12 @@ export default function TokensSettingsPage() {
                   </select>
                 </div>
 
+                {createError && (
+                  <p role="alert" className="text-sm text-danger">
+                    {t("createError")}
+                  </p>
+                )}
+
                 <DialogFooter>
                   <Button
                     type="button"
@@ -307,12 +330,24 @@ export default function TokensSettingsPage() {
         </DialogContent>
       </Dialog>
 
+      {revokeError && (
+        <p role="alert" className="text-sm text-danger">
+          {t("revokeError")}
+        </p>
+      )}
+
       {/* Tokens List */}
       <div className="rounded-card border border-border bg-surface divide-y divide-border">
         {loading ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
             {tCommon("loading")}
           </div>
+        ) : loadError ? (
+          <LoadError
+            message={t("loadError")}
+            retryLabel={t("retry")}
+            onRetry={() => void loadTokens()}
+          />
         ) : tokens.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
             {t("noTokens")}

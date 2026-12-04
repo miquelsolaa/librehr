@@ -37,6 +37,7 @@ import {
 import { apiClient } from "../../../../../lib/api-client.js";
 import { EmploymentHistory } from "@/components/employment-history";
 import { EmployeeMemberships } from "@/components/employee-memberships";
+import { KioskPinDialog } from "@/components/kiosk-pin-dialog";
 import { localIsoDate } from "@/lib/format";
 import { getStoredSession } from "@/lib/auth";
 import { BadgeIdSchema } from "@librehr/contracts";
@@ -141,9 +142,6 @@ export default function EmployeeDetailPage() {
   const [cfSubmitting, setCfSubmitting] = React.useState(false);
 
   // Kiosk PIN & Badge state (TIM-010)
-  const [pinModalOpen, setPinModalOpen] = React.useState(false);
-  const [kioskPin, setKioskPin] = React.useState("");
-  const [pinSubmitting, setPinSubmitting] = React.useState(false);
   const [pinSuccess, setPinSuccess] = React.useState(false);
   // Badges are assigned by HR/admin only; the API enforces it (TIM-010).
   const [canAssignBadge, setCanAssignBadge] = React.useState(false);
@@ -160,22 +158,6 @@ export default function EmployeeDetailPage() {
   React.useEffect(() => {
     setCanAssignBadge(getStoredSession()?.role === "admin");
   }, []);
-
-  const handleSavePin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!kioskPin || kioskPin.length < 4) return;
-    setPinSubmitting(true);
-    try {
-      await apiClient.setEmployeePin(id, { pin: kioskPin });
-      setPinSuccess(true);
-      setPinModalOpen(false);
-      setKioskPin("");
-    } catch {
-      // Offline fallback
-    } finally {
-      setPinSubmitting(false);
-    }
-  };
 
   const handleBadge = async (e: React.FormEvent | null, remove = false) => {
     e?.preventDefault();
@@ -1182,63 +1164,10 @@ export default function EmployeeDetailPage() {
               </h2>
             </div>
 
-            <Dialog open={pinModalOpen} onOpenChange={setPinModalOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm" variant="outline" className="gap-1.5 text-xs">
-                  <KeyRound className="h-3.5 w-3.5" />
-                  {tProfile("setPin")}
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>{tProfile("pinDialogTitle")}</DialogTitle>
-                  <DialogDescription>
-                    {tProfile("pinDialogDescription")}
-                  </DialogDescription>
-                </DialogHeader>
-
-                <form
-                  onSubmit={(e) => void handleSavePin(e)}
-                  className="space-y-4 pt-2"
-                >
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="kiosk-pin-input"
-                      className="text-xs font-medium text-foreground"
-                    >
-                      {tProfile("pinLabel")}
-                    </label>
-                    <Input
-                      id="kiosk-pin-input"
-                      type="password"
-                      placeholder="••••"
-                      maxLength={8}
-                      value={kioskPin}
-                      onChange={(e) =>
-                        setKioskPin(e.target.value.replace(/\D/g, ""))
-                      }
-                      required
-                    />
-                  </div>
-
-                  <DialogFooter>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setPinModalOpen(false)}
-                    >
-                      {tCommon("cancel")}
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={pinSubmitting || kioskPin.length < 4}
-                    >
-                      {pinSubmitting ? tCommon("loading") : tProfile("savePin")}
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
+            <KioskPinDialog
+              employeeId={id}
+              onSaved={() => setPinSuccess(true)}
+            />
           </div>
 
           <p className="text-xs text-muted-foreground">

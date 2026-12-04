@@ -290,7 +290,8 @@
       "savePin": "Desar PIN",
       "pinActive": "El PIN de quiosc està configurat i actiu per fitxar des de tauleta.",
       "pinHint": "Permet que aquesta persona empleada fitxi l'entrada i la sortida a les tauletes compartides del centre amb un PIN numèric segur.",
-      "homeAddress": "Domicili"
+      "homeAddress": "Domicili",
+      "pinSaveError": "No s'ha pogut desar el PIN. Torna-ho a provar."
     },
     "allGroups": "Tots els projectes i àrees",
     "projects": "Projectes",
@@ -678,7 +679,8 @@
     "calendarFilterProjects": "Projectes",
     "calendarFilterAreas": "Àrees",
     "calendarFiltersError": "No s’han pogut carregar els filtres.",
-    "calendarFiltersRetry": "Torna-ho a provar"
+    "calendarFiltersRetry": "Torna-ho a provar",
+    "calendarLoadError": "No s'ha pogut carregar el calendari de l'equip. Comprova la connexió i torna-ho a provar."
   },
   "approvals": {
     "title": "Aprovacions",
@@ -956,7 +958,8 @@
     "reopenReasonRequired": "Escriu un motiu d’almenys {min} caràcters.",
     "reopenConfirm": "Reobre el mes",
     "reopenCancel": "Cancel·la",
-    "reopenFailed": "No s’ha pogut reobrir el mes. Torna-ho a provar."
+    "reopenFailed": "No s’ha pogut reobrir el mes. Torna-ho a provar.",
+    "correctionsLoadError": "No s'han pogut carregar les teves correccions. Comprova la connexió i torna-ho a provar."
   },
   "documents": {
     "signInRequired": "Inicia la sessió per veure els documents.",
@@ -1210,7 +1213,11 @@
     "headerHint": "Fes-lo servir a la capçalera de la petició:",
     "done": "Fet",
     "lastUsedOn": "Darrer ús: {date}",
-    "expiresOn": "Caduca: {date}"
+    "expiresOn": "Caduca: {date}",
+    "loadError": "No s'han pogut carregar els teus tokens. Comprova la connexió i torna-ho a provar.",
+    "retry": "Torna-ho a provar",
+    "createError": "No s'ha pogut crear el token. Torna-ho a provar.",
+    "revokeError": "No s'ha pogut revocar el token i continua actiu. Torna-ho a provar."
   },
   "webhooks": {
     "title": "Webhooks Sortints",

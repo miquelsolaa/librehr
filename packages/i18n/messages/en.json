@@ -290,7 +290,8 @@
       "savePin": "Save PIN",
       "pinActive": "The kiosk PIN is configured and active for tablet clocking.",
       "pinHint": "Allow this employee to clock in and out on shared on-site tablets with a secure numeric PIN.",
-      "homeAddress": "Home address"
+      "homeAddress": "Home address",
+      "pinSaveError": "The PIN could not be saved. Try again."
     },
     "allGroups": "All projects and areas",
     "projects": "Projects",
@@ -678,7 +679,8 @@
     "calendarFilterProjects": "Projects",
     "calendarFilterAreas": "Areas",
     "calendarFiltersError": "Filters could not be loaded.",
-    "calendarFiltersRetry": "Try again"
+    "calendarFiltersRetry": "Try again",
+    "calendarLoadError": "The team calendar could not be loaded. Check your connection and try again."
   },
   "approvals": {
     "title": "Approvals",
@@ -956,7 +958,8 @@
     "reopenReasonRequired": "Enter a reason of at least {min} characters.",
     "reopenConfirm": "Reopen month",
     "reopenCancel": "Cancel",
-    "reopenFailed": "The month could not be reopened. Try again."
+    "reopenFailed": "The month could not be reopened. Try again.",
+    "correctionsLoadError": "Your corrections could not be loaded. Check your connection and try again."
   },
   "documents": {
     "signInRequired": "Sign in to view documents.",
@@ -1210,7 +1213,11 @@
     "headerHint": "Use it in the request header:",
     "done": "Done",
     "lastUsedOn": "Last used: {date}",
-    "expiresOn": "Expires: {date}"
+    "expiresOn": "Expires: {date}",
+    "loadError": "Your tokens could not be loaded. Check your connection and try again.",
+    "retry": "Try again",
+    "createError": "The token could not be created. Try again.",
+    "revokeError": "The token could not be revoked and still works. Try again."
   },
   "webhooks": {
     "title": "Outbound Webhooks",
