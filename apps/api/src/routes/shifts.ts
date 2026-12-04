@@ -21,6 +21,7 @@ import {
 import { withTenant, ShiftRepository, EmployeeRepository } from "@librehr/db";
 import { NotFoundError, ValidationError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
+import { requireShiftTemplatesInTenant } from "../lib/tenant-refs.js";
 import {
   IdParamSchema,
   parseJsonBody,
@@ -134,8 +135,14 @@ export function createShiftRoutes(sql: Sql) {
     const pattern = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
-      async (tx) =>
-        shiftRepo.createShiftPattern(tx, {
+      async (tx) => {
+        await requireShiftTemplatesInTenant(
+          tx,
+          data.steps.flatMap((s) =>
+            s.shiftTemplateId ? [s.shiftTemplateId] : [],
+          ),
+        );
+        return shiftRepo.createShiftPattern(tx, {
           name: data.name,
           cycleDays: data.cycleDays,
           description: data.description,
@@ -144,7 +151,8 @@ export function createShiftRoutes(sql: Sql) {
             shiftTemplateId: s.shiftTemplateId ?? null,
             isRest: s.isRest,
           })),
-        }),
+        });
+      },
     );
     return c.json(pattern, 201);
   });
