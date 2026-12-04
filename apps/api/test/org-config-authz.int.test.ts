@@ -4,18 +4,12 @@ import {
   bootTwoTenantApp,
   describeEndpoint,
   PERSONAS,
-  type KnownFailing,
   type TwoTenantContext,
 } from "./support/authz-matrix.js";
 
 // Org configuration routes: LEA-003 holiday calendars, ORG-005 custom
 // fields, ONB-001 checklist templates, ORG-006 / PRD section 8 "RLS tenant
 // isolation verified by tests". Runs on the RLS-bound librehr_app pool.
-const CUSTOM_FIELD_DELETE_404: KnownFailing = {
-  issue: "https://github.com/miquelsolaa/librehr/issues/272",
-  reason:
-    "DELETE /custom-fields/:id ignores the delete result: a foreign or unknown id returns 200 and writes an audit row",
-};
 
 const unknownFieldId = randomUUID();
 
@@ -245,7 +239,6 @@ describe("org configuration authorization matrix", () => {
             ).toBe(1);
             expect(await auditRowsFor(c.rb.customFieldId)).toBe(0);
           },
-          knownFailing: CUSTOM_FIELD_DELETE_404,
         },
         {
           label: "unknown definition id",
@@ -253,7 +246,6 @@ describe("org configuration authorization matrix", () => {
           verify: async () => {
             expect(await auditRowsFor(unknownFieldId)).toBe(0);
           },
-          knownFailing: CUSTOM_FIELD_DELETE_404,
         },
       ],
     });
