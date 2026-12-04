@@ -83,7 +83,15 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-LibreHR <noreply@librehr.local>}
       STORAGE_LOCAL_DIR: /data/storage
-      STORAGE_DRIVER: local
+      # DOC-004: `local` (the volume below) or `s3` with the STORAGE_S3_*
+      # settings (docs/guides/self-hosting.md#document-storage).
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+      STORAGE_S3_ACCESS_KEY_ID: ${STORAGE_S3_ACCESS_KEY_ID:-}
+      STORAGE_S3_SECRET_ACCESS_KEY: ${STORAGE_S3_SECRET_ACCESS_KEY:-}
+      STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-}
     volumes:
       - librehr_storage:/data/storage
 

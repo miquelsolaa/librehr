@@ -5,6 +5,11 @@ storage volume (`librehr_storage`, mounted at `/data/storage` in the API
 container). A backup needs both, and it is useless without the keys in your
 `.env`. Back up regularly, and practise a restore at least once a quarter.
 
+With `STORAGE_DRIVER=s3` the documents live in your S3-compatible bucket
+instead of the volume, and these scripts do not copy it: back the bucket up
+(or turn on object versioning) with your object store's tools, at the same
+time as the database dump.
+
 `infra/scripts/backup.sh` and `infra/scripts/restore.sh` work with the
 production compose stack. They run from the repository root, where `.env`
 lives, and drive `docker compose --env-file .env -f infra/compose/docker-compose.yml`.

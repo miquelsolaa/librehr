@@ -4,7 +4,7 @@
 
 - Node.js >= 22.0.0
 - pnpm >= 9.0.0 (via `corepack enable`)
-- Docker & Docker Compose (optional, for local Postgres and Mailpit; the dev compose also starts MinIO, reserved for the planned S3 storage driver and unused today)
+- Docker & Docker Compose (optional, for local Postgres and Mailpit; the dev compose also starts MinIO, used only when you set `STORAGE_DRIVER=s3`)
 
 ## Getting Started
 
