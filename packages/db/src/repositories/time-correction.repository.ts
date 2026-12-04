@@ -20,6 +20,39 @@ export interface TimeCorrectionRow {
 }
 
 export class TimeCorrectionRepository {
+  /**
+   * Creates a correction request unless the same one is already pending or
+   * approved (same employee, type, proposed time and referenced event). A
+   * client replaying a request whose response it never saw, such as an
+   * offline punch (TIM-001), gets the stored request back instead of asking
+   * the approver twice. A rejected request can be proposed again.
+   */
+  async createOnce(
+    tx: TenantTx,
+    data: Parameters<TimeCorrectionRepository["create"]>[1],
+  ): Promise<{ correction: TimeCorrectionRow; created: boolean }> {
+    const lockKey = `time_correction:${data.employeeId}`;
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+    const existing = await tx<TimeCorrectionRow[]>`
+      SELECT id, organization_id as "organizationId", employee_id as "employeeId",
+             ref_event_id as "refEventId", proposed_event_type as "proposedEventType",
+             proposed_occurred_at as "proposedOccurredAt", reason, status,
+             approver_id as "approverId", decided_at as "decidedAt",
+             decision_reason as "decisionReason", created_event_id as "createdEventId",
+             created_at as "createdAt", updated_at as "updatedAt"
+      FROM time_corrections
+      WHERE employee_id = ${data.employeeId}
+        AND proposed_event_type = ${data.proposedEventType}
+        AND proposed_occurred_at = ${data.proposedOccurredAt}
+        AND ref_event_id IS NOT DISTINCT FROM ${data.refEventId ?? null}::uuid
+        AND status IN ('pending', 'approved')
+      ORDER BY created_at
+      LIMIT 1
+    `;
+    if (existing[0]) return { correction: existing[0], created: false };
+    return { correction: await this.create(tx, data), created: true };
+  }
+
   async create(
     tx: TenantTx,
     data: {

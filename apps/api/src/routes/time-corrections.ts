@@ -99,7 +99,9 @@ export function createTimeCorrectionRoutes(
           });
         }
 
-        const corr = await correctionRepo.create(tx, {
+        // A replayed request (offline punch, lost response) returns the
+        // stored one and does not notify the approver again.
+        const corr = await correctionRepo.createOnce(tx, {
           employeeId: emp.id,
           refEventId: data.refEventId,
           proposedEventType: data.proposedEventType,
@@ -107,8 +109,7 @@ export function createTimeCorrectionRoutes(
           reason: data.reason,
         });
 
-        // Notify manager if assigned
-        if (emp.managerId) {
+        if (corr.created && emp.managerId) {
           const mgr = await employeeRepo.findById(tx, emp.managerId);
           if (mgr?.userId) {
             await notificationRepo.create(tx, {
@@ -137,22 +138,23 @@ export function createTimeCorrectionRoutes(
       });
     }
 
+    const { correction: row } = created;
     return c.json(
       {
-        id: created.id,
-        employeeId: created.employeeId,
-        refEventId: created.refEventId,
-        proposedEventType: created.proposedEventType,
-        proposedOccurredAt: created.proposedOccurredAt.toISOString(),
-        reason: created.reason,
-        status: created.status,
-        approverId: created.approverId,
-        decidedAt: null,
-        decisionReason: null,
-        createdEventId: null,
-        createdAt: created.createdAt.toISOString(),
+        id: row.id,
+        employeeId: row.employeeId,
+        refEventId: row.refEventId,
+        proposedEventType: row.proposedEventType,
+        proposedOccurredAt: row.proposedOccurredAt.toISOString(),
+        reason: row.reason,
+        status: row.status,
+        approverId: row.approverId,
+        decidedAt: row.decidedAt?.toISOString() ?? null,
+        decisionReason: row.decisionReason,
+        createdEventId: row.createdEventId,
+        createdAt: row.createdAt.toISOString(),
       },
-      201,
+      created.created ? 201 : 200,
     );
   });
 
