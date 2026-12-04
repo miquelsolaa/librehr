@@ -1,4 +1,4 @@
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
@@ -13,6 +13,7 @@ import {
   csvCell,
 } from "@librehr/core";
 import { AuditRepository, ReportRepository, withTenant } from "@librehr/db";
+import { ForbiddenError } from "../errors/index.js";
 import { requireAuth } from "../middleware/auth.js";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
@@ -31,6 +32,19 @@ export interface ReportRouteOptions {
   /** Overrides DEFAULT_REPORT_EXPORT_RATE_LIMIT (tests). */
   rateLimit?: { windowMs: number; max: number } | undefined;
 }
+
+/**
+ * RPT-001 org-wide figures are for administrators only (PRD G5 least
+ * privilege), and personal access tokens are refused until report-specific
+ * scopes exist: the same rule as /reports/headcount. Runs before any report
+ * work, so a non-admin never learns whether the report is available.
+ */
+const requireAdminSession: MiddlewareHandler = async (c, next) => {
+  const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+  if (user.role !== "admin" || (c.get as (key: string) => unknown)("patId"))
+    throw new ForbiddenError({ detail: "Administrator session required" });
+  await next();
+};
 
 export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
   const router = new Hono();
@@ -209,7 +223,7 @@ export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
   router.get("/reports/headcount/export", exportAuth, headcountHandler(true));
 
   // 1. GET /reports/summary - HR Summary Dashboard (RPT-001)
-  router.get("/reports/summary", requireAuth, (c) => {
+  router.get("/reports/summary", requireAuth, requireAdminSession, (c) => {
     return c.json(
       createProblemDetails({
         status: 503,

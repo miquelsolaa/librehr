@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { TokenRepository } from "@librehr/db";
 import type { OutboundSender } from "../src/lib/outbound-request.js";
 import {
   bootTwoTenantApp,
@@ -7,7 +8,6 @@ import {
   expectNoLeak,
   PERSONAS,
   tenantMarkers,
-  type KnownFailing,
   type Persona,
   type TwoTenantContext,
 } from "./support/authz-matrix.js";
@@ -18,10 +18,6 @@ import { as } from "./support/fixture-app.js";
 // tenant isolation verified by tests". Runs on the RLS-bound librehr_app
 // pool. No network: DNS and the outbound sender are stubs that throw, and
 // the suite asserts the sender was never called.
-const SUMMARY_UNGUARDED: KnownFailing = {
-  issue: "https://github.com/miquelsolaa/librehr/issues/284",
-  reason: "GET /reports/summary has no role check: non-admins get 503",
-};
 const DENIED = ["manager", "report", "peer", "auditor"] as const;
 
 describe("integrations and reports authorization matrix", () => {
@@ -212,8 +208,8 @@ describe("integrations and reports authorization matrix", () => {
   });
 
   describe("GET /v1/reports/summary (RPT-001)", () => {
-    // No figures are served yet (503 REPORT_UNAVAILABLE), so there is no
-    // tenant data to leak; the gap is the missing role check.
+    // Admin session only, like /reports/headcount: other roles and personal
+    // access tokens get 403 before any report work (#284).
     const summary = (persona: Persona | null) =>
       ctx.app.request("/v1/reports/summary", {
         headers: persona ? as(ctx.a[persona]) : {},
@@ -230,18 +226,25 @@ describe("integrations and reports authorization matrix", () => {
     });
 
     for (const persona of DENIED) {
-      it.fails(
-        `returns 403 to ${persona} [known failing: ${SUMMARY_UNGUARDED.issue}]`,
-        async () => {
-          expect((await summary(persona)).status).toBe(403);
-        },
-      );
-      it(`${persona} reaches the handler today (503, not 401)`, async () => {
+      it(`returns 403 to ${persona} before the report is reached`, async () => {
         const res = await summary(persona);
-        expect(res.status).toBe(503);
-        expect(await res.json()).toMatchObject({ code: "REPORT_UNAVAILABLE" });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
       });
     }
+
+    it("returns 403 to an admin's personal access token", async () => {
+      const pat = `lhr_${randomBytes(24).toString("hex")}`;
+      await ctx.db.sql`
+        INSERT INTO personal_access_tokens (organization_id, user_id, name,
+                                            token_hash, prefix, scopes)
+        VALUES (${ctx.a.orgId}, ${ctx.a.admin.id}, 'Summary token',
+                ${TokenRepository.hashToken(pat)}, 'lhr_sum', '["admin"]'::jsonb)`;
+      const res = await ctx.app.request("/v1/reports/summary", {
+        headers: { Authorization: `Bearer ${pat}` },
+      });
+      expect(res.status).toBe(403);
+    });
   });
 
   describe("RPT-002 gestoria export", () => {
