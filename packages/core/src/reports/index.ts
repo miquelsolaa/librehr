@@ -8,3 +8,4 @@ export * from "./absence-days.js";
 export * from "./absence-summary.js";
 export * from "./overtime-summary.js";
 export * from "./turnover.js";
+export * from "./planned-days.js";

@@ -1,9 +1,10 @@
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
   type AuthUser,
   createProblemDetails,
+  DEFAULT_REPORT_MIN_GROUP_SIZE,
   type HeadcountBreakdown,
   HeadcountReportQuerySchema,
 } from "@librehr/contracts";
@@ -13,9 +14,12 @@ import {
   csvCell,
 } from "@librehr/core";
 import { AuditRepository, ReportRepository, withTenant } from "@librehr/db";
+import { ForbiddenError } from "../errors/index.js";
+import { loadHeadcountSnapshots } from "../lib/headcount-source.js";
 import { requireAuth } from "../middleware/auth.js";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
+import { createSummaryHandler } from "./reports-summary.js";
 
 /**
  * Default rate limit of the report exports per user, shared by the headcount
@@ -30,7 +34,24 @@ export interface ReportRouteOptions {
   trustProxy?: number | undefined;
   /** Overrides DEFAULT_REPORT_EXPORT_RATE_LIMIT (tests). */
   rateLimit?: { windowMs: number; max: number } | undefined;
+  /** REPORT_MIN_GROUP_SIZE (DEFAULT_REPORT_MIN_GROUP_SIZE when unset). */
+  minGroupSize?: number | undefined;
+  /** Overrides REPORT_MAX_EMPLOYEE_DAYS (tests). */
+  maxEmployeeDays?: number | undefined;
 }
+
+/**
+ * RPT-001 org-wide figures are for administrators only (PRD G5 least
+ * privilege), and personal access tokens are refused until report-specific
+ * scopes exist: the same rule as /reports/headcount. Runs before any report
+ * work, so a non-admin never learns whether the report is available.
+ */
+const requireAdminSession: MiddlewareHandler = async (c, next) => {
+  const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+  if (user.role !== "admin" || (c.get as (key: string) => unknown)("patId"))
+    throw new ForbiddenError({ detail: "Administrator session required" });
+  await next();
+};
 
 export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
   const router = new Hono();
@@ -80,26 +101,7 @@ export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const rows = await new ReportRepository().getHeadcountSource(tx);
-        if (
-          rows.some(
-            (row) =>
-              row.employmentCount !== 1 ||
-              !row.startDate ||
-              (row.endDate && row.endDate < row.startDate) ||
-              (row.terminationDate && row.terminationDate < row.startDate) ||
-              (row.status === "terminated" && !row.terminationDate) ||
-              (row.endDate &&
-                row.terminationDate &&
-                row.endDate !== row.terminationDate),
-          )
-        )
-          return null;
-        const snapshots = rows.map((row) => ({
-          id: row.id,
-          hireDate: row.startDate!,
-          terminationDate: row.endDate ?? row.terminationDate,
-        }));
+        const snapshots = await loadHeadcountSnapshots(tx);
         const headcount = calculateHeadcountMetrics(
           snapshots,
           parsed.data.startDate,
@@ -143,18 +145,6 @@ export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
         return { headcount, breakdown };
       },
     );
-    if (!report) {
-      return c.json(
-        createProblemDetails({
-          status: 409,
-          title: "Report unavailable",
-          detail: "Complete and consistent employment dates are required",
-          code: "REPORT_DATA_INCOMPLETE",
-        }),
-        409,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
     const { headcount, breakdown } = report;
     if (exportCsv && breakdown) {
       // totals_overlap: on the membership basis one person can count in
@@ -209,19 +199,15 @@ export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
   router.get("/reports/headcount/export", exportAuth, headcountHandler(true));
 
   // 1. GET /reports/summary - HR Summary Dashboard (RPT-001)
-  router.get("/reports/summary", requireAuth, (c) => {
-    return c.json(
-      createProblemDetails({
-        status: 503,
-        title: "Service unavailable",
-        detail:
-          "Report calculations are unavailable while their data sources are corrected.",
-        code: "REPORT_UNAVAILABLE",
-      }),
-      503,
-      { "Content-Type": "application/problem+json" },
-    );
-  });
+  router.get(
+    "/reports/summary",
+    requireAuth,
+    requireAdminSession,
+    createSummaryHandler(sql, {
+      minGroupSize: options.minGroupSize ?? DEFAULT_REPORT_MIN_GROUP_SIZE,
+      maxEmployeeDays: options.maxEmployeeDays,
+    }),
+  );
 
   // 2. GET /reports/gestoria/export - Monthly Gestoría Payroll CSV Export (RPT-002)
   router.get("/reports/gestoria/export", exportAuth, async (c) => {
