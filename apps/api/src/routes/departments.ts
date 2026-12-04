@@ -8,6 +8,10 @@ import {
   DepartmentCoverageSchema,
 } from "@librehr/contracts";
 import { withTenant, DepartmentRepository, AuditRepository } from "@librehr/db";
+import {
+  requireDepartmentInTenant,
+  requireEmployeeInTenant,
+} from "../lib/tenant-refs.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
@@ -63,6 +67,9 @@ export function createDepartmentRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        if (input.parentId) await requireDepartmentInTenant(tx, input.parentId);
+        if (input.leadEmployeeId)
+          await requireEmployeeInTenant(tx, input.leadEmployeeId);
         return departmentRepo.create(tx, input);
       },
     );
