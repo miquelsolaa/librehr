@@ -107,7 +107,10 @@ export function createCustomFieldRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        await cfRepo.deleteDefinition(tx, id);
+        // RLS hides another tenant's row, so a foreign id deletes nothing and
+        // gets the same 404 as an unknown one, with no audit row.
+        if (!(await cfRepo.deleteDefinition(tx, id)))
+          throw new NotFoundError({ detail: "Custom field not found" });
 
         await auditRepo.log(tx, {
           actorId: user.id,
