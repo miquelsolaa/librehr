@@ -15,6 +15,7 @@ import {
 import { AuditRepository, ReportRepository, withTenant } from "@librehr/db";
 import { ForbiddenError } from "../errors/index.js";
 import { requireAuth } from "../middleware/auth.js";
+import { can, roleContext } from "../policies/can.js";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 
@@ -36,12 +37,16 @@ export interface ReportRouteOptions {
 /**
  * RPT-001 org-wide figures are for administrators only (PRD G5 least
  * privilege), and personal access tokens are refused until report-specific
- * scopes exist: the same rule as /reports/headcount. Runs before any report
- * work, so a non-admin never learns whether the report is available.
+ * scopes exist: the same callers as /reports/headcount. org.write is held
+ * only by admins (ADM-001: permissions, not role names). Runs before any
+ * report work, so a non-admin never learns whether the report is available.
  */
 const requireAdminSession: MiddlewareHandler = async (c, next) => {
   const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-  if (user.role !== "admin" || (c.get as (key: string) => unknown)("patId"))
+  if (
+    !can(roleContext(user), "org.write") ||
+    (c.get as (key: string) => unknown)("patId")
+  )
     throw new ForbiddenError({ detail: "Administrator session required" });
   await next();
 };
