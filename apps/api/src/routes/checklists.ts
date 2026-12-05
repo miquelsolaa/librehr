@@ -43,6 +43,11 @@ export function createChecklistRoutes(sql: Sql) {
   // 1. GET /checklists/templates - List templates
   router.get("/checklists/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    if (!mayAssignChecklists(roleContext(user))) {
+      throw new ForbiddenError({
+        detail: "You cannot view checklist templates",
+      });
+    }
     const { type } = parseQuery(c, ListChecklistTemplatesQuerySchema);
 
     const templates = await withTenant(

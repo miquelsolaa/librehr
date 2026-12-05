@@ -34,6 +34,7 @@ import {
   planBulkPayslipBatches,
   ROLE_PERMISSIONS,
   precheckDocumentFile,
+  ROLE_PERMISSIONS,
   type BulkPayslipMatchItem,
   type DocumentItem,
   type DocumentCategory,
@@ -68,7 +69,7 @@ export default function DocumentsPage() {
   };
 
   const [documents, setDocuments] = React.useState<DocumentItem[]>([]);
-  const [canManageVersions, setCanManageVersions] = React.useState(false);
+  const [canManageDocuments, setCanManageDocuments] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<
     "signInRequired" | "loadError" | null
@@ -140,7 +141,7 @@ export default function DocumentsPage() {
 
   const fetchDocuments = React.useCallback(async () => {
     const session = getStoredSession();
-    setCanManageVersions(
+    setCanManageDocuments(
       (ROLE_PERMISSIONS[session?.role ?? ""] ?? []).some(
         (entry) =>
           entry.permission === "document.write" &&
@@ -466,14 +467,16 @@ export default function DocumentsPage() {
               <FileSpreadsheet className="h-4 w-4 mr-1.5" />
               {t("bulkPayslips")}
             </Button>
-            <Button
-              variant={activeTab === "templates" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setActiveTab("templates")}
-            >
-              <FileSignature className="h-4 w-4 mr-1.5" />
-              {t("templatesTab")}
-            </Button>
+            {canManageDocuments && (
+              <Button
+                variant={activeTab === "templates" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setActiveTab("templates")}
+              >
+                <FileSignature className="h-4 w-4 mr-1.5" />
+                {t("templatesTab")}
+              </Button>
+            )}
           </>
         }
       />
@@ -611,7 +614,7 @@ export default function DocumentsPage() {
                               title={doc.title}
                               onError={setErrorMsg}
                             />
-                            {canManageVersions && (
+                            {canManageDocuments && (
                               <DocumentVersionsDialog
                                 document={doc}
                                 onReplaced={(updated) =>

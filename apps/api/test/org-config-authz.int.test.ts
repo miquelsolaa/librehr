@@ -19,6 +19,8 @@ describe("org configuration authorization matrix", () => {
   // Rows that the success cases delete, so the shared fixtures stay intact.
   let disposableHolidayId: string;
   let disposableFieldId: string;
+  let visibleFieldId: string;
+  let managerFieldId: string;
 
   beforeAll(async () => {
     ctx = await bootTwoTenantApp();
@@ -30,6 +32,16 @@ describe("org configuration authorization matrix", () => {
     const [field] = await ctx.db.sql<{ id: string }[]>`
       INSERT INTO custom_field_definitions (organization_id, name, code, field_type)
       VALUES (${o}, 'Disposable', 'disposable', 'text') RETURNING id`;
+    await ctx.db.sql`
+      UPDATE custom_field_definitions SET visibility = 'admin'
+      WHERE id = ${ctx.ra.customFieldId}`;
+    const fields = await ctx.db.sql<{ id: string; visibility: string }[]>`
+      INSERT INTO custom_field_definitions (organization_id, name, code, field_type, visibility)
+      VALUES (${o}, 'Visible', 'visible', 'text', 'employee'),
+             (${o}, 'Manager', 'manager_only', 'text', 'manager')
+      RETURNING id, visibility`;
+    visibleFieldId = fields.find((row) => row.visibility === "employee")!.id;
+    managerFieldId = fields.find((row) => row.visibility === "manager")!.id;
     if (!holiday || !field) throw new Error("fixture insert failed");
     disposableHolidayId = holiday.id;
     disposableFieldId = field.id;
@@ -184,14 +196,20 @@ describe("org configuration authorization matrix", () => {
       method: "GET",
       route: "/v1/custom-fields",
       path: () => "/v1/custom-fields",
-      // Pinned: definitions (not values) are readable by every member today;
-      // the per-field visibility rule applies to values. Role rule tracked
-      // in https://github.com/miquelsolaa/librehr/issues/295
-      allow: PERSONAS,
-      deny: [],
+      allow: ["admin", "manager", "report", "peer"],
+      deny: ["auditor"],
       success: {
         status: 200,
-        assert: (body, c) => expect(ids(body)).toContain(c.ra.customFieldId),
+        assert: (body, c, who) => {
+          const fieldIds = ids(body);
+          expect(fieldIds).toContain(visibleFieldId);
+          expect(fieldIds.includes(managerFieldId)).toBe(
+            who.role === "admin" || who.role === "manager",
+          );
+          expect(fieldIds.includes(c.ra.customFieldId)).toBe(
+            who.role === "admin",
+          );
+        },
       },
       crossTenant: [
         { label: "the list omits tenant B", request: () => ({}), expect: 200 },
@@ -264,10 +282,8 @@ describe("org configuration authorization matrix", () => {
       method: "GET",
       route: "/v1/checklists/templates",
       path: () => "/v1/checklists/templates",
-      // Pinned: templates hold no personal data; every member may list them
-      // today. Role rule tracked in https://github.com/miquelsolaa/librehr/issues/295
-      allow: PERSONAS,
-      deny: [],
+      allow: ["admin", "manager"],
+      deny: ["report", "peer", "auditor"],
       success: {
         status: 200,
         assert: (body, c) =>

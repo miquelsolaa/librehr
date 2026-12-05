@@ -34,21 +34,16 @@ describe("scheduling authorization matrix", () => {
       SELECT count(*)::int AS n FROM ${ctx.db.sql(table)}
       WHERE organization_id = ${orgId}`);
   const ids = (body: unknown) => (body as { id: string }[]).map((r) => r.id);
-  /**
-   * Every member reads these lists; only tenant A's rows come back. The
-   * method and route stay literal at the call site for the route inventory.
-   */
-  const pinnedList = (
+  /** Definition lists contain no employee assignments (TIM-004, TIM-005). */
+  const definitionList = (
     spec: { method: "GET"; route: string },
     own: (c: TwoTenantContext) => string,
   ) =>
     describeEndpoint(get, {
       ...spec,
       path: () => spec.route,
-      // Pinned today: no permission check, so every role (auditor included)
-      // lists every row. Role rule tracked in https://github.com/miquelsolaa/librehr/issues/295
-      allow: PERSONAS,
-      deny: [],
+      allow: ["admin", "manager", "report", "peer"],
+      deny: ["auditor"],
       success: {
         status: 200,
         assert: (body, c) => expect(ids(body)).toContain(own(c)),
@@ -63,7 +58,7 @@ describe("scheduling authorization matrix", () => {
     });
 
   describe("schedules (TIM-004, TIM-005)", () => {
-    pinnedList(
+    definitionList(
       { method: "GET", route: "/v1/schedules" },
       (c) => c.ra.scheduleId,
     );
@@ -139,7 +134,7 @@ describe("scheduling authorization matrix", () => {
   });
 
   describe("shift templates (TIM-005)", () => {
-    pinnedList(
+    definitionList(
       { method: "GET", route: "/v1/shifts/templates" },
       (c) => c.ra.shiftTemplateId,
     );
@@ -177,7 +172,7 @@ describe("scheduling authorization matrix", () => {
   });
 
   describe("shift patterns (TIM-005)", () => {
-    pinnedList(
+    definitionList(
       { method: "GET", route: "/v1/shifts/patterns" },
       (c) => c.ra.shiftPatternId,
     );
