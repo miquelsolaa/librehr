@@ -2538,16 +2538,35 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/v1/reports/gestoria/export",
-  summary: "Download monthly Gestoría payroll CSV export (RPT-002)",
+  summary: "Download the administrator-only monthly gestoría export (RPT-002)",
+  description:
+    "One row per employee employed (or with recorded work) in `periodYearMonth`: by default period, NIF/NIE, surnames, name, contract type, calendar days employed, worked days, absent working days by coarse category (vacation, paid leave, sick, birth and childcare, unpaid, other) and overtime hours (net monthly balance against the schedule after holidays and absences). `columns` maps the export: comma-separated keys in order, each optionally renamed as `key:Label`. Time columns are empty for employees without a schedule. The DNI/NIE is decrypted only when the `nationalId` column is requested. Each export writes a `report.gestoria_export` audit entry. Capped at 50,000 employee-days; personal access tokens are refused.",
+  request: { query: _GestoriaExportQuerySchema },
   responses: {
     200: {
-      description: "RFC 4180 CSV export for payroll gestoría",
+      description: "RFC 4180 CSV (UTF-8 with BOM) or XLSX workbook",
       content: {
         "text/csv": { schema: z.string() },
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+          schema: z.string().openapi({ format: "binary" }),
+        },
       },
     },
-    503: {
-      description: "Currently unavailable while source data is corrected",
+    400: {
+      description: "Invalid month, format or column mapping",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Not an administrator session",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description: "REPORT_DATA_INCOMPLETE: employment dates are missing",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    422: {
+      description:
+        "REPORT_TOO_LARGE: more than 50,000 employee-days (employees × days)",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
     429: {
@@ -3118,7 +3137,7 @@ export class LibreHrApiClient {
     this.getHeaders = options.getHeaders;
   }
 
-  private async request<T>(path: string, init?: RequestInit, asText = false): Promise<T> {
+  private async request<T>(path: string, init?: RequestInit, responseType: boolean | 'blob' = false): Promise<T> {
     const extraHeaders = this.getHeaders ? await this.getHeaders() : {};
     const res = await this.fetchFn(\`\${this.baseUrl}\${path}\`, {
       ...init,
@@ -3143,7 +3162,8 @@ export class LibreHrApiClient {
       throw problem;
     }
 
-    return (asText ? res.text() : res.json()) as Promise<T>;
+    if (responseType === 'blob') return res.blob() as Promise<T>;
+    return (responseType ? res.text() : res.json()) as Promise<T>;
   }
 
   async health(): Promise<{ status: string }> {
@@ -3859,8 +3879,15 @@ export class LibreHrApiClient {
     return this.request<ReportsSummaryResponse>(\`/v1/reports/summary?\${params}\`);
   }
 
-  async getGestoriaExportCsv(periodYearMonth: string): Promise<string> {
-    return this.request<string>(\`/v1/reports/gestoria/export?periodYearMonth=\${periodYearMonth}\`);
+  // RPT-002: CSV text; \`columns\` is the column mapping (key or key:Label, comma-separated).
+  async exportGestoriaCsv(periodYearMonth: string, columns?: string): Promise<string> {
+    const params = new URLSearchParams({ periodYearMonth, format: 'csv', ...(columns ? { columns } : {}) });
+    return this.request<string>(\`/v1/reports/gestoria/export?\${params}\`, undefined, true);
+  }
+
+  async exportGestoriaXlsx(periodYearMonth: string, columns?: string): Promise<Blob> {
+    const params = new URLSearchParams({ periodYearMonth, format: 'xlsx', ...(columns ? { columns } : {}) });
+    return this.request<Blob>(\`/v1/reports/gestoria/export?\${params}\`, undefined, 'blob');
   }
 
   // Personal Access Tokens (M5)

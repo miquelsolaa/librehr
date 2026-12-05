@@ -1,4 +1,6 @@
+import { openColumn } from "../crypto/encrypted-columns.js";
 import type { TenantTx } from "../with-tenant.js";
+import { EFFECTIVE_EMPLOYMENT_END } from "./employment-periods.js";
 
 /** ORG-007: an employee's link to a department or group on a date. */
 export interface HeadcountBreakdownLinkRow {
@@ -26,7 +28,66 @@ export interface ApprovedAbsenceRow {
   leaveTypeIsPaid: boolean;
 }
 
+/** RPT-002: payroll identifiers of one employee for a month. */
+export interface PayrollIdentity {
+  /** employments.employment_type of the latest employment in the period. */
+  contractType: string | null;
+  /** Decrypted DNI/NIE, only when requested; null when not stored. */
+  nationalId: string | null;
+}
+
 export class ReportRepository {
+  /**
+   * Contract type and, when `withNationalId`, the decrypted DNI/NIE of each
+   * employee (RPT-002). The national id is decrypted only for exports that
+   * include that column (data minimisation); callers audit the export.
+   */
+  async getPayrollIdentities(
+    tx: TenantTx,
+    employeeIds: readonly string[],
+    startDate: string,
+    endDate: string,
+    withNationalId: boolean,
+  ): Promise<Map<string, PayrollIdentity>> {
+    if (employeeIds.length === 0) return new Map();
+    const orgId = tx.__tenantContext.organizationId;
+    const rows = await tx<
+      {
+        id: string;
+        nationalIdEncrypted: string | null;
+        contractType: string | null;
+      }[]
+    >`
+      SELECT e.id,
+             CASE WHEN ${withNationalId} THEN e.national_id_encrypted END
+               AS "nationalIdEncrypted",
+             (SELECT x.employment_type FROM employments x
+              WHERE x.employee_id = e.id AND x.organization_id = ${orgId}
+                AND x.start_date <= ${endDate}::date
+                AND COALESCE(${tx.unsafe(EFFECTIVE_EMPLOYMENT_END)}, 'infinity'::date)
+                  >= ${startDate}::date
+              ORDER BY x.start_date DESC, x.id DESC LIMIT 1) AS "contractType"
+      FROM employees e
+      WHERE e.organization_id = ${orgId} AND e.id IN ${tx([...employeeIds])}
+    `;
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        {
+          contractType: row.contractType,
+          nationalId: row.nationalIdEncrypted
+            ? openColumn(row.nationalIdEncrypted, {
+                table: "employees",
+                column: "national_id_encrypted",
+                organizationId: orgId,
+                rowId: row.id,
+              })
+            : null,
+        },
+      ]),
+    );
+  }
+
   async getApprovedAbsences(
     tx: TenantTx,
     startDate: string,

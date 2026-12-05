@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Carry-over confirmation (`LEA-002`, #133):** turning `carryoverEnforced` on in Settings > Leave policies opens a confirmation that summarises the cap, the expiry, the ET art. 38.3 shield and the handling of leave approved after a close, and requires an explicit acknowledgement (UI-only; the change stays audited). Enforced policies show a "pending legal review" notice (ca/es/en). Turning it off needs no confirmation. Questions for labour counsel: `docs/compliance/et-38-3-carryover-questions.md`.
 - **Trademark policy:** `TRADEMARKS.md` describes how the LibreHR name and logo may be used.
 - **Editions and licence keys (`LIC-001`, `LIC-002`):** new `@librehr/ee` workspace package with offline Ed25519 licence key verification (no phone-home); API extension point (`apps/api/src/extensions/`) that mounts licensed Business routes and answers `403 LICENSE_REQUIRED` otherwise; `GET /v1/edition`; `LIBREHR_LICENSE_KEY` setting (self-hosting guide, compose, env examples). Lint keeps Community code from importing `ee/`. The production public key is a placeholder until generated, so every instance runs as Community for now.
+- **Gestoría export (RPT-002):** administrator sessions can download a monthly CSV or XLSX, with configurable columns, from `GET /v1/reports/gestoria/export`. The default identifies employees by internal ID. DNI/NIE is available as an explicit column. Exports are audited and use tenant-scoped records.
 
 ### Changed
 
