@@ -133,7 +133,7 @@ export const GestoriaColumnsParamSchema = z
   });
 
 export const GestoriaExportQuerySchema = z.object({
-  periodYearMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), // YYYY-MM
+  periodYearMonth: z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/), // YYYY-MM
   format: z.enum(["csv", "xlsx"]).default("csv"),
   columns: GestoriaColumnsParamSchema.optional(),
 });

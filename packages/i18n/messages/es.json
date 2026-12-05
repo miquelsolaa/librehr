@@ -1064,9 +1064,11 @@
     "uploadErrorEmpty": "El archivo está vacío. Elige otro archivo.",
     "uploadErrorInvalidFile": "No se ha podido aceptar el archivo. Revisa el nombre y el tamaño e inténtalo de nuevo.",
     "uploadErrorRateLimited": "Demasiadas subidas en poco tiempo. Espera un minuto e inténtalo de nuevo.",
+    "uploadErrorMalware": "El análisis antimalware ha rechazado el archivo y no se ha guardado.",
+    "uploadErrorScanUnavailable": "El análisis antimalware no está disponible ahora mismo. Vuelve a intentar la subida más tarde.",
     "bulkPartialError": "{count, plural, one {Se ha publicado # nómina} other {Se han publicado # nóminas}} antes de que se detuviera la subida. Revisa la lista antes de volver a intentar los archivos restantes.",
     "rejected": "Rechazado",
-    "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB o no es un PDF válido."
+    "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB, no es un PDF válido o lo ha marcado el análisis antimalware."
   },
   "onboarding": {
     "signInRequired": "Inicia sesión para ver las listas.",
