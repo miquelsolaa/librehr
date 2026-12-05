@@ -26673,7 +26673,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+              "pattern": "^(?!0000)\\d{4}-(0[1-9]|1[0-2])$"
             },
             "required": true,
             "name": "periodYearMonth",

@@ -99,6 +99,13 @@ describe("gestoría export (RPT-002)", () => {
     expect((await download(a.admin, query)).status).toBe(400);
   });
 
+  it("rejects a month in year zero before querying PostgreSQL", async () => {
+    const res = await app.request(base.replace("2026", "0000"), {
+      headers: as(a.admin),
+    });
+    expect(res.status).toBe(400);
+  });
+
   it("exports the header when no employees were employed in the requested month", async () => {
     const res = await app.request(
       "/v1/reports/gestoria/export?periodYearMonth=2024-01",
