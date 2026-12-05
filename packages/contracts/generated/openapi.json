@@ -16076,6 +16076,1018 @@
         }
       }
     },
+    "/v1/settings/retention": {
+      "get": {
+        "summary": "Read reporting periods and the latest retention counts",
+        "responses": {
+          "200": {
+            "description": "Tenant retention periods and the latest report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "maxDays": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    },
+                    "policies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "time_records",
+                              "leave_records",
+                              "audit_log",
+                              "deleted_documents",
+                              "statutory_documents",
+                              "notifications",
+                              "invitations"
+                            ]
+                          },
+                          "retentionDays": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0
+                          },
+                          "defaultDays": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0
+                          },
+                          "legalMinimumDays": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "exclusiveMinimum": 0
+                          },
+                          "enforcementEnabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "retentionDays",
+                          "defaultDays",
+                          "legalMinimumDays",
+                          "enforcementEnabled"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "lastRun": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "runDate": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "enforced": {
+                          "type": "boolean",
+                          "default": false
+                        },
+                        "categories": {
+                          "type": "object",
+                          "properties": {
+                            "time_records": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "leave_records": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "audit_log": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "deleted_documents": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "statutory_documents": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "notifications": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "invitations": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "runDate",
+                        "categories"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "maxDays",
+                    "policies",
+                    "lastRun"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator session required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Set retention reporting periods for the organization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "periods": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "time_records",
+                            "leave_records",
+                            "audit_log",
+                            "deleted_documents",
+                            "statutory_documents",
+                            "notifications",
+                            "invitations"
+                          ]
+                        },
+                        "retentionDays": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "retentionDays"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 7
+                  }
+                },
+                "required": [
+                  "periods"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tenant retention periods and the latest report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "maxDays": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    },
+                    "policies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "time_records",
+                              "leave_records",
+                              "audit_log",
+                              "deleted_documents",
+                              "statutory_documents",
+                              "notifications",
+                              "invitations"
+                            ]
+                          },
+                          "retentionDays": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0
+                          },
+                          "defaultDays": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0
+                          },
+                          "legalMinimumDays": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "exclusiveMinimum": 0
+                          },
+                          "enforcementEnabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "retentionDays",
+                          "defaultDays",
+                          "legalMinimumDays",
+                          "enforcementEnabled"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "lastRun": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "runDate": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "enforced": {
+                          "type": "boolean",
+                          "default": false
+                        },
+                        "categories": {
+                          "type": "object",
+                          "properties": {
+                            "time_records": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "leave_records": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "audit_log": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "deleted_documents": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "statutory_documents": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "notifications": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            },
+                            "invitations": {
+                              "type": "object",
+                              "properties": {
+                                "retentionDays": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0
+                                },
+                                "cutoffDate": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "eligible": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "affected": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "default": 0
+                                },
+                                "heldBack": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "retentionDays",
+                                "cutoffDate",
+                                "eligible"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "runDate",
+                        "categories"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "maxDays",
+                    "policies",
+                    "lastRun"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator session required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Enforcement is configured for a requested category",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid retention category or period",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/settings/security": {
       "get": {
         "summary": "Read the organization's security settings",

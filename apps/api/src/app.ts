@@ -72,6 +72,7 @@ import { createDsrRoutes } from "./routes/dsr.js";
 import { createReportRoutes } from "./routes/reports.js";
 import { createTokenRoutes } from "./routes/tokens.js";
 import { createCustomFieldRoutes } from "./routes/custom-fields.js";
+import { createRetentionSettingsRoutes } from "./routes/settings-retention.js";
 import { createSettingsSecurityRoutes } from "./routes/settings-security.js";
 import { createAuditorAccessRoutes } from "./routes/auditor-access.js";
 import { createWebhookRoutes } from "./routes/webhooks.js";
@@ -470,6 +471,7 @@ export function createApp(deps: AppDependencies) {
   );
   app.route("/v1", createTokenRoutes(deps.sql));
   app.route("/v1", createCustomFieldRoutes(deps.sql));
+  app.route("/v1", createRetentionSettingsRoutes(deps.sql));
   app.route("/v1", createSettingsSecurityRoutes(deps.sql));
   app.route("/v1", createAuditorAccessRoutes(deps.sql));
   app.route(

@@ -16,6 +16,10 @@ import {
   SsoErrorCodeSchema,
 } from "../src/auth.js";
 import {
+  RetentionSettingsPatchSchema,
+  RetentionSettingsSchema,
+} from "../src/retention.js";
+import {
   EmailVerificationConfirmSchema,
   EmailVerificationRequestSchema,
   PasswordResetConfirmSchema,
@@ -1344,6 +1348,56 @@ registry.registerPath({
 });
 
 // Organization security settings (AUTH-003, TIM-008, ORG-007 lead visibility)
+const retentionSettingsOk = {
+  description: "Tenant retention periods and the latest report",
+  content: { "application/json": { schema: RetentionSettingsSchema } },
+};
+registry.registerPath({
+  method: "get",
+  path: "/v1/settings/retention",
+  summary: "Read reporting periods and the latest retention counts",
+  responses: {
+    200: retentionSettingsOk,
+    401: {
+      description: "Authentication required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Administrator session required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+registry.registerPath({
+  method: "patch",
+  path: "/v1/settings/retention",
+  summary: "Set retention reporting periods for the organization",
+  request: {
+    body: {
+      content: { "application/json": { schema: RetentionSettingsPatchSchema } },
+    },
+  },
+  responses: {
+    200: retentionSettingsOk,
+    401: {
+      description: "Authentication required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Administrator session required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description: "Enforcement is configured for a requested category",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    422: {
+      description: "Invalid retention category or period",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 registry.registerPath({
   method: "get",
   path: "/v1/settings/security",
@@ -3083,6 +3137,7 @@ import type {
   SsoAuthorizeRequest,
   SsoAuthorizeResponse,
 } from '../src/auth.js';
+import type { RetentionSettings, RetentionSettingsPatch } from '../src/retention.js';
 import type { EditionResponse } from '../src/edition.js';
 import type {
   OrganizationResponse,
@@ -4142,6 +4197,17 @@ export class LibreHrApiClient {
   async disableTwoFactor(data: { code: string }): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>('/v1/auth/2fa/disable', {
       method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getRetentionSettings(): Promise<RetentionSettings> {
+    return this.request('/v1/settings/retention');
+  }
+
+  async updateRetentionSettings(data: RetentionSettingsPatch): Promise<RetentionSettings> {
+    return this.request('/v1/settings/retention', {
+      method: 'PATCH',
       body: JSON.stringify(data),
     });
   }
