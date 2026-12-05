@@ -50,6 +50,11 @@ import {
   isInDocumentAudience,
 } from "../policies/documents.js";
 import type { StoragePort } from "../ports/storage.js";
+import type { MalwareScannerPort } from "../ports/malware-scanner.js";
+import {
+  assertUploadClean,
+  rejectInfectedUploads,
+} from "../lib/document-scan.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import {
   createDocumentRateLimiters,
@@ -63,6 +68,8 @@ export interface DocumentRouteOptions {
   trustProxy?: number | undefined;
   /** Overrides of DEFAULT_DOCUMENT_RATE_LIMITS (tests). */
   rateLimits?: Partial<DocumentRateLimits> | undefined;
+  /** DOC-004: scans each file before it is accepted. */
+  malwareScanner: MalwareScannerPort;
 }
 
 export function createDocumentRoutes(
@@ -192,6 +199,8 @@ export function createDocumentRoutes(
       );
     }
     const { bytes: fileBuffer, sanitizedFilename } = upload;
+    // DOC-004: a flagged file is audited and refused before it is stored.
+    await assertUploadClean(sql, user, options.malwareScanner, fileBuffer);
 
     // Envelope encrypt file buffer (AES-256-GCM) per DOC-004
     const encryptedPayload = encryptEnvelope(fileBuffer.toString("base64"));
@@ -460,7 +469,12 @@ export function createDocumentRoutes(
     const { files, dryRun } = input;
     // Every file goes through the single-upload rules (DOC-004); a failing
     // file is reported as rejected and never stored (DOC-005).
-    const uploads = files.map((f) => decodeDocumentUpload(f));
+    const uploads = await rejectInfectedUploads(
+      sql,
+      user,
+      options.malwareScanner,
+      files.map((f) => decodeDocumentUpload(f)),
+    );
 
     const report = await withTenant(
       sql,

@@ -1064,9 +1064,11 @@
     "uploadErrorEmpty": "The file is empty. Choose another file.",
     "uploadErrorInvalidFile": "The file could not be accepted. Check its name and size and try again.",
     "uploadErrorRateLimited": "Too many uploads in a short time. Wait a minute and try again.",
+    "uploadErrorMalware": "The file was rejected by the malware scan and was not stored.",
+    "uploadErrorScanUnavailable": "The malware scan is unavailable right now. Try the upload again later.",
     "bulkPartialError": "{count, plural, one {# payslip was published} other {# payslips were published}} before the upload stopped. Check the list before trying the remaining files again.",
     "rejected": "Rejected",
-    "rejectedHint": "Not stored: the file is empty, larger than 15 MB, or not a valid PDF."
+    "rejectedHint": "Not stored: the file is empty, larger than 15 MB, not a valid PDF, or flagged by the malware scan."
   },
   "onboarding": {
     "signInRequired": "Sign in to view checklists.",

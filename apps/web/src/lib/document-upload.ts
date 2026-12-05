@@ -1,4 +1,6 @@
 import {
+  MALWARE_DETECTED_CODE,
+  MALWARE_SCAN_UNAVAILABLE_CODE,
   PAYLOAD_TOO_LARGE_CODE,
   UNSUPPORTED_MEDIA_TYPE_CODE,
   type DocumentFilePrecheck,
@@ -10,7 +12,9 @@ export type UploadErrorKey =
   | "uploadErrorUnsupportedType"
   | "uploadErrorEmpty"
   | "uploadErrorInvalidFile"
-  | "uploadErrorRateLimited";
+  | "uploadErrorRateLimited"
+  | "uploadErrorMalware"
+  | "uploadErrorScanUnavailable";
 
 type Rejection = Extract<DocumentFilePrecheck, { ok: false }>["reason"];
 
@@ -41,6 +45,10 @@ export function uploadErrorKey(error: unknown): UploadErrorKey | null {
   }
   if (status === 429 || code === "RATE_LIMIT_EXCEEDED") {
     return "uploadErrorRateLimited";
+  }
+  if (code === MALWARE_DETECTED_CODE) return "uploadErrorMalware";
+  if (code === MALWARE_SCAN_UNAVAILABLE_CODE) {
+    return "uploadErrorScanUnavailable";
   }
   if (code === "FILE_VALIDATION_ERROR" || code === "INVALID_BASE64") {
     return "uploadErrorInvalidFile";

@@ -36,6 +36,12 @@ Welcome to the LibreHR documentation repository.
 - [Trademark Policy](../TRADEMARKS.md)
 - [LibreHR Enterprise License (`ee/`)](../ee/LICENSE)
 
+## User guide
+
+- [Català](user/ca.md)
+- [Español](user/es.md)
+- [English](user/en.md)
+
 ## Guides & Operations
 
 - [Self-Hosting Guide](guides/self-hosting.md)
@@ -45,6 +51,7 @@ Welcome to the LibreHR documentation repository.
 - [Local Development Guide](guides/development.md)
 - [Translation Guide](guides/translations.md)
 - [Adding Holiday Calendars](guides/adding-a-holiday-calendar.md)
+- [Monthly gestoría exports (RPT-002)](guides/gestoria-exports.md)
 - [Working-Time Exports (TIM-006)](guides/time-exports.md)
 - [Schedule and Coverage Configuration](guides/schedules-and-coverage.md)
 - [Job Scheduler (worker)](guides/job-scheduler.md)

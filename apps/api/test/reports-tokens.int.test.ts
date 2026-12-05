@@ -46,15 +46,15 @@ describe("report and integration routes (RPT-001, RPT-002, ADM-006, LEA-009)", (
     });
   });
 
-  it("does not generate exports from placeholder payroll inputs", async () => {
+  it("requires employment dates for gestoría exports", async () => {
     const res = await app.request(
       "/v1/reports/gestoria/export?periodYearMonth=2026-03",
       {
         headers: as(org.admin),
       },
     );
-    expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ code: "REPORT_UNAVAILABLE" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "REPORT_DATA_INCOMPLETE" });
   });
 
   it("prevents employees from downloading the gestoría export", async () => {

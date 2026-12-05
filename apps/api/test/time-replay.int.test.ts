@@ -6,6 +6,8 @@ import {
   type ScopedOrgFixture,
   type TestDatabase,
 } from "@librehr/testing";
+import { TimeRepository, withTenant } from "@librehr/db";
+import { createTimeChainSigner } from "../src/lib/time-chain.js";
 import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
@@ -137,6 +139,36 @@ describe("idempotent replay of client-dated punches (TIM-001, TIM-003)", () => {
       a.auditor,
     );
     expect(res.status).toBe(403);
+  });
+
+  it("recognizes an already-recorded punch after the clock window expires", async () => {
+    const occurredAt = new Date("2026-03-03T08:00:00.000Z");
+    const eventType = "clock_in";
+    const saved = await withTenant(
+      await db.appSql(),
+      { organizationId: a.orgId, userId: a.report.id },
+      (tx) =>
+        new TimeRepository().appendEvent(tx, createTimeChainSigner(KEY), {
+          organizationId: a.orgId,
+          employeeId: a.report.employeeId,
+          actorId: a.report.id,
+          source: "web",
+          eventType,
+          occurredAt,
+        }),
+    );
+    const body = { eventType, occurredAt: occurredAt.toISOString() };
+    const before = await chainOf(a.report.employeeId);
+    const replay = await post("/time/clock", body, a.report);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ id: saved.id });
+    expect(await chainOf(a.report.employeeId)).toEqual(before);
+
+    const otherTenant = await post("/time/clock", body, b.report);
+    expect(otherTenant.status).toBe(422);
+    expect(await otherTenant.json()).toMatchObject({
+      code: "TIME_EVENT_OUT_OF_WINDOW",
+    });
   });
 
   describe("correction requests", () => {

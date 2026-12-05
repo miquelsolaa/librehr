@@ -20325,8 +20325,120 @@
               }
             }
           },
+          "422": {
+            "description": "Invalid payload, or the malware scan flagged the file (MALWARE_DETECTED); nothing is stored",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
           "429": {
             "description": "RATE_LIMIT_EXCEEDED: more than 30 uploads by this user in a minute; Retry-After gives the seconds to wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The malware scan is on but gave no verdict (MALWARE_SCAN_UNAVAILABLE); nothing is stored",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20525,6 +20637,62 @@
           },
           "429": {
             "description": "RATE_LIMIT_EXCEEDED: more than 20 bulk requests by this user in a minute; Retry-After gives the seconds to wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The malware scan is on but gave no verdict (MALWARE_SCAN_UNAVAILABLE); nothing is stored. Files the scan flags are reported as rejected",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -26667,20 +26835,60 @@
     },
     "/v1/reports/gestoria/export": {
       "get": {
-        "summary": "Download monthly Gestoría payroll CSV export (RPT-002)",
+        "summary": "Download the administrator-only monthly gestoría export (RPT-002)",
+        "description": "One row per employee employed (or with recorded work) in `periodYearMonth`: by default period, NIF/NIE, surnames, name, contract type, calendar days employed, worked days, absent working days by coarse category (vacation, paid leave, sick, birth and childcare, unpaid, other) and overtime hours (net monthly balance against the schedule after holidays and absences). `columns` maps the export: comma-separated keys in order, each optionally renamed as `key:Label`. Time columns are empty for employees without a schedule. The DNI/NIE is decrypted only when the `nationalId` column is requested. Each export writes a `report.gestoria_export` audit entry. Capped at 50,000 employee-days; personal access tokens are refused.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(?!0000)\\d{4}-(0[1-9]|1[0-2])$"
+            },
+            "required": true,
+            "name": "periodYearMonth",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "default": "csv"
+            },
+            "required": false,
+            "name": "format",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "required": false,
+            "name": "columns",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "RFC 4180 CSV export for payroll gestoría",
+            "description": "RFC 4180 CSV (UTF-8 with BOM) or XLSX workbook",
             "content": {
               "text/csv": {
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
-          "429": {
-            "description": "RATE_LIMIT_EXCEEDED: more than 10 report exports (headcount and gestoría together) by this user in a minute; Retry-After gives the seconds to wait",
+          "400": {
+            "description": "Invalid month, format or column mapping",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -26735,8 +26943,176 @@
               }
             }
           },
-          "503": {
-            "description": "Currently unavailable while source data is corrected",
+          "403": {
+            "description": "Not an administrator session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REPORT_DATA_INCOMPLETE: employment dates are missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REPORT_TOO_LARGE: more than 50,000 employee-days (employees × days)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: more than 10 report exports (headcount and gestoría together) by this user in a minute; Retry-After gives the seconds to wait",
             "content": {
               "application/problem+json": {
                 "schema": {

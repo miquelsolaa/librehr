@@ -16,7 +16,8 @@ export interface DecodedUpload {
 
 export interface UploadRejection {
   ok: false;
-  status: 400 | 415;
+  /** 422 only for a file the malware scan flagged (lib/document-scan.ts). */
+  status: 400 | 415 | 422;
   code: string;
   title: string;
   detail: string;

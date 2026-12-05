@@ -121,28 +121,22 @@ export function createTimeRoutes(
     }
     const clockData = await parseJsonBody(c, ClockRequestSchema);
 
-    // TIM-002/TIM-003: a direct punch is "now". A client clock may drift a
-    // little, but a backdated punch must go through a correction.
-    let occurredAt: Date | undefined;
-    if (clockData.occurredAt) {
-      occurredAt = new Date(clockData.occurredAt);
-      if (
-        !isWithinClockWindow(
-          occurredAt,
-          new Date(),
-          options.config.clockToleranceMs,
-        )
-      ) {
-        throw new TimeEventOutOfWindowError(options.config.clockToleranceMs);
-      }
-    }
+    const occurredAt = clockData.occurredAt
+      ? new Date(clockData.occurredAt)
+      : undefined;
+    const tolerance = options.config.clockToleranceMs;
+    const withinWindow =
+      !occurredAt || isWithinClockWindow(occurredAt, new Date(), tolerance);
 
     const result = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         const emp = await employeeRepo.findByUserId(tx, user.id);
-        if (!emp) return { error: "NO_EMPLOYEE" as const };
+        if (!emp) {
+          if (!withinWindow) throw new TimeEventOutOfWindowError(tolerance);
+          return { error: "NO_EMPLOYEE" as const };
+        }
 
         const input = {
           organizationId: user.organizationId,
@@ -153,13 +147,17 @@ export function createTimeRoutes(
           actorId: user.id,
           reason: clockData.notes,
         };
-        // TIM-001: a client-dated punch may be replayed (offline queue, lost
-        // response); its instant makes the replay idempotent.
+        // A retry can recover a stored punch after the clock window closes.
+        // An older punch with no stored match still needs a correction.
         if (occurredAt) {
-          return timeRepo.appendEventOnce(tx, options.sign, {
-            ...input,
-            occurredAt,
-          });
+          const recorded = await timeRepo.appendEventOnce(
+            tx,
+            options.sign,
+            { ...input, occurredAt },
+            withinWindow,
+          );
+          if (!recorded) throw new TimeEventOutOfWindowError(tolerance);
+          return recorded;
         }
         return {
           event: await timeRepo.appendEvent(tx, options.sign, input),

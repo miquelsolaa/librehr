@@ -20,11 +20,12 @@ LEA-001..006, LEA-010, NOT-001/002, holiday calendars (ES national + 5 autonomou
 
 - **Exit Status:** Completed. Request, approve, and cancel workflows with append-only ledger balances, interactive team calendar (`/time-off/calendar`), half-day support, non-deductible statutory leaves, and property-based tests green.
 
-## [x] M3 - Time tracking (Completed)
+## [~] M3 - Time tracking (Partial)
 
 TIM-001..007, TIM-009, schedules, exports, daily missing-clock-out job, PWA offline queue.
 
-- **Exit Status:** Completed. Compliant-by-design working time records (Real Decreto-ley 8/2019), immutable entry/break/exit events, SHA-256 tamper-evident hash chaining, timesheet correction requests and manager approvals (`/time/corrections`), labour inspection exports (`/time/export`), and scheduled midnight auto-close jobs.
+- **Exit Status:** Partial. Working time records (Real Decreto-ley 8/2019), immutable entry/break/exit events, SHA-256 tamper-evident hash chaining, timesheet correction requests and manager approvals (`/time/corrections`), labour inspection exports (`/time/export`), and scheduled midnight auto-close jobs.
+- **Open item:** The clock API supports idempotent replay, while the web app still needs an offline queue and reconnect flow.
 
 ## [~] M4 - Documents and lifecycle (Partial)
 
@@ -33,7 +34,7 @@ DOC-001..005, ONB-001..002, EMP-006, ADM-004/005.
 - **Exit Status:** Partial. Document repository (`/documents`) with AES-256-GCM envelope-encrypted files on the local or S3-compatible storage driver (`STORAGE_DRIVER=local|s3`), bulk PDF payslip upload with employee NIF/NIE matching, onboarding/offboarding checklists (`/onboarding`), atomic bulk employee CSV import, and GDPR Article 15 DSR export (`GET /v1/employees/:id/dsr-export`).
 - **Open items:**
   - The complete company-document, versioning, template-management, new-hire and offboarding screens. See [docs/functionality.md](docs/functionality.md).
-  - ADM-005 retention is report-only: the daily job counts what is past its period and deletes nothing.
+  - ADM-005 reports what is past each category’s period. Audit-log purging requires explicit instance and organization opt-in. Time records, former-employee anonymisation, soft-deleted documents and the retention settings screen remain open.
 
 ## [~] M5 - Insights, hardening, v1.0 RC (Partial)
 
@@ -41,8 +42,7 @@ RPT-001/002, AUTH-003/004, LEA-007..009, TIM-002, ADM-006, performance audits, d
 
 - **Exit Status:** Partial. Headcount report (`/reports`) for administrators, by date range and optionally by department or by project and area; HR summary API (`GET /v1/reports/summary`: turnover, absence rate by coarse category and department with small-group suppression, overtime against the schedule); Personal Access Tokens with SHA-256 hashing and API authentication (`/settings/tokens`); iCalendar `.ics` feed (`/v1/calendar/feed.ics`); background tamper-evident audit hash verification job (`TIM-002`); TOTP two-factor authentication (`AUTH-003`); OIDC SSO (`AUTH-004`, Business edition).
 - **Open items:**
-  - Gestoría payroll export (RPT-002): the export endpoint answers 503 `REPORT_UNAVAILABLE`.
-  - User guide in ca/es/en (PRD section 8, Docs): not written. `docs/` holds the admin, self-hosting and contributor guides only.
+  - The Reports page still needs controls for the summary and the monthly gestoría CSV/XLSX export. The administrator export API supports both formats and column mapping.
   - v1.0 release candidate: none yet. The version is `0.1.0` and no release has been tagged. How a release is cut is in [docs/guides/releasing.md](docs/guides/releasing.md).
   - Performance audit and compliance review: no results are recorded in the repository. Legal and compliance claims still need independent review.
   - The detailed, current gap list is [docs/functionality.md](docs/functionality.md).

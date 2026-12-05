@@ -417,6 +417,43 @@ At start-up the API checks the bucket with the configured keys and refuses to st
 
 Switching drivers does not move existing files: documents uploaded under `local` stay on the volume and are not found under `s3`. Pick the driver before the first upload, or copy the objects across keeping their keys (`orgs/<organization id>/docs/...`) before you switch. With `s3`, `infra/scripts/backup.sh` does not back up the bucket: back it up (or version it) with your object store's tools, and keep the backup together with the matching database dump and keys.
 
+### Malware scan
+
+Every uploaded document (single uploads and each file of a bulk payslip upload) goes through a scan hook before it is encrypted and stored. By default (`MALWARE_SCANNER=none`) the hook accepts every file. To scan with ClamAV, run a clamd you control and point the API at it:
+
+| Variable            | Default | Description                                                               |
+| ------------------- | ------- | ------------------------------------------------------------------------- |
+| `MALWARE_SCANNER`   | `none`  | `clamav` turns the scan on                                                |
+| `CLAMAV_HOST`       |         | clamd host, required with `clamav` (e.g. `clamav` on the compose network) |
+| `CLAMAV_PORT`       | `3310`  | clamd TCP port                                                            |
+| `CLAMAV_TIMEOUT_MS` | `30000` | Deadline for one file, connection included (1000 to 300000)               |
+
+The API sends cleartext file bytes to clamd with `INSTREAM` before storage encryption. Clamd's TCP socket has no authentication or transport encryption. Keep it on a private network limited to trusted clients and leave its port unpublished. [ClamAV protocol documentation](https://docs.clamav.net/manual/Usage/ClamdProtocol.html)
+
+A compose override can add clamd next to the API.
+
+```yaml
+# infra/compose/docker-compose.clamav.yml (your own file)
+services:
+  clamav:
+    image: clamav/clamav:<pinned version>
+    restart: unless-stopped
+  api:
+    environment:
+      MALWARE_SCANNER: clamav
+      CLAMAV_HOST: clamav
+```
+
+Start it with `-f infra/compose/docker-compose.yml -f infra/compose/docker-compose.clamav.yml`. The ClamAV image downloads its signature database from ClamAV's mirrors with `freshclam`; that traffic comes from the clamd container you added, not from LibreHR. clamd needs a minute or two after its first start before it answers. Configure `StreamMaxLength` for the 15 MiB upload limit.
+
+What happens to a file:
+
+- Clean: stored as usual.
+- Flagged: refused with `422` and the code `MALWARE_DETECTED` (in a bulk upload the file is listed as `rejected` and the others carry on). Nothing is stored. The audit log gets a `document.malware_rejected` entry with the scanner, the source (`upload` or `bulk_payslips`), and the number of files.
+- No verdict (clamd down, timeout, error reply): the upload is refused with `503` and the code `MALWARE_SCAN_UNAVAILABLE` (fail closed), and the API logs `Malware scan failed; upload refused` with a reason code. Files are never stored unscanned while the scan is on.
+
+The scan only applies to new uploads; files stored before it was turned on are not rescanned.
+
 ### Document uploads
 
 Uploads are base64 inside JSON. Before a file is decoded, the API checks the base64 is well formed (standard alphabet, padded, no whitespace; otherwise `400 INVALID_BASE64`) and computes the decoded size from the string length, so a file over 15 MiB is refused (`400 FILE_VALIDATION_ERROR`) without being decoded. After decoding, the API reads the file's first bytes (and, for DOCX, the ZIP directory) to find its real type. A type outside the allowlist (PDF, PNG, JPEG, WebP, DOCX), or content that does not match the declared type (for example a renamed `.txt` sent as `application/pdf`), is refused with `415 Unsupported Media Type` and the code `UNSUPPORTED_MEDIA_TYPE`. Nothing is stored for a refused file. The stored type is always the detected one; aliases such as `image/jpg` are accepted and stored as `image/jpeg`.

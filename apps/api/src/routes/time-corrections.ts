@@ -23,11 +23,16 @@ import {
   parseQuery,
 } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
-import { ConflictError, NotFoundError } from "../errors/index.js";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "../errors/index.js";
 import {
   assertNotSelfApproval,
   canDecideCorrection,
 } from "../policies/approvals.js";
+import { permissionScope, roleContext } from "../policies/can.js";
 import { toTimeCorrectionResponse } from "../lib/approval-items.js";
 import {
   inEmployeeFilter,
@@ -78,6 +83,11 @@ export function createTimeCorrectionRoutes(
   // 2. POST /time/corrections - Submit a forgotten clocking correction
   router.post("/time/corrections", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    if (!permissionScope(roleContext(user), "time.clock")) {
+      throw new ForbiddenError({
+        detail: "You cannot submit a time correction",
+      });
+    }
     const data = await parseJsonBody(c, CreateTimeCorrectionSchema);
 
     const created = await withTenant(

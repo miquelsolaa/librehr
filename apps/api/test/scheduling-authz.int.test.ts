@@ -282,9 +282,7 @@ describe("scheduling authorization matrix", () => {
       requesterDate: "2030-04-01",
       targetDate: "2030-04-02",
     });
-    // Any member with an employee profile may ask for a swap. The auditor is
-    // pinned as allowed today: seedScopedOrg gives it a legacy employee row
-    // (https://github.com/miquelsolaa/librehr/issues/295). The admin is the target, so it is checked below.
+    // The auditor fixture retains a legacy employee row (issue #295).
     describeEndpoint(get, {
       method: "POST",
       route: "/v1/shifts/swaps",
@@ -292,8 +290,8 @@ describe("scheduling authorization matrix", () => {
       validBody: (c) => swap(c.a.admin.employeeId),
       invalidBody: (c) => ({ ...swap(c.a.admin.employeeId), targetDate: "x" }),
       malformedJson: true,
-      allow: ["manager", "report", "peer", "auditor"],
-      deny: [],
+      allow: ["manager", "report", "peer"],
+      deny: ["auditor"],
       success: {
         status: 201,
         assert: (body, c, who) =>

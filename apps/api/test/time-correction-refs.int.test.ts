@@ -112,7 +112,13 @@ describe("time correction references (TIM-003)", () => {
     // The RLS-enforcing role, so the cross-tenant cases exercise tenancy.
     app = createApp({
       sql: await db.appSql(),
-      authPort: fixtureAuthPort([a.admin, a.manager, a.report, a.peer]),
+      authPort: fixtureAuthPort([
+        a.admin,
+        a.manager,
+        a.report,
+        a.peer,
+        a.auditor,
+      ]),
     });
   }, 60000);
   afterAll(async () => {
@@ -120,6 +126,12 @@ describe("time correction references (TIM-003)", () => {
   });
 
   describe("POST /v1/time/corrections", () => {
+    it("denies read-only auditors with legacy employee profiles", async () => {
+      const res = await propose(a.auditor, {});
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
+    });
+
     it("accepts a reference to the caller's own event", async () => {
       const res = await propose(a.report, { refEventId: events["own"] });
       expect(res.status).toBe(201);

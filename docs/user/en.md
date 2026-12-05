@@ -1,0 +1,34 @@
+# LibreHR user guide
+
+[Català](ca.md) · [Español](es.md)
+
+Use the LibreHR address provided by your organization. The navigation shows the sections available to your role. On a phone, look under **More** for sections that do not fit in the navigation bar.
+
+## Sign in
+
+Open your invitation link to join the organization. Once your account is set up, sign in with your work email and password, or use single sign-on if your organization provides it. Enter the code from your authenticator when prompted. If you have lost access, use the password-reset link on the sign-in page or contact your administrator.
+
+## Record your working time
+
+1. Open **Time tracking** and select **Clock In** when you start work.
+2. Select **Start Break** when you stop for a break and **End Break** when you resume work.
+3. Select **Clock Out** when you finish. Check the displayed status after each action. If the screen reports an error, check the status before repeating the action.
+4. Review the daily entries in your timesheet. To fix a missed or incorrect punch, open the corrections page from **Time tracking**, enter the proposed time and explain the change. The request awaits approval.
+
+## Request time off
+
+Open **Time off**, review your remaining balance for the relevant leave type, and select **Request Time Off**. Choose the type and dates. Use a half day where the form offers it. Select **Submit Request** and check its status under **My Leave Requests**. Use the cancellation action on the request if your plans change.
+
+The team calendar shows the absences you are allowed to see. Details depend on your relationship to the employee and your role.
+
+## Review requests
+
+If you manage or administer approvals, open **Approvals** for pending leave and time corrections you can decide. Open the request details before approving or rejecting it. Include a reason when rejecting a request. If another approver has already acted, refresh the inbox to see what remains.
+
+## Find documents and tasks
+
+Open **Documents** to see the files shared with you, including any payslips your organization has uploaded for you. In **Onboarding**, if available, open your checklist to see due dates and update tasks you own. Use the bell to check notifications about requests, documents and tasks.
+
+## Administer the organization
+
+Use **People** for employee records and **Settings** for invitations, leave policies and other organization settings. Configure employment dates and schedules before relying on working-time totals. In **Reports**, run a headcount report for the chosen dates and download its CSV. The [self-hosting guide](../guides/self-hosting.md), [schedule and coverage guide](../guides/schedules-and-coverage.md), and [working-time export guide](../guides/time-exports.md) cover operator configuration and exports.
