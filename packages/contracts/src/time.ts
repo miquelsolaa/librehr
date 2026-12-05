@@ -56,7 +56,8 @@ export type CreateScheduleAssignment = z.infer<
  * server's clock tolerance; older punches go through a correction (TIM-003).
  * A request with `occurredAt` is idempotent: replaying the same type and
  * instant answers 200 with the stored event instead of 201 with a new one,
- * so an offline queue can resend a punch whose response it never saw.
+ * even after the clock tolerance window, so an offline queue can resend a
+ * punch whose response it never saw.
  * Strict, so a client that sends `source` is told so instead of being
  * silently ignored.
  */
