@@ -4,7 +4,6 @@ import {
   bootTwoTenantApp,
   describeEndpoint,
   expectNoLeak,
-  PERSONAS,
   tenantMarkers,
   type TwoTenantContext,
 } from "./support/authz-matrix.js";
@@ -233,10 +232,8 @@ describe("document write authorization matrix", () => {
       method: "GET",
       route: "/v1/documents/templates",
       path: () => "/v1/documents/templates",
-      // Pinned: any member may list templates (no permission check today).
-      // Role rule tracked in https://github.com/miquelsolaa/librehr/issues/295
-      allow: PERSONAS,
-      deny: [],
+      allow: ["admin"],
+      deny: ["manager", "report", "peer", "auditor"],
       success: {
         status: 200,
         assert: (body, c) =>

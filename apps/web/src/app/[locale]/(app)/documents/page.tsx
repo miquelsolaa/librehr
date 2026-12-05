@@ -31,6 +31,7 @@ import {
   mergeBulkPayslipReports,
   planBulkPayslipBatches,
   precheckDocumentFile,
+  ROLE_PERMISSIONS,
   type BulkPayslipMatchItem,
   type DocumentItem,
   type DocumentCategory,
@@ -65,6 +66,7 @@ export default function DocumentsPage() {
   };
 
   const [documents, setDocuments] = React.useState<DocumentItem[]>([]);
+  const [canManageTemplates, setCanManageTemplates] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<
     "signInRequired" | "loadError" | null
@@ -136,6 +138,13 @@ export default function DocumentsPage() {
 
   const fetchDocuments = React.useCallback(async () => {
     const session = getStoredSession();
+    setCanManageTemplates(
+      (ROLE_PERMISSIONS[session?.role ?? ""] ?? []).some(
+        (entry) =>
+          entry.permission === "document.write" &&
+          entry.scope === "organization",
+      ),
+    );
     if (!session) {
       setDocuments([]);
       setLoadError("signInRequired");
@@ -455,14 +464,16 @@ export default function DocumentsPage() {
               <FileSpreadsheet className="h-4 w-4 mr-1.5" />
               {t("bulkPayslips")}
             </Button>
-            <Button
-              variant={activeTab === "templates" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setActiveTab("templates")}
-            >
-              <FileSignature className="h-4 w-4 mr-1.5" />
-              {t("templatesTab")}
-            </Button>
+            {canManageTemplates && (
+              <Button
+                variant={activeTab === "templates" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setActiveTab("templates")}
+              >
+                <FileSignature className="h-4 w-4 mr-1.5" />
+                {t("templatesTab")}
+              </Button>
+            )}
           </>
         }
       />

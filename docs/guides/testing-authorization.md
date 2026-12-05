@@ -148,21 +148,19 @@ Exemption policy:
   [#296](https://github.com/miquelsolaa/librehr/issues/296) moves them to
   the `librehr_app` pool.
 
-## Pinned behaviour
+## Configuration reads
 
-Some matrices pin today's behaviour where a route has no role check yet, so
-a change is visible in review. The role rules are undecided and tracked in
-[#295](https://github.com/miquelsolaa/librehr/issues/295):
+The role rules in [#295](https://github.com/miquelsolaa/librehr/issues/295)
+keep schedules, shift templates and rotation patterns available to roles
+that record their own working time. These endpoints list definitions.
+Employee assignments use separate scoped routes. Read-only auditors do
+not use these definition endpoints.
 
-- `GET /v1/schedules`, `/v1/shifts/templates` and `/v1/shifts/patterns`
-  list every row to every member, the auditor included
-  (`scheduling-authz.int.test.ts`).
-- `GET /v1/documents/templates` (`documents-write-authz.int.test.ts`), the
-  custom-field definitions and the checklist templates
-  (`org-config-authz.int.test.ts`) are readable by every member.
-
-Each pinned spec carries a comment with the issue link. When #295 decides a
-rule, change the spec's `allow`/`deny` together with the route.
+Document templates require organization-level document write access.
+Checklist templates are available to roles that can assign checklists.
+Custom field definitions follow the strongest employee visibility the
+role can hold. Reading values for a particular employee still requires
+access to that employee and the field.
 
 To run the tests:
 

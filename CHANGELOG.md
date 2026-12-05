@@ -64,6 +64,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- **Configuration access (#295):** schedules, shift templates and shift patterns require clock access. Document and checklist templates follow their management permissions. Custom field definitions follow the role's field visibility.
+
 - **Read-only auditor access (TIM-008):** requesting a time correction (TIM-003) or a shift swap (TIM-005, #295) requires the permission to clock time. An auditor's legacy employee profile grants neither action.
 
 - **Cross-tenant safeguards (`AUTH-004`):** a person who is also an active member of another organization cannot sign in with single sign-on (`SSO_MULTI_ORG_ACCOUNT`), because passwords and second factors are shared across organizations; they keep using their password. An email domain can be enabled for single sign-on by one organization only: saving an allow-list that another organization's enabled configuration already uses is refused.

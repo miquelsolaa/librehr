@@ -13,7 +13,8 @@ import {
 } from "@librehr/db";
 import { businessToday } from "../lib/business-date.js";
 import { requireAuth } from "../middleware/auth.js";
-import { can } from "../policies/can.js";
+import { ForbiddenError } from "../errors/index.js";
+import { can, permissionScope, roleContext } from "../policies/can.js";
 
 export function createScheduleRoutes(sql: Sql) {
   const router = new Hono();
@@ -25,6 +26,11 @@ export function createScheduleRoutes(sql: Sql) {
   router.get("/schedules", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
+    if (!permissionScope(roleContext(user), "time.clock")) {
+      throw new ForbiddenError({
+        detail: "You cannot view schedule definitions",
+      });
+    }
     const schedules = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },

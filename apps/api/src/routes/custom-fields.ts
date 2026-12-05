@@ -20,6 +20,7 @@ import { resolvePolicyContext } from "../policies/context.js";
 import {
   canSeeCustomField,
   canWriteCustomFields,
+  customFieldDefinitionViewer,
   customFieldViewer,
 } from "../policies/custom-fields.js";
 
@@ -33,11 +34,20 @@ export function createCustomFieldRoutes(sql: Sql) {
   router.get("/custom-fields", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
 
+    const viewer = customFieldDefinitionViewer(roleContext(user));
+    if (!viewer) {
+      throw new ForbiddenError({
+        detail: "You cannot view custom field definitions",
+      });
+    }
     const defs = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        return cfRepo.findDefinitions(tx);
+        const all = await cfRepo.findDefinitions(tx);
+        return all.filter((definition) =>
+          canSeeCustomField(viewer, definition.visibility),
+        );
       },
     );
 

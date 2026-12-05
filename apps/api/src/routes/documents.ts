@@ -652,6 +652,11 @@ export function createDocumentRoutes(
   // DOC-007: Document Templates & Merge Generation
   router.get("/documents/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    if (!can(roleContext(user), "document.write")) {
+      throw new ForbiddenError({
+        detail: "You cannot view document templates",
+      });
+    }
     const { category } = parseQuery(c, ListDocumentTemplatesQuerySchema);
 
     const templates = await withTenant(
