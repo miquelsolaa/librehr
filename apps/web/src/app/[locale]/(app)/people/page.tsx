@@ -20,6 +20,7 @@ import {
   DialogFooter,
   PageHeader,
 } from "@librehr/ui";
+import { DirectoryPagination } from "@/components/directory-pagination";
 import { getApiClient } from "@/lib/api-client";
 import { getStoredSession } from "@/lib/auth";
 import type {
@@ -27,6 +28,8 @@ import type {
   Department,
   OrgGroup,
 } from "@librehr/contracts";
+
+const PAGE_SIZE = 20;
 
 export default function PeoplePage() {
   const params = useParams();
@@ -36,6 +39,9 @@ export default function PeoplePage() {
   const tInvites = useTranslations("invitations");
 
   const [employees, setEmployees] = React.useState<EmployeeListItem[]>([]);
+  const [page, setPage] = React.useState(1);
+  const [total, setTotal] = React.useState(0);
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const [departments, setDepartments] = React.useState<Department[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<
@@ -70,12 +76,15 @@ export default function PeoplePage() {
     const session = getStoredSession();
     if (!session) {
       setEmployees([]);
+      setTotal(0);
       setLoadError("signInRequired");
       setLoading(false);
       return;
     }
     try {
       const res = await getApiClient().listEmployees({
+        page,
+        pageSize: PAGE_SIZE,
         search: search || undefined,
         departmentId: selectedDept || undefined,
         groupId: selectedGroup || undefined,
@@ -83,7 +92,14 @@ export default function PeoplePage() {
         status:
           (selectedStatus as "active" | "on_leave" | "terminated") || undefined,
       });
-      if (sequence === requestSequence.current) setEmployees(res.items);
+      if (sequence !== requestSequence.current) return;
+      const availablePages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+      if (page > availablePages) {
+        setPage(availablePages);
+        return;
+      }
+      setEmployees(res.items);
+      setTotal(res.total);
     } catch {
       if (sequence === requestSequence.current) {
         setEmployees([]);
@@ -92,7 +108,7 @@ export default function PeoplePage() {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [search, selectedDept, selectedGroup, primaryOnly, selectedStatus]);
+  }, [page, search, selectedDept, selectedGroup, primaryOnly, selectedStatus]);
 
   React.useEffect(() => {
     fetchEmployees();
@@ -413,7 +429,11 @@ export default function PeoplePage() {
             placeholder={t("searchPlaceholder")}
             aria-label={t("searchPlaceholder")}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setLoading(true);
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             className="pl-9"
           />
         </div>
@@ -422,7 +442,11 @@ export default function PeoplePage() {
           <select
             className="h-10 rounded-input border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
             value={selectedDept}
-            onChange={(e) => setSelectedDept(e.target.value)}
+            onChange={(e) => {
+              setLoading(true);
+              setPage(1);
+              setSelectedDept(e.target.value);
+            }}
             aria-label={t("allDepartments")}
           >
             <option value="">{t("allDepartments")}</option>
@@ -438,7 +462,11 @@ export default function PeoplePage() {
               <input
                 type="checkbox"
                 checked={primaryOnly}
-                onChange={(e) => setPrimaryOnly(e.target.checked)}
+                onChange={(e) => {
+                  setLoading(true);
+                  setPage(1);
+                  setPrimaryOnly(e.target.checked);
+                }}
               />
               {t("primaryOnly")}
             </label>
@@ -447,7 +475,11 @@ export default function PeoplePage() {
           <select
             className="h-10 rounded-input border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
             value={selectedGroup}
-            onChange={(e) => setSelectedGroup(e.target.value)}
+            onChange={(e) => {
+              setLoading(true);
+              setPage(1);
+              setSelectedGroup(e.target.value);
+            }}
             aria-label={t("allGroups")}
           >
             <option value="">{t("allGroups")}</option>
@@ -471,7 +503,11 @@ export default function PeoplePage() {
           <select
             className="h-10 rounded-input border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
             value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
+            onChange={(e) => {
+              setLoading(true);
+              setPage(1);
+              setSelectedStatus(e.target.value);
+            }}
             aria-label={t("allStatuses")}
           >
             <option value="">{t("allStatuses")}</option>
@@ -550,6 +586,26 @@ export default function PeoplePage() {
           columns={columns}
           data={employees}
           keyExtractor={(item) => item.id}
+        />
+      )}
+      {lastPage > 1 && (
+        <DirectoryPagination
+          page={page}
+          lastPage={lastPage}
+          loading={loading}
+          range={
+            !loading && !loadError
+              ? {
+                  first: (page - 1) * PAGE_SIZE + 1,
+                  last: (page - 1) * PAGE_SIZE + employees.length,
+                  total,
+                }
+              : null
+          }
+          onPageChange={(nextPage) => {
+            setLoading(true);
+            setPage(nextPage);
+          }}
         />
       )}
     </div>

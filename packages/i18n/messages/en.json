@@ -180,6 +180,10 @@
     "statusActive": "Active",
     "statusOnLeave": "On leave",
     "statusTerminated": "Terminated",
+    "directoryPages": "Directory pages",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "pageRange": "{first, number}–{last, number} of {total, number} employees",
     "noEmployeesFound": "No employees found",
     "noEmployeesDescription": "No employees match your search or filter criteria.",
     "profile": {

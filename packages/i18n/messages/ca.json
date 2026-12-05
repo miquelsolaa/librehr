@@ -180,6 +180,10 @@
     "statusActive": "Actiu",
     "statusOnLeave": "De baixa",
     "statusTerminated": "Baixa definitiva",
+    "directoryPages": "Pàgines del directori",
+    "previousPage": "Pàgina anterior",
+    "nextPage": "Pàgina següent",
+    "pageRange": "{first, number}–{last, number} de {total, number} empleats",
     "noEmployeesFound": "No s'han trobat empleats",
     "noEmployeesDescription": "Cap empleat coincideix amb els criteris de cerca o filtres.",
     "profile": {
