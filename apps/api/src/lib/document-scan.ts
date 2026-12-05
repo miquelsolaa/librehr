@@ -69,16 +69,15 @@ export async function scanFiles(
 
 /**
  * Records rejected files in the audit log, in its own transaction so the
- * entry survives the refused request. Only the scanner, the source, a count
- * and the signature names are kept: no filename, title or person, which can
- * identify an employee.
+ * entry survives the refused request. The scanner, upload source and count
+ * are sufficient to investigate the rejection without storing scanner text.
  */
 export async function auditMalwareRejection(
   sql: Sql,
   user: AuthUser,
   scanner: MalwareScannerPort,
   source: ScanSource,
-  signatures: readonly string[],
+  rejectedCount: number,
 ): Promise<void> {
   await withTenant(
     sql,
@@ -91,8 +90,7 @@ export async function auditMalwareRejection(
         metadata: {
           scanner: scanner.name,
           source,
-          rejectedCount: signatures.length,
-          signatures: [...new Set(signatures)].slice(0, 10),
+          rejectedCount,
         },
       }),
   );
@@ -110,9 +108,7 @@ export async function assertUploadClean(
 ): Promise<void> {
   const [result] = await scanFiles(scanner, [file]);
   if (result?.infected) {
-    await auditMalwareRejection(sql, user, scanner, "upload", [
-      result.signature,
-    ]);
+    await auditMalwareRejection(sql, user, scanner, "upload", 1);
     throw new MalwareDetectedError();
   }
 }
@@ -134,11 +130,11 @@ export async function rejectInfectedUploads(
     decoded.map((u) => u.bytes),
   );
   const verdicts = new Map(decoded.map((u, i) => [u, results[i]]));
-  const signatures: string[] = [];
+  let rejectedCount = 0;
   const checked = uploads.map((u): DecodedUpload | UploadRejection => {
     const verdict = u.ok ? verdicts.get(u) : undefined;
     if (!verdict?.infected) return u;
-    signatures.push(verdict.signature);
+    rejectedCount += 1;
     return {
       ok: false,
       status: 422,
@@ -147,13 +143,13 @@ export async function rejectInfectedUploads(
       detail: "Rejected by the malware scan",
     };
   });
-  if (signatures.length > 0) {
+  if (rejectedCount > 0) {
     await auditMalwareRejection(
       sql,
       user,
       scanner,
       "bulk_payslips",
-      signatures,
+      rejectedCount,
     );
   }
   return checked;

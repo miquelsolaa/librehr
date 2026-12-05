@@ -428,7 +428,9 @@ Every uploaded document (single uploads and each file of a bulk payslip upload) 
 | `CLAMAV_PORT`       | `3310`  | clamd TCP port                                                            |
 | `CLAMAV_TIMEOUT_MS` | `30000` | Deadline for one file, connection included (1000 to 300000)               |
 
-The API streams each file to clamd with the `INSTREAM` command over TCP and talks to nothing else. A compose override that adds clamd next to the API:
+The API sends cleartext file bytes to clamd with `INSTREAM` before storage encryption. Clamd's TCP socket has no authentication or transport encryption. Keep it on a private network limited to trusted clients and leave its port unpublished. [ClamAV protocol documentation](https://docs.clamav.net/manual/Usage/ClamdProtocol.html)
+
+A compose override can add clamd next to the API.
 
 ```yaml
 # infra/compose/docker-compose.clamav.yml (your own file)
@@ -442,12 +444,12 @@ services:
       CLAMAV_HOST: clamav
 ```
 
-Start it with `-f infra/compose/docker-compose.yml -f infra/compose/docker-compose.clamav.yml`. The ClamAV image downloads its signature database from ClamAV's mirrors with `freshclam`; that traffic comes from the clamd container you added, not from LibreHR. clamd needs a minute or two after its first start before it answers. Keep its `StreamMaxLength` at or above the 15 MiB upload limit (the default 25 MiB is enough).
+Start it with `-f infra/compose/docker-compose.yml -f infra/compose/docker-compose.clamav.yml`. The ClamAV image downloads its signature database from ClamAV's mirrors with `freshclam`; that traffic comes from the clamd container you added, not from LibreHR. clamd needs a minute or two after its first start before it answers. Configure `StreamMaxLength` for the 15 MiB upload limit.
 
 What happens to a file:
 
 - Clean: stored as usual.
-- Flagged: refused with `422` and the code `MALWARE_DETECTED` (in a bulk upload the file is listed as `rejected` and the others carry on). Nothing is stored. The audit log gets a `document.malware_rejected` entry with the scanner, the source (`upload` or `bulk_payslips`), the number of files and the signature names; never the file name, title or employee.
+- Flagged: refused with `422` and the code `MALWARE_DETECTED` (in a bulk upload the file is listed as `rejected` and the others carry on). Nothing is stored. The audit log gets a `document.malware_rejected` entry with the scanner, the source (`upload` or `bulk_payslips`), and the number of files.
 - No verdict (clamd down, timeout, error reply): the upload is refused with `503` and the code `MALWARE_SCAN_UNAVAILABLE` (fail closed), and the API logs `Malware scan failed; upload refused` with a reason code. Files are never stored unscanned while the scan is on.
 
 The scan only applies to new uploads; files stored before it was turned on are not rescanned.
