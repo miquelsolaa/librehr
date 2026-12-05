@@ -19,6 +19,12 @@ export interface LeaveLedgerEntry {
   note?: string;
 }
 
+function roundBalance(sum: number): number {
+  // A small negative remainder can round to IEEE negative zero.
+  const rounded = Math.round(sum * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
 /**
  * Derives current leave balance by folding the append-only ledger entries.
  * Balance is always computed from history, never mutated directly in a balance column.
@@ -27,8 +33,7 @@ export function foldLedgerToBalance(
   entries: readonly LeaveLedgerEntry[],
 ): number {
   const sum = entries.reduce((acc, entry) => acc + entry.amount, 0);
-  // Round to 2 decimal places to avoid floating point inaccuracies
-  return Math.round(sum * 100) / 100;
+  return roundBalance(sum);
 }
 
 /**
@@ -46,6 +51,6 @@ export function runningBalances(
   let sum = 0;
   return entries.map((entry) => {
     sum += entry.amount;
-    return Math.round(sum * 100) / 100;
+    return roundBalance(sum);
   });
 }
