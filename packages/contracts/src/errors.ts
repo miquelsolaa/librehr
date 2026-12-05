@@ -24,6 +24,12 @@ export const PAYLOAD_TOO_LARGE_CODE = "PAYLOAD_TOO_LARGE";
 /** 415 problem code: the file type is not allowed or its content does not match. */
 export const UNSUPPORTED_MEDIA_TYPE_CODE = "UNSUPPORTED_MEDIA_TYPE";
 
+/** 422 problem code: the malware scan flagged the uploaded file (DOC-004). */
+export const MALWARE_DETECTED_CODE = "MALWARE_DETECTED";
+
+/** 503 problem code: the malware scanner gave no verdict, so the upload was refused. */
+export const MALWARE_SCAN_UNAVAILABLE_CODE = "MALWARE_SCAN_UNAVAILABLE";
+
 export function createProblemDetails(params: {
   status: number;
   title: string;
