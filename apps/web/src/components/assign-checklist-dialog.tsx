@@ -127,7 +127,7 @@ export function AssignChecklistDialog({
                 disabled={saving}
                 value={templateId}
                 onChange={(event) => setTemplateId(event.target.value)}
-                className="flex h-10 w-full rounded-input border border-input bg-background px-3 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring"
+                className="flex h-10 w-full rounded-input border border-border bg-background px-3 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring"
               >
                 <option value="">{t("choose")}</option>
                 {templates.map((template) => (
