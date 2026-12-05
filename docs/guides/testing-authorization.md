@@ -149,6 +149,16 @@ Exemption policy:
   the integration tests. The health suite tests readiness with the runtime
   role.
 
+## Employee records
+
+The employee record matrix runs through the restricted application role. It
+covers directory reads, profile fields by relationship, employment history
+reads and writes, secondary membership reads, emergency-contact reads and
+writes, custom-field values, and data-subject exports. It checks that foreign employee records
+cannot be read and that denied writes leave the other tenant unchanged.
+Endpoint-specific suites still cover details such as overlapping employment
+periods and decrypted fields in a data-subject export.
+
 ## Configuration reads
 
 The role rules in [#295](https://github.com/miquelsolaa/librehr/issues/295)

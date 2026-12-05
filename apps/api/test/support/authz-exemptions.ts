@@ -119,33 +119,14 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   },
   {
     reason:
-      "Employee reads, history, memberships, DSR export and invitations " +
-      "(employees-scope, memberships, employment-history, dsr suites).",
+      "Secondary membership writes and invitations " +
+      "(memberships, auditor-access and app-role-auth suites).",
     issue: BACKLOG,
     routes: [
-      "GET /v1/employees",
-      "GET /v1/employees/:id",
-      "GET /v1/employees/:id/dsr-export",
-      "GET /v1/employees/:id/employment-history",
-      "POST /v1/employees/:id/employment-history",
-      "GET /v1/employees/:id/memberships",
       "POST /v1/employees/:id/memberships",
       "PATCH /v1/employees/:id/memberships/:membershipId",
       "POST /v1/employees/:id/memberships/:membershipId/end",
       "POST /v1/invitations",
-    ],
-  },
-  {
-    reason:
-      "People self-service data: custom-field values and emergency contacts " +
-      "(self-service-scope, employees-scope, org-self-service suites).",
-    issue: BACKLOG,
-    routes: [
-      "GET /v1/people/:id/custom-fields",
-      "POST /v1/people/:id/custom-fields",
-      "GET /v1/people/:id/emergency-contacts",
-      "POST /v1/people/:id/emergency-contacts",
-      "DELETE /v1/people/:id/emergency-contacts/:contactId",
     ],
   },
   {
