@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   CalendarClock,
   FolderKanban,
+  Archive,
 } from "lucide-react";
 import { Badge } from "@librehr/ui";
 
@@ -29,6 +30,8 @@ export default function SettingsPage() {
   const tAuditors = useTranslations("auditorAccess");
   const tPolicies = useTranslations("leavePolicies");
   const tGroups = useTranslations("orgGroups");
+
+  const tRetention = useTranslations("retention");
 
   const settingsCards = [
     {
@@ -72,6 +75,12 @@ export default function SettingsPage() {
       description: t("customFieldsCardDescription"),
       href: `/${locale}/settings/custom-fields`,
       icon: <Sliders className="h-5 w-5 text-primary" />,
+    },
+    {
+      title: tRetention("title"),
+      description: tRetention("description"),
+      href: `/${locale}/settings/retention`,
+      icon: <Archive className="h-5 w-5 text-primary" />,
     },
     {
       title: t("securityCardTitle"),

@@ -23,6 +23,7 @@ import type {
   SsoAuthorizeRequest,
   SsoAuthorizeResponse,
 } from '../src/auth.js';
+import type { RetentionSettings, RetentionSettingsPatch } from '../src/retention.js';
 import type { EditionResponse } from '../src/edition.js';
 import type {
   OrganizationResponse,
@@ -1062,6 +1063,17 @@ export class LibreHrApiClient {
   async disableTwoFactor(data: { code: string }): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>('/v1/auth/2fa/disable', {
       method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getRetentionSettings(): Promise<RetentionSettings> {
+    return this.request('/v1/settings/retention');
+  }
+
+  async updateRetentionSettings(data: RetentionSettingsPatch): Promise<RetentionSettings> {
+    return this.request('/v1/settings/retention', {
+      method: 'PATCH',
       body: JSON.stringify(data),
     });
   }
