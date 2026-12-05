@@ -37,6 +37,7 @@ import {
 import { apiClient } from "../../../../../lib/api-client.js";
 import { EmploymentHistory } from "@/components/employment-history";
 import { EmployeeMemberships } from "@/components/employee-memberships";
+import { AssignChecklistDialog } from "@/components/assign-checklist-dialog";
 import { KioskPinDialog } from "@/components/kiosk-pin-dialog";
 import { localIsoDate } from "@/lib/format";
 import { getStoredSession } from "@/lib/auth";
@@ -143,8 +144,7 @@ export default function EmployeeDetailPage() {
 
   // Kiosk PIN & Badge state (TIM-010)
   const [pinSuccess, setPinSuccess] = React.useState(false);
-  // Badges are assigned by HR/admin only; the API enforces it (TIM-010).
-  const [canAssignBadge, setCanAssignBadge] = React.useState(false);
+  const [isAdmin, setIsAdmin] = React.useState(false);
   const [badgeModalOpen, setBadgeModalOpen] = React.useState(false);
   const [kioskBadgeId, setKioskBadgeId] = React.useState("");
   const [badgeSubmitting, setBadgeSubmitting] = React.useState(false);
@@ -156,7 +156,7 @@ export default function EmployeeDetailPage() {
   >(null);
 
   React.useEffect(() => {
-    setCanAssignBadge(getStoredSession()?.role === "admin");
+    setIsAdmin(getStoredSession()?.role === "admin");
   }, []);
 
   const handleBadge = async (e: React.FormEvent | null, remove = false) => {
@@ -452,6 +452,13 @@ export default function EmployeeDetailPage() {
         }
         actions={
           <>
+            {isAdmin && (
+              <AssignChecklistDialog
+                key={employee.id}
+                employeeId={employee.id}
+                locale={locale}
+              />
+            )}
             {!isTerminated && (
               <Dialog open={termOpen} onOpenChange={setTermOpen}>
                 <DialogTrigger asChild>
@@ -1174,7 +1181,7 @@ export default function EmployeeDetailPage() {
             {pinSuccess ? tProfile("pinActive") : tProfile("pinHint")}
           </p>
 
-          {canAssignBadge && (
+          {isAdmin && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
               <p role="status" className="text-xs text-muted-foreground">
                 {badgeStatus ? tProfile(badgeStatus) : null}

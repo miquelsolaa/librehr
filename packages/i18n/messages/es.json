@@ -1076,6 +1076,22 @@
     "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB, no es un PDF válido o lo ha marcado el análisis antimalware."
   },
   "onboarding": {
+    "assignment": {
+      "title": "Asignar lista de tareas",
+      "description": "Elige una plantilla y la fecha de incorporación o de salida. Esa fecha determina el plazo de cada tarea.",
+      "template": "Plantilla de lista de tareas",
+      "choose": "Elige una plantilla",
+      "baseDate": "Fecha de incorporación o de salida",
+      "onboarding": "Acogida · {name}",
+      "offboarding": "Salida · {name}",
+      "empty": "Aún no se han creado plantillas.",
+      "loadError": "No se han podido cargar las plantillas.",
+      "retry": "Reintentar",
+      "saveError": "No se ha podido asignar la lista. Inténtalo de nuevo.",
+      "submit": "Asignar lista",
+      "success": "Lista asignada.",
+      "view": "Ver listas de tareas"
+    },
     "signInRequired": "Inicia sesión para ver las listas.",
     "loadError": "No se han podido cargar las listas.",
     "retry": "Reintentar",

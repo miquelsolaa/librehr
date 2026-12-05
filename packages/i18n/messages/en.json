@@ -1076,6 +1076,22 @@
     "rejectedHint": "Not stored: the file is empty, larger than 15 MB, not a valid PDF, or flagged by the malware scan."
   },
   "onboarding": {
+    "assignment": {
+      "title": "Assign checklist",
+      "description": "Choose a template and the employee’s start or end date. That date determines each task’s due date.",
+      "template": "Checklist template",
+      "choose": "Choose a template",
+      "baseDate": "Start or end date",
+      "onboarding": "Onboarding · {name}",
+      "offboarding": "Offboarding · {name}",
+      "empty": "No checklist templates have been created.",
+      "loadError": "Checklist templates could not be loaded.",
+      "retry": "Try again",
+      "saveError": "The checklist could not be assigned. Try again.",
+      "submit": "Assign checklist",
+      "success": "Checklist assigned.",
+      "view": "View checklists"
+    },
     "signInRequired": "Sign in to view checklists.",
     "loadError": "Could not load checklists.",
     "retry": "Try again",

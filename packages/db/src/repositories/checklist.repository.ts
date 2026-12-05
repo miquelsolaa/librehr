@@ -73,15 +73,17 @@ export class ChecklistRepository {
     `;
   }
 
-  /** Whether a template exists in the current organization. */
-  async templateExists(tx: TenantTx, templateId: string): Promise<boolean> {
-    const rows = await tx`
-      SELECT 1 FROM checklist_templates
+  async findTemplateType(
+    tx: TenantTx,
+    templateId: string,
+  ): Promise<"onboarding" | "offboarding" | null> {
+    const rows = await tx<{ type: "onboarding" | "offboarding" }[]>`
+      SELECT type FROM checklist_templates
       WHERE id = ${templateId}
         AND organization_id = ${tx.__tenantContext.organizationId}
       LIMIT 1
     `;
-    return rows.length > 0;
+    return rows[0]?.type ?? null;
   }
 
   async getTemplateTasks(

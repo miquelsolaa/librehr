@@ -1076,6 +1076,22 @@
     "rejectedHint": "No s'ha desat: el fitxer és buit, supera els 15 MB, no és un PDF vàlid o l'ha marcat l'anàlisi antimalware."
   },
   "onboarding": {
+    "assignment": {
+      "title": "Assigna una llista de tasques",
+      "description": "Tria una plantilla i la data d’incorporació o de sortida. Aquesta data determina el termini de cada tasca.",
+      "template": "Plantilla de llista de tasques",
+      "choose": "Tria una plantilla",
+      "baseDate": "Data d’incorporació o de sortida",
+      "onboarding": "Acollida · {name}",
+      "offboarding": "Sortida · {name}",
+      "empty": "Encara no s’ha creat cap plantilla.",
+      "loadError": "No s’han pogut carregar les plantilles.",
+      "retry": "Torna-ho a provar",
+      "saveError": "No s’ha pogut assignar la llista. Torna-ho a provar.",
+      "submit": "Assigna la llista",
+      "success": "Llista assignada.",
+      "view": "Mostra les llistes de tasques"
+    },
     "signInRequired": "Inicia la sessió per veure les llistes.",
     "loadError": "No s’han pogut carregar les llistes.",
     "retry": "Torna-ho a provar",
