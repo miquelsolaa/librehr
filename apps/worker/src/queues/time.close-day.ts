@@ -69,6 +69,7 @@ function toTimeEvent(row: TimeEventRow): TimeEvent {
     eventType: row.eventType as TimeEvent["eventType"],
     occurredAt: row.occurredAt.toISOString(),
     recordedAt: row.recordedAt.toISOString(),
+    seq: row.seq,
     source: row.source as TimeEvent["source"],
     actorId: row.actorId,
     ...(row.refEventId ? { refEventId: row.refEventId } : {}),

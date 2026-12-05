@@ -10,6 +10,8 @@ export interface TimeEvent {
   eventType: TimeEventType;
   occurredAt: string; // ISO 8601 UTC string (e.g. 2026-11-01T08:00:00.000Z)
   recordedAt: string; // ISO 8601 UTC string
+  /** Append order in this employee’s chain. Legacy events have no sequence. */
+  seq?: number | null;
   source: TimeEventSource;
   actorId: string;
   refEventId?: string;

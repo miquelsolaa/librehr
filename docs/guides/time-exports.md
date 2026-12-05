@@ -65,6 +65,10 @@ Their access is time-limited:
 
 A period covers at most 366 days.
 
+Approved corrections replace the original event in calculated times and totals.
+If events share a recording timestamp, the order in the employee's event chain
+determines which correction applies.
+
 - **Time zones.** Each employee's days (local midnight to local midnight) and
   clock times are in that employee's time zone: their location's, else the
   organization's. This is the same in both scopes, so an employee's rows are
