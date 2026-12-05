@@ -65,7 +65,7 @@ Use LibreHR's existing calm pine-and-neutral design language and original assets
 ## Implementation notes (in progress)
 
 - The home, navigation, time, time-off, people, organization chart, documents and onboarding views now distinguish a failed load from a genuine empty result. Browser coverage uses isolated synthetic API responses; this does not establish correctness of every endpoint, role or screen.
-- The API serves the RPT-001 summary and RPT-002 gestoría export to administrator sessions using tenant-scoped employment, leave and working-time data. The Reports page still needs controls and workflow evidence for both.
+- The API serves the RPT-001 summary and RPT-002 gestoría export to administrator sessions using tenant-scoped employment, leave and working-time data. The Reports page exposes both flows. Playwright covers summary figures and suppression, malformed data, a file download and an export failure.
 - The calendar feed download is not offered on the reports screen. Calendar JSON and ICS now mask leave types for unrelated managers and colleagues, and tests cover direct reports and cross-tenant results; broader within-organization visibility scopes still require review.
 - Location creation selects an existing legal entity or creates the first one; the API rejects entities belonging to another organization and audits creation.
 - Departments now require an explicitly configured coverage percentage; timesheets require explicit schedule rules. Administrators can configure both, but editing or closing existing schedule assignments remains outstanding.
