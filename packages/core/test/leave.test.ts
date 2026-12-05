@@ -9,6 +9,20 @@ import { computeBalanceSummary } from "../src/leave/balance.js";
 import { validateLeaveRequest } from "../src/leave/validate-request.js";
 
 describe("Leave Domain Logic", () => {
+  it("reports zero when fractional ledger amounts cancel out", () => {
+    const amounts = [0.3, -0.1, -0.2];
+    const entries: LeaveLedgerEntry[] = amounts.map((amount, index) => ({
+      id: String(index),
+      employeeId: "employee",
+      entryType: "adjustment",
+      amount,
+      effectiveDate: "2026-01-01",
+    }));
+
+    expect(foldLedgerToBalance(entries)).toBe(0);
+    expect(runningBalances(entries)).toEqual([0.3, 0.2, 0]);
+  });
+
   it("correctly folds append-only ledger entries into current balance", () => {
     const entries: LeaveLedgerEntry[] = [
       {
@@ -77,7 +91,7 @@ describe("Leave Domain Logic", () => {
           const balance = foldLedgerToBalance(entries);
           const rawSum = entries.reduce((acc, e) => acc + e.amount, 0);
           const roundedSum = Math.round(rawSum * 100) / 100;
-          expect(balance).toBe(roundedSum);
+          expect(balance).toBe(roundedSum === 0 ? 0 : roundedSum);
         },
       ),
     );
