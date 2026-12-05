@@ -80,6 +80,36 @@ describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-00
     expect(res.status).toBe(200);
   });
 
+  it("assigns an offboarding template as an offboarding checklist", async () => {
+    const headers = as(org.admin, true);
+    const template = await app.request("/v1/checklists/templates", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        name: "Return equipment",
+        type: "offboarding",
+        tasks: [{ title: "Return laptop", assignedRole: "employee" }],
+      }),
+    });
+    expect(template.status).toBe(201);
+    const { id } = (await template.json()) as { id: string };
+    const checklist = await app.request("/v1/checklists/instances", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        templateId: id,
+        employeeId: org.report.employeeId,
+        baseDate: "2026-11-30",
+      }),
+    });
+    expect(checklist.status).toBe(201);
+    expect(await checklist.json()).toMatchObject({
+      templateId: id,
+      type: "offboarding",
+      totalTasks: 1,
+    });
+  });
+
   it("prevents employee from instantiating checklists", async () => {
     const res = await app.request("/v1/checklists/instances", {
       method: "POST",

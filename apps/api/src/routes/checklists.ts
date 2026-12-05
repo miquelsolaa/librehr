@@ -204,7 +204,11 @@ export function createChecklistRoutes(sql: Sql) {
             detail: "You can only assign checklists to your direct reports",
           });
         }
-        if (!(await checklistRepo.templateExists(tx, templateId))) {
+        const templateType = await checklistRepo.findTemplateType(
+          tx,
+          templateId,
+        );
+        if (!templateType) {
           throw new NotFoundError({
             detail: "Checklist template not found",
             code: "TEMPLATE_NOT_FOUND",
@@ -229,10 +233,10 @@ export function createChecklistRoutes(sql: Sql) {
         const inst = await checklistRepo.instantiateChecklist(tx, {
           templateId,
           employeeId,
-          type: "onboarding",
+          type: templateType,
           title:
             customTitle ??
-            `Onboarding - ${employee.firstName} ${employee.lastName}`,
+            `${templateType === "onboarding" ? "Onboarding" : "Offboarding"} - ${employee.firstName} ${employee.lastName}`,
           baseDate,
           tasks: scheduledTasks.map((st) => ({
             title: st.title,
