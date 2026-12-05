@@ -316,47 +316,51 @@ export class EmployeeRepository {
       ))
     `;
 
+    const directoryFilter = () => tx`
+      WHERE e.organization_id = ${orgId}
+        AND (${searchPattern}::text IS NULL OR
+             LOWER(e.first_name) LIKE ${searchPattern} OR
+             LOWER(e.last_name) LIKE ${searchPattern} OR
+             LOWER(e.email) LIKE ${searchPattern})
+        ${membershipFilter()}
+        AND (${filters.locationId ?? null}::uuid IS NULL OR e.location_id = ${filters.locationId ?? null})
+        AND (${filters.status ?? null}::text IS NULL OR e.status = ${filters.status ?? null})
+    `;
+
+    // Limit the rows before resolving employment and manager details.
     const rows = await tx<Omit<EmployeeListItem, "secondaryMemberships">[]>`
+      WITH directory_page AS (
+        SELECT e.id, e.first_name, e.last_name, e.preferred_name, e.email,
+               e.status, e.department_id, e.location_id, e.manager_id
+        FROM employees e
+        ${directoryFilter()}
+        ORDER BY e.last_name, e.first_name, e.id
+        LIMIT ${pageSize} OFFSET ${offset}
+      )
       SELECT e.id, e.first_name as "firstName", e.last_name as "lastName",
              e.preferred_name as "preferredName", e.email, e.status,
              d.name as "departmentName",
              loc.name as "locationName",
              emp.job_title as "jobTitle",
              CONCAT(m.first_name, ' ', m.last_name) as "managerName"
-      FROM employees e
-      LEFT JOIN departments d ON d.id = e.department_id AND d.organization_id = ${tx.__tenantContext.organizationId}
-      LEFT JOIN locations loc ON loc.id = e.location_id AND loc.organization_id = ${tx.__tenantContext.organizationId}
-      LEFT JOIN employees m ON m.id = e.manager_id AND m.organization_id = ${tx.__tenantContext.organizationId}
+      FROM directory_page e
+      LEFT JOIN departments d ON d.id = e.department_id AND d.organization_id = ${orgId}
+      LEFT JOIN locations loc ON loc.id = e.location_id AND loc.organization_id = ${orgId}
+      LEFT JOIN employees m ON m.id = e.manager_id AND m.organization_id = ${orgId}
       LEFT JOIN LATERAL (
         SELECT job_title
         FROM employments
-        WHERE employee_id = e.id AND organization_id = ${tx.__tenantContext.organizationId}
+        WHERE employee_id = e.id AND organization_id = ${orgId}
         ORDER BY start_date DESC
         LIMIT 1
       ) emp ON true
-      WHERE e.organization_id = ${tx.__tenantContext.organizationId}
-        AND (${searchPattern}::text IS NULL OR
-             LOWER(e.first_name) LIKE ${searchPattern} OR
-             LOWER(e.last_name) LIKE ${searchPattern} OR
-             LOWER(e.email) LIKE ${searchPattern})
-        ${membershipFilter()}
-        AND (${filters.locationId ?? null}::uuid IS NULL OR e.location_id = ${filters.locationId ?? null})
-        AND (${filters.status ?? null}::text IS NULL OR e.status = ${filters.status ?? null})
-      ORDER BY e.last_name, e.first_name
-      LIMIT ${pageSize} OFFSET ${offset}
+      ORDER BY e.last_name, e.first_name, e.id
     `;
 
     const countResult = await tx<[{ count: string }]>`
       SELECT COUNT(*)::text as count
       FROM employees e
-      WHERE e.organization_id = ${tx.__tenantContext.organizationId}
-        AND (${searchPattern}::text IS NULL OR
-             LOWER(e.first_name) LIKE ${searchPattern} OR
-             LOWER(e.last_name) LIKE ${searchPattern} OR
-             LOWER(e.email) LIKE ${searchPattern})
-        ${membershipFilter()}
-        AND (${filters.locationId ?? null}::uuid IS NULL OR e.location_id = ${filters.locationId ?? null})
-        AND (${filters.status ?? null}::text IS NULL OR e.status = ${filters.status ?? null})
+      ${directoryFilter()}
     `;
 
     const total = parseInt(countResult[0]?.count ?? "0", 10);

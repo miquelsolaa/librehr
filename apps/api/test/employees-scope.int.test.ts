@@ -86,6 +86,31 @@ describe("employees API scope", () => {
       expect(ids).not.toContain(b.report.employeeId);
     });
 
+    it("keeps a stable order across pages for employees with identical names", async () => {
+      const first = "d0000000-0000-4000-8000-000000000001";
+      const second = "d0000000-0000-4000-8000-000000000002";
+      await db.sql`
+        INSERT INTO employees (id, organization_id, first_name, last_name, email, status)
+        VALUES (${second}, ${a.orgId}, 'Directory', 'Duplicate', 'second@fixture.invalid', 'active'),
+               (${first}, ${a.orgId}, 'Directory', 'Duplicate', 'first@fixture.invalid', 'active')
+      `;
+      try {
+        for (const [page, id] of [
+          [1, first],
+          [2, second],
+        ] as const) {
+          const res = await app.request(
+            `/v1/employees?search=duplicate&page=${page}&pageSize=1`,
+            { headers: as(a.report) },
+          );
+          expect(res.status).toBe(200);
+          expect(await res.json()).toMatchObject({ total: 2, items: [{ id }] });
+        }
+      } finally {
+        await db.sql`DELETE FROM employees WHERE id IN (${first}, ${second})`;
+      }
+    });
+
     it("forbids roles without any employee read permission", async () => {
       const res = await app.request("/v1/employees", {
         headers: as(a.auditor),
