@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import type { Sql } from "postgres";
 import { getTestDatabase, type TestDatabase } from "@librehr/testing";
 import { createApp } from "../src/app.js";
-import { BetterAuthAdapter } from "../src/adapters/better-auth.js";
+import { runMigrations } from "@librehr/db/migrate";
+import { fixtureAuthPort } from "./support/fixture-app.js";
 
 describe("Health & OpenAPI Endpoints", () => {
   let db: TestDatabase | null = null;
@@ -10,10 +10,10 @@ describe("Health & OpenAPI Endpoints", () => {
 
   beforeAll(async () => {
     db = await getTestDatabase();
-    const sql = db?.sql ?? ((async () => []) as unknown as Sql);
-    const authPort = new BetterAuthAdapter(sql);
-    app = createApp({ sql, authPort });
-  });
+    if (!db) throw new Error("Docker is required for health route tests");
+    await runMigrations(db.connectionString);
+    app = createApp({ sql: await db.appSql(), authPort: fixtureAuthPort([]) });
+  }, 60_000);
 
   afterAll(async () => {
     if (db) await db.close();
@@ -28,7 +28,11 @@ describe("Health & OpenAPI Endpoints", () => {
 
   it("GET /readyz returns readiness status", async () => {
     const res = await app.request("/readyz");
-    expect([200, 503]).toContain(res.status);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      status: "ready",
+      database: "connected",
+    });
   });
 
   it("GET /v1/openapi.json returns valid OpenAPI 3.1 schema", async () => {

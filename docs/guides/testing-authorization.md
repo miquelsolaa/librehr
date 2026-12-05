@@ -146,7 +146,9 @@ Exemption policy:
   (`sso`, `org-self-service`, `documents-lifecycle`, ...). That coverage is
   not RLS-backed until
   [#296](https://github.com/miquelsolaa/librehr/issues/296) moves them to
-  the `librehr_app` pool.
+  the `librehr_app` pool. The report and token route smoke suite now uses
+  real organization fixtures through that role. The health suite tests
+  readiness with the same runtime role.
 
 ## Pinned behaviour
 
