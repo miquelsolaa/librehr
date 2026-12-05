@@ -1,28 +1,78 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import type { ClockStatusResponse } from "@librehr/contracts";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
+import {
+  enqueueClockEvent,
+  listQueuedClockEvents,
+  type QueuedClockEvent,
+  type QueueOwner,
+} from "@/lib/offline-clock-queue";
+import {
+  isOutOfWindow,
+  isUnreachable,
+  replayQueuedClockEvents,
+  type ReplayOutcome,
+} from "@/lib/offline-clock-replay";
 
 export type ClockEventType =
   "clock_in" | "clock_out" | "break_start" | "break_end";
 
+type ClockStatus = ClockStatusResponse["status"];
+
 export interface ClockStatusValue {
-  /** `null` while unknown: loading, or after a failure until re-checked. */
-  status: ClockStatusResponse["status"] | null;
+  /**
+   * `null` while unknown: loading, or after a failure until re-checked. With
+   * actions queued offline, the status they lead to.
+   */
+  status: ClockStatus | null;
   lastEvent: ClockStatusResponse["lastEvent"];
+  /** Start of the current stretch (working or on break), if any. */
+  since: string | null;
   loading: boolean;
   /** Which request failed last; cleared by a successful status check. */
   error: "status" | "action" | null;
   /** A clock action is in flight. */
   pending: boolean;
+  /** Clock actions kept on this device until the API has them (TIM-001). */
+  queued: readonly QueuedClockEvent[];
+  /** Outcome of the last attempt to send `queued`; null while sending. */
+  sync: ReplayOutcome | null;
   refresh: () => Promise<void>;
-  /** Records a clock event. Resolves `true` when the API accepted it. */
+  /** Records a clock event, or queues it offline. `true` when kept. */
   act: (eventType: ClockEventType) => Promise<boolean>;
 }
 
 const ClockStatusContext = React.createContext<ClockStatusValue | null>(null);
+
+const STATUS_AFTER: Record<ClockEventType, ClockStatus> = {
+  clock_in: "clocked_in",
+  break_end: "clocked_in",
+  break_start: "on_break",
+  clock_out: "clocked_out",
+};
+
+function ownerOfSession() {
+  const session = getStoredSession();
+  return session
+    ? { userId: session.userId, organizationId: session.organizationId }
+    : null;
+}
+
+function sameOwner(left: QueueOwner | null, right: QueueOwner | null) {
+  return (
+    left?.userId === right?.userId &&
+    left?.organizationId === right?.organizationId
+  );
+}
+
+const RETRY_MS = 60_000;
+
+const isOffline = () =>
+  typeof navigator !== "undefined" && navigator.onLine === false;
 
 /**
  * One clock state for the whole app shell (TIM-001). Every clock control reads
@@ -34,12 +84,59 @@ export function ClockStatusProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const [status, setStatus] = React.useState<ClockStatusValue["status"]>(null);
+  const t = useTranslations("timeTracking");
+  const [status, setStatus] = React.useState<ClockStatus | null>(null);
   const [lastEvent, setLastEvent] =
     React.useState<ClockStatusValue["lastEvent"]>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<ClockStatusValue["error"]>(null);
   const [pending, setPending] = React.useState(false);
+  const [queued, setQueued] = React.useState<QueuedClockEvent[]>([]);
+  const [sync, setSync] = React.useState<ReplayOutcome | null>("done");
+  const correctionReason = t("offlineCorrectionReason");
+
+  const loadQueue = React.useCallback(async () => {
+    const owner = ownerOfSession();
+    const list = owner
+      ? await listQueuedClockEvents(owner).catch(() => [])
+      : [];
+    if (!sameOwner(owner, ownerOfSession())) return [];
+    setQueued(list);
+    return list;
+  }, []);
+
+  const flushQueue = React.useCallback(async () => {
+    const owner = ownerOfSession();
+    if (!owner || isOffline()) return;
+    if ((await loadQueue()).length === 0 || !sameOwner(owner, ownerOfSession()))
+      return;
+    setSync(null);
+    const outcome = await replayQueuedClockEvents(
+      getApiClient(),
+      owner,
+      correctionReason,
+    ).catch((): ReplayOutcome => "unreachable");
+    if (sameOwner(owner, ownerOfSession())) {
+      setSync(outcome);
+      await loadQueue();
+    }
+  }, [loadQueue, correctionReason]);
+
+  const loadStatus = React.useCallback(async () => {
+    const owner = ownerOfSession();
+    try {
+      const res = await getApiClient().getClockStatus();
+      if (!sameOwner(owner, ownerOfSession())) return false;
+      setStatus(res.status);
+      setLastEvent(res.lastEvent ?? null);
+      return true;
+    } catch {
+      if (!sameOwner(owner, ownerOfSession())) return false;
+      setStatus(null);
+      setLastEvent(null);
+      return false;
+    }
+  }, []);
 
   const refresh = React.useCallback(async () => {
     // TIM-008: auditors have no own time record; nothing shows a clock to them.
@@ -50,61 +147,92 @@ export function ClockStatusProvider({
       setLoading(false);
       return;
     }
-    setLoading(true);
-    try {
-      if (!getStoredSession()) throw new Error("Session unavailable");
-      const res = await getApiClient().getClockStatus();
-      setStatus(res.status);
-      setLastEvent(res.lastEvent ?? null);
-      setError(null);
-    } catch {
-      setStatus(null);
-      setLastEvent(null);
-      setError((current) => (current === "action" ? current : "status"));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const act = React.useCallback(async (eventType: ClockEventType) => {
     if (!getStoredSession()) {
       setStatus(null);
-      setError("action");
-      return false;
-    }
-    setPending(true);
-    setError(null);
-    try {
-      // The server sets the event source; it is never sent by the client.
-      await getApiClient().clock({ eventType });
-    } catch {
-      // The outcome is unknown, so offer no action until the status is
-      // checked again: a blind retry could record a second event.
-      setStatus(null);
       setLastEvent(null);
-      setError("action");
-      setPending(false);
-      return false;
+      setError("status");
+      setLoading(false);
+      return;
     }
-    try {
-      await refreshAfterAction();
-    } finally {
-      setPending(false);
+    // Offline, the last known status plus the queue is the best knowledge.
+    if (isOffline()) {
+      await loadQueue();
+      setLoading(false);
+      return;
     }
-    return true;
+    setLoading(true);
+    await flushQueue();
+    if (await loadStatus()) setError(null);
+    else setError((current) => (current === "action" ? current : "status"));
+    setLoading(false);
+  }, [flushQueue, loadQueue, loadStatus]);
 
-    async function refreshAfterAction() {
+  const act = React.useCallback(
+    async (eventType: ClockEventType) => {
+      const owner = ownerOfSession();
+      if (!owner) {
+        setStatus(null);
+        setError("action");
+        return false;
+      }
+      setPending(true);
+      setError(null);
+      // The tap's instant is the event's time and its idempotency key, so a
+      // punch whose response was lost can be resent without a second event.
+      const occurredAt = new Date().toISOString();
+      const keep = async () => {
+        await enqueueClockEvent({
+          // Unique per account and tap, and needs no secure context.
+          id: `${owner.userId}:${owner.organizationId}:${occurredAt}:${eventType}`,
+          ...owner,
+          eventType,
+          occurredAt,
+        });
+        await loadQueue();
+        setSync("unreachable");
+      };
       try {
-        const res = await getApiClient().getClockStatus();
-        setStatus(res.status);
-        setLastEvent(res.lastEvent ?? null);
+        // Actions already waiting go first, so the record keeps its order.
+        if (isOffline() || (await loadQueue()).length > 0) {
+          await keep();
+          await flushQueue();
+          if (!isOffline()) await loadStatus();
+          return true;
+        }
+        let kept = false;
+        try {
+          await getApiClient().clock({
+            eventType,
+            occurredAt,
+            expectedActor: owner,
+          });
+        } catch (err) {
+          if (isUnreachable(err)) {
+            await keep();
+            kept = true;
+          } else if (isOutOfWindow(err)) {
+            // The device clock is off and nothing was recorded, so the
+            // server's own time is used instead.
+            await getApiClient().clock({ eventType, expectedActor: owner });
+          } else {
+            throw err;
+          }
+        }
+        if (!kept && !(await loadStatus())) setError("status");
+        return true;
       } catch {
+        // Neither recorded nor kept: offer no action until the status is
+        // checked again.
         setStatus(null);
         setLastEvent(null);
-        setError("status");
+        setError("action");
+        return false;
+      } finally {
+        setPending(false);
       }
-    }
-  }, []);
+    },
+    [flushQueue, loadQueue, loadStatus],
+  );
 
   React.useEffect(() => {
     void refresh();
@@ -112,14 +240,55 @@ export function ClockStatusProvider({
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
+    const onOnline = () => void refresh();
+    const onStorage = () => {
+      setStatus(null);
+      setLastEvent(null);
+      setQueued([]);
+      void refresh();
+    };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [refresh]);
 
-  const value = React.useMemo<ClockStatusValue>(
-    () => ({ status, lastEvent, loading, error, pending, refresh, act }),
-    [status, lastEvent, loading, error, pending, refresh, act],
-  );
+  // The browser may report "online" while the API is still out of reach, so
+  // waiting actions are retried on a timer as well.
+  const hasQueue = queued.length > 0;
+  React.useEffect(() => {
+    if (!hasQueue) return;
+    const id = window.setInterval(() => void refresh(), RETRY_MS);
+    return () => window.clearInterval(id);
+  }, [hasQueue, refresh]);
+
+  const value = React.useMemo<ClockStatusValue>(() => {
+    const last = queued.at(-1);
+    const effective = last ? STATUS_AFTER[last.eventType] : status;
+    const since = last
+      ? effective === "clocked_out"
+        ? null
+        : last.occurredAt
+      : status && status !== "clocked_out"
+        ? (lastEvent?.occurredAt ?? null)
+        : null;
+    return {
+      status: effective,
+      lastEvent,
+      since,
+      loading,
+      error: last ? null : error,
+      pending,
+      queued,
+      sync,
+      refresh,
+      act,
+    };
+  }, [status, lastEvent, loading, error, pending, queued, sync, refresh, act]);
 
   return (
     <ClockStatusContext.Provider value={value}>

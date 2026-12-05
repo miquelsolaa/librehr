@@ -745,6 +745,11 @@
     }
   },
   "timeTracking": {
+    "offlineCorrectionReason": "Fitxatge registrat sense connexió al dispositiu de la persona empleada; l'hora proposada és la del dispositiu.",
+    "offlinePending": "{count, plural, one {# fitxatge està desat en aquest dispositiu i s'enviarà quan tornis a tenir connexió.} other {# fitxatges estan desats en aquest dispositiu i s'enviaran quan tornis a tenir connexió.}}",
+    "offlineSyncing": "{count, plural, one {S'està enviant # fitxatge desat…} other {S'estan enviant # fitxatges desats…}}",
+    "offlineRefused": "{count, plural, one {No s'ha pogut enviar # fitxatge desat. Continua en aquest dispositiu.} other {No s'han pogut enviar # fitxatges desats. Continuen en aquest dispositiu.}}",
+    "offlineBadge": "{count, plural, one {# pendent} other {# pendents}}",
     "scheduleNotConfigured": "Demana a una persona administradora que configuri un horari per a cada dia d’aquest període.",
     "exportUnavailable": "No s’ha pogut generar l’exportació. Torna-ho a provar.",
     "statusUnavailable": "Estat del fitxatge no disponible",

@@ -22,6 +22,7 @@ import {
   parseParams,
   parseQuery,
 } from "../lib/validate.js";
+import { requireMatchingClockActor } from "../lib/clock-action-actor.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConflictError, NotFoundError } from "../errors/index.js";
 import {
@@ -79,6 +80,7 @@ export function createTimeCorrectionRoutes(
   router.post("/time/corrections", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const data = await parseJsonBody(c, CreateTimeCorrectionSchema);
+    requireMatchingClockActor(user, data.expectedActor);
 
     const created = await withTenant(
       sql,

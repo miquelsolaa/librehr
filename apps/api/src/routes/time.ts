@@ -21,6 +21,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { permissionScope } from "../policies/can.js";
 import { ForbiddenError, TimeEventOutOfWindowError } from "../errors/index.js";
 import { parseJsonBody, parseQuery } from "../lib/validate.js";
+import { requireMatchingClockActor } from "../lib/clock-action-actor.js";
 import { buildTimesheet } from "../lib/timesheet.js";
 import { loadTimesheetClosure } from "../lib/timesheet-closure.js";
 import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
@@ -120,6 +121,7 @@ export function createTimeRoutes(
       });
     }
     const clockData = await parseJsonBody(c, ClockRequestSchema);
+    requireMatchingClockActor(user, clockData.expectedActor);
 
     const occurredAt = clockData.occurredAt
       ? new Date(clockData.occurredAt)
