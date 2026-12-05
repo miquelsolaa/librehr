@@ -157,8 +157,6 @@ a change is visible in review. The role rules are undecided and tracked in
 - `GET /v1/schedules`, `/v1/shifts/templates` and `/v1/shifts/patterns`
   list every row to every member, the auditor included
   (`scheduling-authz.int.test.ts`).
-- The auditor may request a shift swap through its legacy employee row
-  (`POST /v1/shifts/swaps`, same suite).
 - `GET /v1/documents/templates` (`documents-write-authz.int.test.ts`), the
   custom-field definitions and the checklist templates
   (`org-config-authz.int.test.ts`) are readable by every member.

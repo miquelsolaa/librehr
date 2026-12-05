@@ -19,7 +19,11 @@ import {
   type ShiftDefinition,
 } from "@librehr/core";
 import { withTenant, ShiftRepository, EmployeeRepository } from "@librehr/db";
-import { NotFoundError, ValidationError } from "../errors/index.js";
+import {
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
 import { requireShiftTemplatesInTenant } from "../lib/tenant-refs.js";
 import {
@@ -368,6 +372,11 @@ export function createShiftRoutes(sql: Sql) {
   // 9. POST /shifts/swaps - Request shift swap (employee)
   router.post("/shifts/swaps", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    if (!permissionScope(roleContext(user), "time.clock")) {
+      throw new ForbiddenError({
+        detail: "You cannot request a shift swap",
+      });
+    }
     const data = await parseJsonBody(c, CreateShiftSwapRequestSchema);
 
     const swap = await withTenant(
