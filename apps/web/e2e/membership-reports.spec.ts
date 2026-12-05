@@ -33,8 +33,14 @@ test.beforeEach(async ({ page }) => {
 
 async function requestBreakdown(page: import("@playwright/test").Page) {
   await page.goto("/en/reports");
-  await page.getByLabel("Start date").fill("2026-01-01");
-  await page.getByLabel("End date").fill("2026-06-30");
+  await page
+    .getByRole("region", { name: "Headcount report" })
+    .getByLabel("Start date")
+    .fill("2026-01-01");
+  await page
+    .getByRole("region", { name: "Headcount report" })
+    .getByLabel("End date")
+    .fill("2026-06-30");
   await page
     .getByRole("combobox", { name: "Breakdown" })
     .selectOption({ label: "By project and area" });

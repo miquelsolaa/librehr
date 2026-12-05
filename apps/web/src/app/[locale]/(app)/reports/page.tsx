@@ -4,7 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { FileSpreadsheet } from "lucide-react";
+import { GestoriaExportSection } from "@/components/gestoria-export-section";
+import { HrSummarySection } from "@/components/hr-summary-section";
 import { PageHeader } from "@librehr/ui";
 import { getStoredSession } from "@/lib/auth";
 import { apiClient } from "@/lib/api-client";
@@ -118,8 +119,14 @@ export default function ReportsPage() {
       )}
       {state === "ready" && (
         <>
-          <section className="space-y-4 rounded-card border border-border bg-surface p-6">
-            <h2 className="text-base font-semibold text-foreground">
+          <section
+            aria-labelledby="headcount-title"
+            className="space-y-4 rounded-card border border-border bg-surface p-6"
+          >
+            <h2
+              id="headcount-title"
+              className="text-base font-semibold text-foreground"
+            >
               {t("headcountTitle")}
             </h2>
             <p className="text-sm text-muted-foreground">
@@ -240,29 +247,8 @@ export default function ReportsPage() {
               </>
             )}
           </section>
-          <p
-            role="status"
-            className="rounded-input border border-border bg-surface p-4 text-sm text-muted-foreground"
-          >
-            {t("approximateData")}
-          </p>
-          <section className="space-y-4 rounded-card border border-border bg-surface p-6">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
-                <FileSpreadsheet
-                  className="h-5 w-5 text-primary"
-                  aria-hidden="true"
-                />
-                {t("gestoriaTitle")}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t("gestoriaDesc")}
-              </p>
-            </div>
-            <p role="status" className="text-sm text-muted-foreground">
-              {t("exportUnavailable")}
-            </p>
-          </section>
+          <HrSummarySection />
+          <GestoriaExportSection />
         </>
       )}
     </div>

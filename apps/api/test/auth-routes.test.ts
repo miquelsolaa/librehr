@@ -5,6 +5,8 @@ import { memoryRateLimitStore } from "./support/rate-limit.js";
 import type { AuthPort, AuthSession } from "../src/ports/auth.js";
 import type { AuthUser, ProblemDetails } from "@librehr/contracts";
 
+// Route contract unit tests use test doubles for sessions and persistence.
+
 class FakeAuthPort implements AuthPort {
   private sessions = new Map<string, AuthSession>();
 
