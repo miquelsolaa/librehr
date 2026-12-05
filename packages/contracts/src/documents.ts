@@ -119,6 +119,35 @@ export type BulkPayslipUploadRequest = z.infer<
   typeof BulkPayslipUploadRequestSchema
 >;
 
+/** DOC-001 replace: a new version of an existing document's file. */
+export const ReplaceDocumentRequestSchema = CreateDocumentRequestSchema.pick({
+  filename: true,
+  mimeType: true,
+  fileDataBase64: true,
+});
+export type ReplaceDocumentRequest = z.infer<
+  typeof ReplaceDocumentRequestSchema
+>;
+
+/** One stored version of a document (DOC-001); no storage location. */
+export const DocumentVersionItemSchema = z.object({
+  id: z.guid(),
+  documentId: z.guid(),
+  versionNumber: z.number().int().min(1),
+  filename: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int(),
+  uploadedById: z.guid(),
+  createdAt: z.string().datetime(),
+});
+export type DocumentVersionItem = z.infer<typeof DocumentVersionItemSchema>;
+
+/** Path of one version: `/documents/{id}/versions/{versionNumber}`. */
+export const DocumentVersionParamsSchema = z.object({
+  id: z.guid(),
+  versionNumber: z.coerce.number().int().min(1).max(100_000),
+});
+
 // DOC-007: Document Templates
 export const DocumentTemplateSchema = z.object({
   id: z.guid(),
