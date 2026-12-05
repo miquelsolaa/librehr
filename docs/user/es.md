@@ -27,7 +27,7 @@ Si tienes permisos de aprobación, abre **Aprobaciones** para ver las solicitude
 
 ## Consultar documentos y tareas
 
-Abre **Documentos** para ver los archivos compartidos contigo, incluidas las nóminas que haya subido tu organización. En **Acogida**, si está disponible, abre tu lista de tareas para consultar los plazos y actualizar las que tengas asignadas. Usa la campana para ver las notificaciones de solicitudes, documentos y tareas.
+Abre **Documentos** para ver los archivos compartidos contigo, incluidas las nóminas que haya subido tu organización. Selecciona **Descargar** para guardar el archivo actual. Los administradores pueden abrir el **Historial de versiones** de un documento para subir una nueva versión o descargar una anterior. En **Acogida**, si está disponible, abre tu lista de tareas para consultar los plazos y actualizar las que tengas asignadas. Usa la campana para ver las notificaciones de solicitudes, documentos y tareas.
 
 ## Administrar la organización
 

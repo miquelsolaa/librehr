@@ -145,6 +145,7 @@ import type {
   DocumentItem,
   CreateDocumentRequest,
   ReplaceDocumentRequest,
+  DocumentDownload,
   DocumentVersionItem,
   BulkPayslipReport,
   BulkPayslipUploadRequest,
@@ -871,6 +872,10 @@ export class LibreHrApiClient {
     });
   }
 
+  async downloadDocument(id: string): Promise<DocumentDownload> {
+    return this.request(`/v1/documents/${id}/download`);
+  }
+
   async replaceDocument(id: string, data: ReplaceDocumentRequest): Promise<DocumentItem> {
     return this.request<DocumentItem>(`/v1/documents/${id}/versions`, {
       method: 'POST',
@@ -882,10 +887,7 @@ export class LibreHrApiClient {
     return this.request<DocumentVersionItem[]>(`/v1/documents/${id}/versions`);
   }
 
-  async downloadDocumentVersion(
-    id: string,
-    versionNumber: number,
-  ): Promise<{ id: string; versionNumber: number; filename: string; mimeType: string; sizeBytes: number; fileDataBase64: string }> {
+  async downloadDocumentVersion(id: string, versionNumber: number): Promise<DocumentDownload & { versionNumber: number }> {
     return this.request(`/v1/documents/${id}/versions/${versionNumber}/download`);
   }
 

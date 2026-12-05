@@ -24,12 +24,15 @@ import {
   DialogTitle,
   ConfirmDialog,
 } from "@librehr/ui";
+import { DocumentFileDownload } from "@/components/document-file-download";
+import { DocumentVersionsDialog } from "@/components/document-versions-dialog";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import {
   DOCUMENT_UPLOAD_ACCEPT,
   mergeBulkPayslipReports,
   planBulkPayslipBatches,
+  ROLE_PERMISSIONS,
   precheckDocumentFile,
   type BulkPayslipMatchItem,
   type DocumentItem,
@@ -65,6 +68,7 @@ export default function DocumentsPage() {
   };
 
   const [documents, setDocuments] = React.useState<DocumentItem[]>([]);
+  const [canManageVersions, setCanManageVersions] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<
     "signInRequired" | "loadError" | null
@@ -136,6 +140,13 @@ export default function DocumentsPage() {
 
   const fetchDocuments = React.useCallback(async () => {
     const session = getStoredSession();
+    setCanManageVersions(
+      (ROLE_PERMISSIONS[session?.role ?? ""] ?? []).some(
+        (entry) =>
+          entry.permission === "document.write" &&
+          entry.scope === "organization",
+      ),
+    );
     if (!session) {
       setDocuments([]);
       setLoadError("signInRequired");
@@ -595,6 +606,25 @@ export default function DocumentsPage() {
                                   <span>{t("acknowledge")}</span>
                                 </Button>
                               ))}
+                            <DocumentFileDownload
+                              documentId={doc.id}
+                              title={doc.title}
+                              onError={setErrorMsg}
+                            />
+                            {canManageVersions && (
+                              <DocumentVersionsDialog
+                                document={doc}
+                                onReplaced={(updated) =>
+                                  setDocuments((items) =>
+                                    items.map((item) =>
+                                      item.id === updated.id
+                                        ? { ...item, ...updated }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            )}
                             <Button
                               variant="ghost"
                               size="sm"
