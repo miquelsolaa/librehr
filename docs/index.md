@@ -36,6 +36,12 @@ Welcome to the LibreHR documentation repository.
 - [Trademark Policy](../TRADEMARKS.md)
 - [LibreHR Enterprise License (`ee/`)](../ee/LICENSE)
 
+## User guide
+
+- [Català](user/ca.md)
+- [Español](user/es.md)
+- [English](user/en.md)
+
 ## Guides & Operations
 
 - [Self-Hosting Guide](guides/self-hosting.md)

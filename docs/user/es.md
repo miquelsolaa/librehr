@@ -1,0 +1,34 @@
+# Guía de uso de LibreHR
+
+[Català](ca.md) · [English](en.md)
+
+Usa la dirección de LibreHR que te ha facilitado tu organización. La navegación muestra las secciones disponibles para tu rol. En el móvil, abre **Más** para acceder a las secciones que no caben en la barra.
+
+## Iniciar sesión
+
+Abre el enlace de invitación para unirte a la organización. Una vez creada la cuenta, entra con tu correo de trabajo y contraseña o usa el inicio de sesión único si tu organización lo ofrece. Introduce el código de tu aplicación de autenticación cuando se te pida. Si has perdido el acceso, usa el enlace para restablecer la contraseña en la pantalla de inicio de sesión o contacta con tu administrador.
+
+## Registrar la jornada
+
+1. Abre **Jornada** y selecciona **Fichar Entrada** al empezar a trabajar.
+2. Selecciona **Iniciar Pausa** al hacer una pausa y **Reanudar Jornada** al volver.
+3. Selecciona **Fichar Salida** al terminar. Comprueba el estado después de cada acción. Si aparece un error, comprueba el estado antes de repetir la acción.
+4. Revisa los registros de cada día. Para corregir un fichaje olvidado o incorrecto, abre la página de correcciones desde **Jornada**, indica la hora propuesta y explica el cambio. La solicitud queda pendiente de aprobación.
+
+## Solicitar vacaciones o permisos
+
+Abre **Vacaciones**, consulta el saldo del tipo de permiso correspondiente y selecciona **Solicitar Permiso**. Elige el tipo y las fechas. Si el formulario lo permite, puedes solicitar medio día. Selecciona **Enviar Solicitud** y consulta el estado en la lista de tus solicitudes. Si cambian tus planes, usa la opción de cancelar de la solicitud.
+
+El calendario del equipo muestra las ausencias que puedes consultar. El detalle depende de tu relación con la persona y de tu rol.
+
+## Revisar solicitudes
+
+Si tienes permisos de aprobación, abre **Aprobaciones** para ver las solicitudes de permiso y las correcciones de jornada pendientes que puedes resolver. Lee los detalles antes de aprobar o rechazar. Indica el motivo al rechazar una solicitud. Si otra persona ya la ha resuelto, actualiza la bandeja para ver qué queda pendiente.
+
+## Consultar documentos y tareas
+
+Abre **Documentos** para ver los archivos compartidos contigo, incluidas las nóminas que haya subido tu organización. En **Acogida**, si está disponible, abre tu lista de tareas para consultar los plazos y actualizar las que tengas asignadas. Usa la campana para ver las notificaciones de solicitudes, documentos y tareas.
+
+## Administrar la organización
+
+Usa **Equipo** para gestionar las fichas del personal y **Configuración** para las invitaciones, las políticas de permisos y otros ajustes. Configura las fechas de empleo y los horarios antes de usar los totales de jornada. En **Informes**, ejecuta el informe de plantilla para las fechas seleccionadas y descarga su CSV. Consulta las guías de [alojamiento propio](../guides/self-hosting.md), [horarios y cobertura](../guides/schedules-and-coverage.md) y [exportaciones de jornada](../guides/time-exports.md) para configurar la instancia y preparar exportaciones.
