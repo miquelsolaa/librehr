@@ -16,7 +16,6 @@ import { DepartmentRepository, withTenant } from "@librehr/db";
 import { businessZoneResolver } from "../lib/business-date.js";
 import { loadHeadcountSnapshots } from "../lib/headcount-source.js";
 import {
-  assertReportSize,
   daysOff,
   loadPeriodTimesheet,
   loadReportPeriod,
@@ -46,10 +45,9 @@ export function createSummaryHandler(sql: Sql, options: ReportSummaryOptions) {
       { organizationId: user.organizationId, userId: user.id },
       async (tx): Promise<ReportsSummaryResponse> => {
         const snapshots = await loadHeadcountSnapshots(tx);
-        const population = (await loadReportPeriod(tx, period)).filter(
-          (employee) => employee.employed,
-        );
-        assertReportSize(population.length, period, maxEmployeeDays);
+        const population = (
+          await loadReportPeriod(tx, period, maxEmployeeDays)
+        ).filter((employee) => employee.employed);
         const zones = businessZoneResolver(c, tx);
         const balances = [];
         for (const employee of population) {

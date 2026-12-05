@@ -18,6 +18,7 @@ import { ForbiddenError } from "../errors/index.js";
 import { loadHeadcountSnapshots } from "../lib/headcount-source.js";
 import { requireAuth } from "../middleware/auth.js";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
+import { can, roleContext } from "../policies/can.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import { createSummaryHandler } from "./reports-summary.js";
 
@@ -48,7 +49,10 @@ export interface ReportRouteOptions {
  */
 const requireAdminSession: MiddlewareHandler = async (c, next) => {
   const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-  if (user.role !== "admin" || (c.get as (key: string) => unknown)("patId"))
+  if (
+    !can(roleContext(user), "org.write") ||
+    (c.get as (key: string) => unknown)("patId")
+  )
     throw new ForbiddenError({ detail: "Administrator session required" });
   await next();
 };

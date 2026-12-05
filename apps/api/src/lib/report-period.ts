@@ -1,7 +1,7 @@
 import {
   absenceCategory,
   absenceDaysByDate,
-  datesInRange,
+  inclusiveDayCount,
   plannedWorkingDates,
   type AbsenceCategory,
   type EmploymentPeriod,
@@ -55,13 +55,14 @@ const reportRepo = new ReportRepository();
  * Throws 422 REPORT_TOO_LARGE when employees × days exceeds `max`: each
  * employee's timesheet is built in the request.
  */
-export function assertReportSize(
+function assertReportSize(
   employees: number,
   period: ReportPeriod,
   max: number,
 ): void {
   const employeeDays =
-    employees * datesInRange(period.startDate, period.endDate).length;
+    Math.max(1, employees) *
+    inclusiveDayCount(period.startDate, period.endDate);
   if (employeeDays > max)
     throw new AppError({
       status: 422,
@@ -102,12 +103,14 @@ async function holidaysByLocation(
 export async function loadReportPeriod(
   tx: TenantTx,
   period: ReportPeriod,
+  maxEmployeeDays: number,
 ): Promise<ReportPeriodEmployee[]> {
   const listed = await employeeRepo.listEmployedDuring(
     tx,
     period.startDate,
     period.endDate,
   );
+  assertReportSize(listed.length, period, maxEmployeeDays);
   const ids = listed.map((employee) => employee.id);
   const periods = await loadEmploymentPeriods(
     tx,

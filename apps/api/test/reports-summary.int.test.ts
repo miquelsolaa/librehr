@@ -179,6 +179,15 @@ describe("GET /v1/reports/summary (RPT-001)", () => {
     }
   });
 
+  it("rejects oversized periods", async () => {
+    const res = await summary(
+      "adminA",
+      "startDate=2000-01-01&endDate=2100-12-31",
+    );
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "REPORT_TOO_LARGE" });
+  });
+
   it("summarizes turnover, absences and suppression for March", async () => {
     const res = await summary("adminA", march);
     expect(res.status).toBe(200);
