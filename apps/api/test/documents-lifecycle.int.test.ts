@@ -1,88 +1,39 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import type { Sql } from "postgres";
-import { getTestDatabase, type TestDatabase } from "@librehr/testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  getTestDatabase,
+  seedScopedOrg,
+  type ScopedOrgFixture,
+  type TestDatabase,
+} from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
-import type { AuthPort, AuthSession } from "../src/ports/auth.js";
-import type { AuthUser, ProblemDetails } from "@librehr/contracts";
-
-class MockAuthPort implements AuthPort {
-  private sessions = new Map<string, AuthSession>();
-
-  async verifyCredentials(): Promise<AuthUser | null> {
-    return null;
-  }
-
-  async createSession(user: AuthUser): Promise<AuthSession> {
-    const session: AuthSession = {
-      user,
-      token: `token_${user.id}`,
-      expiresAt: new Date(Date.now() + 3600000),
-    };
-    this.sessions.set(session.token, session);
-    return session;
-  }
-
-  async getSession(token: string): Promise<AuthSession | null> {
-    return this.sessions.get(token) ?? null;
-  }
-
-  async revokeSession(token: string): Promise<void> {
-    this.sessions.delete(token);
-  }
-}
+import { as, fixtureAuthPort } from "./support/fixture-app.js";
+import type { ProblemDetails } from "@librehr/contracts";
 
 describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-001 - ONB-002, EMP-006, ADM-004)", () => {
-  let db: TestDatabase | null = null;
-  let authPort: MockAuthPort;
+  let db: TestDatabase;
+  let org: ScopedOrgFixture;
   let app: ReturnType<typeof createApp>;
 
-  const orgId = "00000000-0000-0000-0000-000000000001";
-  const adminUser: AuthUser = {
-    id: "11111111-1111-1111-1111-111111111111",
-    email: "admin@librehr.test",
-    name: "Admin User",
-    role: "admin",
-    organizationId: orgId,
-  };
-
-  const staffUser: AuthUser = {
-    id: "22222222-2222-2222-2222-222222222222",
-    email: "staff@librehr.test",
-    name: "Staff User",
-    role: "employee",
-    organizationId: orgId,
-  };
-
-  let adminToken: string;
-  let staffToken: string;
-
   beforeAll(async () => {
-    authPort = new MockAuthPort();
-    const adminSession = await authPort.createSession(adminUser);
-    const staffSession = await authPort.createSession(staffUser);
-    adminToken = adminSession.token;
-    staffToken = staffSession.token;
-
-    db = await getTestDatabase();
-    if (db) {
-      await runMigrations(db.connectionString);
-      app = createApp({ sql: await db.appSql(), authPort });
-    }
-  });
+    const database = await getTestDatabase();
+    if (!database)
+      throw new Error("Docker is required for route integration tests");
+    db = database;
+    await runMigrations(db.connectionString);
+    org = await seedScopedOrg(db.sql, "documents-lifecycle");
+    app = createApp({
+      sql: await db.appSql(),
+      authPort: fixtureAuthPort([org.admin, org.report]),
+    });
+  }, 60_000);
 
   afterAll(async () => {
-    if (db) {
-      await db.close();
-    }
+    await db?.close();
   });
 
   it("rejects unauthorized document list without credentials", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/documents", {
+    const res = await app.request("/v1/documents", {
       method: "GET",
     });
 
@@ -90,37 +41,21 @@ describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-00
   });
 
   it("prevents employee from listing another employee's documents", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request(
-      "/v1/documents?employeeId=99999999-9999-9999-9999-999999999999",
+    const res = await app.request(
+      `/v1/documents?employeeId=${org.peer.employeeId}`,
       {
-        headers: {
-          Authorization: `Bearer ${staffToken}`,
-        },
+        headers: as(org.report),
       },
     );
 
-    expect([403, 500]).toContain(res.status);
-    if (res.status === 403) {
-      const prob = (await res.json()) as ProblemDetails;
-      expect(prob.code).toBe("FORBIDDEN");
-    }
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("validates document upload payload structure", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/documents", {
+    const res = await app.request("/v1/documents", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
+      headers: as(org.admin, true),
       body: JSON.stringify({
         // missing required fields
         category: "contracts",
@@ -133,36 +68,22 @@ describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-00
   });
 
   it("validates bulk payslips payload structure", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/documents/payslips/bulk", {
+    const res = await app.request("/v1/documents/payslips/bulk", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
+      headers: as(org.admin, true),
       body: JSON.stringify({
         files: [],
       }),
     });
 
     // Valid schema (empty files list)
-    expect([200, 500]).toContain(res.status);
+    expect(res.status).toBe(200);
   });
 
   it("prevents employee from instantiating checklists", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/checklists/instances", {
+    const res = await app.request("/v1/checklists/instances", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${staffToken}`,
-      },
+      headers: as(org.report, true),
       body: JSON.stringify({
         templateId: "00000000-0000-0000-0000-000000000001",
         employeeId: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
@@ -176,16 +97,9 @@ describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-00
   });
 
   it("validates employee bulk CSV import schema", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request("/v1/employees/import", {
+    const res = await app.request("/v1/employees/import", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
+      headers: as(org.admin, true),
       body: JSON.stringify({
         csvContent:
           "first_name,last_name,email,tax_id,hire_date,job_title,contract_type\nInvalid,Row,bad-email,12345,2026-01-01,Dev,indefinido",
@@ -202,88 +116,56 @@ describe("Documents & Lifecycle API Integration Tests (DOC-001 - DOC-005, ONB-00
   // Someone else's existing record is a 403 (dsr.int.test.ts); an unknown
   // id is a 404 for every caller, like any other employee route.
   it("returns 404 for an unknown employee's DSR dump to a non-admin", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const res = await dummyApp.request(
+    const res = await app.request(
       "/v1/employees/99999999-9999-9999-9999-999999999999/dsr-export",
       {
-        headers: {
-          Authorization: `Bearer ${staffToken}`,
-        },
+        headers: as(org.report),
       },
     );
 
-    expect([404, 500]).toContain(res.status);
-    if (res.status === 404) {
-      const prob = (await res.json()) as ProblemDetails;
-      expect(prob.code).toBe("NOT_FOUND");
-    }
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("handles mark all notifications as read (NOT-002)", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
-    const unauthRes = await dummyApp.request("/v1/notifications/read-all", {
+    const unauthRes = await app.request("/v1/notifications/read-all", {
       method: "POST",
     });
     expect(unauthRes.status).toBe(401);
 
-    const authRes = await dummyApp.request("/v1/notifications/read-all", {
+    const authRes = await app.request("/v1/notifications/read-all", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${staffToken}`,
-      },
+      headers: as(org.report),
     });
-    expect([200, 500]).toContain(authRes.status);
-    if (authRes.status === 200) {
-      const body = (await authRes.json()) as { success: boolean };
-      expect(body.success).toBe(true);
-    }
+    expect(authRes.status).toBe(200);
+    expect(await authRes.json()).toMatchObject({ success: true });
   });
 
   it("handles document acknowledgement endpoints (DOC-006)", async () => {
-    const dummyApp = db
-      ? app
-      : createApp({ sql: {} as unknown as Sql, authPort });
-
     const docId = "00000000-0000-0000-0000-000000000001";
 
     // Unauthenticated acknowledgement is rejected
-    const unauthRes = await dummyApp.request(
-      `/v1/documents/${docId}/acknowledge`,
-      {
-        method: "POST",
-      },
-    );
+    const unauthRes = await app.request(`/v1/documents/${docId}/acknowledge`, {
+      method: "POST",
+    });
     expect(unauthRes.status).toBe(401);
 
-    // Authenticated employee acknowledges
-    const ackRes = await dummyApp.request(
-      `/v1/documents/${docId}/acknowledge`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${staffToken}`,
-        },
-      },
-    );
-    expect([200, 404, 500]).toContain(ackRes.status);
+    // An authenticated employee receives 404 for an unknown document.
+    const ackRes = await app.request(`/v1/documents/${docId}/acknowledge`, {
+      method: "POST",
+      headers: as(org.report),
+    });
+    expect(ackRes.status).toBe(404);
 
     // Fetch acknowledgements
-    const listAckRes = await dummyApp.request(
+    const listAckRes = await app.request(
       `/v1/documents/${docId}/acknowledgements`,
       {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-        },
+        headers: as(org.admin),
       },
     );
     // Unknown documents are 404 now that receipts are scoped to the document.
-    expect([200, 404, 500]).toContain(listAckRes.status);
+    expect(listAckRes.status).toBe(404);
   });
 });
