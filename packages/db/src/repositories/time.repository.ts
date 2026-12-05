@@ -154,13 +154,15 @@ export class TimeRepository {
    * client's instant is its idempotency key: a replay with the same type,
    * time, source and actor returns the stored event instead of adding a
    * second one. The check runs under the chain lock, so concurrent replays
-   * cannot both insert. Nothing is updated; the chain stays append-only.
+   * cannot both insert. Outside the clock window callers disable insertion,
+   * and a missing match returns null.
    */
   async appendEventOnce(
     tx: TenantTx,
     sign: TimeChainSigner,
     data: AppendEventInput & { occurredAt: Date },
-  ): Promise<{ event: TimeEventRow; created: boolean }> {
+    allowCreate: boolean,
+  ): Promise<{ event: TimeEventRow; created: boolean } | null> {
     await lockChain(tx, data.organizationId, data.employeeId);
     const existing = await tx<TimeEventRow[]>`
       SELECT ${eventColumns(tx)}
@@ -176,6 +178,7 @@ export class TimeRepository {
       LIMIT 1
     `;
     if (existing[0]) return { event: existing[0], created: false };
+    if (!allowCreate) return null;
     return { event: await this.appendEvent(tx, sign, data), created: true };
   }
 
