@@ -2027,7 +2027,7 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/v1/checklists/templates",
-  summary: "List checklist templates",
+  summary: "List checklist templates available for assignment",
   request: { query: ListChecklistTemplatesQuerySchema },
   responses: {
     200: {
@@ -2035,6 +2035,10 @@ registry.registerPath({
       content: {
         "application/json": { schema: z.array(ChecklistTemplateSchema) },
       },
+    },
+    403: {
+      description: "Checklist assignment access is required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });
@@ -2766,13 +2770,17 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/v1/custom-fields",
-  summary: "List custom field definitions",
+  summary: "List custom field definitions visible to the caller",
   responses: {
     200: {
       description: "List of custom field definitions",
       content: {
         "application/json": { schema: z.array(CustomFieldDefinitionSchema) },
       },
+    },
+    403: {
+      description: "Employee read access is required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });

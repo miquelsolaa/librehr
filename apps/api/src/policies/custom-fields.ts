@@ -5,6 +5,24 @@ import { canOnEmployee, type ScopedEmployee } from "./context.js";
 /** How the caller relates to the employee whose custom fields are read. */
 export type CustomFieldViewer = "admin" | "hr" | "manager" | "self";
 
+/** The strongest viewer relationship the caller can hold in the tenant. */
+export function customFieldDefinitionViewer(
+  ctx: PolicyUserContext,
+): CustomFieldViewer | null {
+  switch (permissionScope(ctx, "employee.read")) {
+    case "organization":
+      return ctx.role === "admin" ? "admin" : "hr";
+    case "reports":
+    case "department":
+    case "location":
+      return "manager";
+    case "self":
+      return "self";
+    default:
+      return null;
+  }
+}
+
 /**
  * ORG-005: who may read an employee's custom fields at all. Returns the
  * strongest relationship, or null for colleagues outside the caller's scope.
@@ -15,11 +33,9 @@ export function customFieldViewer(
   employee: ScopedEmployee,
 ): CustomFieldViewer | null {
   if (!canOnEmployee(ctx, "employee.read", employee)) return null;
-  if (permissionScope(ctx, "employee.read") === "organization") {
-    return ctx.role === "admin" ? "admin" : "hr";
-  }
-  if (employee.id === ctx.employeeId) return "self";
-  return "manager";
+  const viewer = customFieldDefinitionViewer(ctx);
+  if (viewer === "admin" || viewer === "hr") return viewer;
+  return employee.id === ctx.employeeId ? "self" : viewer;
 }
 
 const VISIBLE_TO: Record<CustomFieldVisibility, readonly CustomFieldViewer[]> =

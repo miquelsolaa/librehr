@@ -59,6 +59,12 @@ function mayRoster(user: AuthUser): boolean {
   return scope !== null && scope !== "self";
 }
 
+function requireShiftDefinitionAccess(user: AuthUser): void {
+  if (!permissionScope(roleContext(user), "time.clock")) {
+    throw new ForbiddenError({ detail: "You cannot view shift definitions" });
+  }
+}
+
 export function createShiftRoutes(sql: Sql) {
   const router = new Hono();
   const shiftRepo = new ShiftRepository();
@@ -67,6 +73,7 @@ export function createShiftRoutes(sql: Sql) {
   // 1. GET /shifts/templates - List shift templates
   router.get("/shifts/templates", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    requireShiftDefinitionAccess(user);
     const templates = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -103,6 +110,7 @@ export function createShiftRoutes(sql: Sql) {
   // 3. GET /shifts/patterns - List rotational patterns with steps
   router.get("/shifts/patterns", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    requireShiftDefinitionAccess(user);
     const patterns = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },

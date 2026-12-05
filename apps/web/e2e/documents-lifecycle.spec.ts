@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { mockRoute, seedProfile } from "./support/mock-api";
 
 test.describe("Documents & Lifecycle Management E2E (M4)", () => {
   test("renders documents repository with upload and bulk payslip actions", async ({
@@ -32,6 +33,7 @@ test.describe("Documents & Lifecycle Management E2E (M4)", () => {
   // A11Y-001: the template dialog must trap focus, close on Esc and hand
   // focus back to the button that opened it.
   test("new template dialog is keyboard operable", async ({ page }) => {
+    await seedProfile(page, { role: "admin" });
     await page.goto("/en/documents");
     await page.getByRole("button", { name: "Templates & Generation" }).click();
 
@@ -49,6 +51,20 @@ test.describe("Documents & Lifecycle Management E2E (M4)", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
+  });
+
+  test("employees do not see document template management", async ({
+    page,
+  }) => {
+    await seedProfile(page, { role: "employee" });
+    await mockRoute(page, "**/v1/documents", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await page.goto("/en/documents");
+    await expect(page.getByText("No documents found")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Templates & Generation" }),
+    ).toHaveCount(0);
   });
 
   test("renders onboarding checklist and bulk employee import view", async ({
