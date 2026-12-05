@@ -142,13 +142,12 @@ Exemption policy:
   a matrix for one, delete it from the list in the same PR.
 - **New routes are never added to the backlog.** A new authenticated route
   ships with its matrix suite. `BACKLOG_CEILING` enforces this.
-- Some backlog groups cite suites that still run on a fake SQL double
-  (`sso`, `org-self-service`, `documents-lifecycle`, ...). That coverage is
-  not RLS-backed until
-  [#296](https://github.com/miquelsolaa/librehr/issues/296) moves them to
-  the `librehr_app` pool. The report and token route smoke suite now uses
-  real organization fixtures through that role. The health suite tests
-  readiness with the same runtime role.
+- The suites migrated in [#296](https://github.com/miquelsolaa/librehr/issues/296)
+  use the `librehr_app` pool for requests that touch tenant data. The auth and
+  SSO route-contract unit tests cover HTTP validation, licence gating and
+  session response behavior with test doubles. Tenancy coverage comes from
+  the integration tests. The health suite tests readiness with the runtime
+  role.
 
 ## Pinned behaviour
 

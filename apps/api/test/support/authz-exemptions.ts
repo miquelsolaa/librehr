@@ -82,23 +82,18 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
     ],
   },
   {
-    reason:
-      "SSO configuration (sso.int.test.ts, auth-security; both still on " +
-      "fake SQL, so not RLS-backed: #296).",
+    reason: "SSO configuration (RLS-backed sso.int.test.ts).",
     issue: BACKLOG,
     routes: ["GET /v1/sso/config"],
   },
   {
-    reason:
-      "Community SSO disable fallback (sso.int.test.ts, still on fake SQL: " +
-      "#296).",
+    reason: "Community SSO disable fallback (RLS-backed sso.int.test.ts).",
     issue: BACKLOG,
     edition: "community",
     routes: ["POST /v1/sso/config/disable"],
   },
   {
-    reason:
-      "Business SSO configuration (sso.int.test.ts, still on fake SQL: #296).",
+    reason: "Business SSO configuration (RLS-backed sso.int.test.ts).",
     issue: BACKLOG,
     edition: "business",
     routes: ["POST /v1/sso/config"],
@@ -106,8 +101,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   {
     reason:
       "Organization structure: org, groups, locations, legal entities, org " +
-      "chart (location-entities, memberships, org-self-service suites; " +
-      "org-self-service is still on fake SQL: #296).",
+      "chart (location-entities, memberships, org-self-service suites).",
     issue: BACKLOG,
     routes: [
       "GET /v1/org",
@@ -144,8 +138,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   {
     reason:
       "People self-service data: custom-field values and emergency contacts " +
-      "(self-service-scope, employees-scope, org-self-service suites; " +
-      "org-self-service is still on fake SQL: #296).",
+      "(self-service-scope, employees-scope, org-self-service suites).",
     issue: BACKLOG,
     routes: [
       "GET /v1/people/:id/custom-fields",
@@ -213,8 +206,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   {
     reason:
       "Document reads, acknowledgement, deletion and template rendering " +
-      "(documents-scope, documents-lifecycle suites; documents-lifecycle " +
-      "is still on fake SQL: #296).",
+      "(documents-scope and documents-lifecycle suites).",
     issue: BACKLOG,
     routes: [
       "GET /v1/documents",
