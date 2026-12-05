@@ -87,6 +87,33 @@ describe("approved corrections in timesheets", () => {
       foldSessions([start, newer, end, older])[0]?.netWorkedDurationMinutes,
     ).toBe(540);
   });
+  it("uses the chain sequence for events recorded in the same millisecond", () => {
+    const original = { ...end, seq: 2 };
+    const first = {
+      ...event(
+        "z-first",
+        "clock_out",
+        "2026-11-02T18:00:00Z",
+        end.recordedAt,
+        end.id,
+      ),
+      seq: 3,
+    };
+    const latest = {
+      ...event(
+        "a-latest",
+        "clock_out",
+        "2026-11-02T17:00:00Z",
+        end.recordedAt,
+        end.id,
+      ),
+      seq: 4,
+    };
+    expect(
+      foldSessions([start, first, latest, original])[0]
+        ?.netWorkedDurationMinutes,
+    ).toBe(540);
+  });
   it("keeps unreferenced manual clock-outs as added events", () => {
     const added = event(
       "added",

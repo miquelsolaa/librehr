@@ -28,6 +28,7 @@ export function foldRecordedEvents(events: readonly TimeEventRow[]) {
         "clock_in" | "clock_out" | "break_start" | "break_end" | "correction",
       occurredAt: event.occurredAt.toISOString(),
       recordedAt: event.recordedAt.toISOString(),
+      seq: event.seq,
       source: event.source as "web" | "mobile" | "kiosk" | "manual" | "import",
       actorId: event.actorId,
       ...(event.refEventId ? { refEventId: event.refEventId } : {}),

@@ -54,14 +54,19 @@ export function resolveCorrections(events: readonly TimeEvent[]): TimeEvent[] {
   for (const event of events) {
     const { root, eventType } = resolve(event);
     const previous = selected.get(root);
-    if (
-      !previous ||
-      Date.parse(event.recordedAt) > Date.parse(previous.recordedAt) ||
-      (Date.parse(event.recordedAt) === Date.parse(previous.recordedAt) &&
-        event.id > previous.id)
-    ) {
+    if (!previous || compareRecordingOrder(event, previous) > 0) {
       selected.set(root, { ...event, eventType });
     }
   }
   return [...selected.values()];
+}
+
+function compareRecordingOrder(event: TimeEvent, previous: TimeEvent): number {
+  const byTime = Date.parse(event.recordedAt) - Date.parse(previous.recordedAt);
+  if (byTime !== 0) return byTime;
+
+  // A v2 sequence is assigned under the append lock. Legacy rows have no
+  // sequence, so retain their ID ordering and place them before v2 rows on a tie.
+  const bySequence = (event.seq ?? 0) - (previous.seq ?? 0);
+  return bySequence || Number(event.id > previous.id);
 }
