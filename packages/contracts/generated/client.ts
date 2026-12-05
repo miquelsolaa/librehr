@@ -207,7 +207,7 @@ export class LibreHrApiClient {
     this.getHeaders = options.getHeaders;
   }
 
-  private async request<T>(path: string, init?: RequestInit, asText = false): Promise<T> {
+  private async request<T>(path: string, init?: RequestInit, responseType: boolean | 'blob' = false): Promise<T> {
     const extraHeaders = this.getHeaders ? await this.getHeaders() : {};
     const res = await this.fetchFn(`${this.baseUrl}${path}`, {
       ...init,
@@ -232,7 +232,8 @@ export class LibreHrApiClient {
       throw problem;
     }
 
-    return (asText ? res.text() : res.json()) as Promise<T>;
+    if (responseType === 'blob') return res.blob() as Promise<T>;
+    return (responseType ? res.text() : res.json()) as Promise<T>;
   }
 
   async health(): Promise<{ status: string }> {
@@ -948,8 +949,15 @@ export class LibreHrApiClient {
     return this.request<ReportsSummaryResponse>(`/v1/reports/summary?${params}`);
   }
 
-  async getGestoriaExportCsv(periodYearMonth: string): Promise<string> {
-    return this.request<string>(`/v1/reports/gestoria/export?periodYearMonth=${periodYearMonth}`);
+  // RPT-002: CSV text; `columns` is the column mapping (key or key:Label, comma-separated).
+  async exportGestoriaCsv(periodYearMonth: string, columns?: string): Promise<string> {
+    const params = new URLSearchParams({ periodYearMonth, format: 'csv', ...(columns ? { columns } : {}) });
+    return this.request<string>(`/v1/reports/gestoria/export?${params}`, undefined, true);
+  }
+
+  async exportGestoriaXlsx(periodYearMonth: string, columns?: string): Promise<Blob> {
+    const params = new URLSearchParams({ periodYearMonth, format: 'xlsx', ...(columns ? { columns } : {}) });
+    return this.request<Blob>(`/v1/reports/gestoria/export?${params}`, undefined, 'blob');
   }
 
   // Personal Access Tokens (M5)

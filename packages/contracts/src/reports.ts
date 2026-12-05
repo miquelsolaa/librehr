@@ -71,7 +71,70 @@ export type HeadcountReportResponse = z.infer<
   typeof HeadcountReportResponseSchema
 >;
 
+/** RPT-002 export columns; mirrors GESTORIA_COLUMN_KEYS in core. */
+export const GestoriaColumnKeySchema = z.enum([
+  "period",
+  "nationalId",
+  "lastName",
+  "firstName",
+  "contractType",
+  "employedDays",
+  "plannedDays",
+  "workedDays",
+  "vacationDays",
+  "paidLeaveDays",
+  "sickDays",
+  "parentalDays",
+  "unpaidDays",
+  "otherDays",
+  "unpaidAbsenceDays",
+  "workedHours",
+  "expectedHours",
+  "overtimeHours",
+  "employeeId",
+]);
+export type GestoriaColumnKey = z.infer<typeof GestoriaColumnKeySchema>;
+
+/** A header label: letters, digits, spaces and `_ . - ( ) /`, 1-64 chars. */
+const GESTORIA_LABEL = /^[\p{L}\p{N} _.()/-]{1,64}$/u;
+
+/**
+ * RPT-002 column mapping: comma-separated column keys in export order, each
+ * optionally renamed with `key:Label`, e.g. `nationalId:DNI,lastName,workedDays:Dias`.
+ */
+export const GestoriaColumnsParamSchema = z
+  .string()
+  .max(2000)
+  .transform((value, ctx) => {
+    const columns: { key: GestoriaColumnKey; label?: string }[] = [];
+    for (const part of value.split(",")) {
+      const [rawKey = "", ...rest] = part.split(":");
+      const key = GestoriaColumnKeySchema.safeParse(rawKey.trim());
+      const label = rest.length ? rest.join(":").trim() : undefined;
+      if (
+        !key.success ||
+        (label !== undefined && !GESTORIA_LABEL.test(label))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Unknown column or invalid label",
+        });
+        return z.NEVER;
+      }
+      if (columns.some((column) => column.key === key.data)) {
+        ctx.addIssue({ code: "custom", message: "Duplicate column" });
+        return z.NEVER;
+      }
+      columns.push(
+        label === undefined ? { key: key.data } : { key: key.data, label },
+      );
+    }
+    return columns;
+  });
+
 export const GestoriaExportQuerySchema = z.object({
-  periodYearMonth: z.string().regex(/^\d{4}-\d{2}$/), // YYYY-MM
+  periodYearMonth: z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/), // YYYY-MM
+  format: z.enum(["csv", "xlsx"]).default("csv"),
+  columns: GestoriaColumnsParamSchema.optional(),
 });
 export type GestoriaExportQuery = z.infer<typeof GestoriaExportQuerySchema>;

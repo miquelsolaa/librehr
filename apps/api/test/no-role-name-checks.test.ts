@@ -25,7 +25,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
     count: 2,
     reason: "compares the invitation's role, not the caller's",
   },
-  "reports.ts": { count: 2, reason: "owned by the reports-docs area" },
+  "reports.ts": { count: 1, reason: "headcount route guard" },
 };
 
 function routeFiles(dir: string): string[] {

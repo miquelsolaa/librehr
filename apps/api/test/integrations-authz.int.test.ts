@@ -255,8 +255,8 @@ describe("integrations and reports authorization matrix", () => {
   });
 
   describe("RPT-002 gestoria export", () => {
-    // 503 until the source data is corrected; no rows, so no cross-tenant
-    // dimension until reports-docs restores the export.
+    // The shared fixture lacks employment rows. The successful export and
+    // cross-tenant checks use dated employments in the dedicated suite.
     describeEndpoint(get, {
       method: "GET",
       route: "/v1/reports/gestoria/export",
@@ -264,9 +264,9 @@ describe("integrations and reports authorization matrix", () => {
       allow: ["admin"],
       deny: DENIED,
       success: {
-        status: 503,
+        status: 409,
         assert: (body) =>
-          expect(body).toMatchObject({ code: "REPORT_UNAVAILABLE" }),
+          expect(body).toMatchObject({ code: "REPORT_DATA_INCOMPLETE" }),
       },
       crossTenant: [],
     });
