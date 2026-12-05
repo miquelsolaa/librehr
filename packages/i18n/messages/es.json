@@ -180,6 +180,10 @@
     "statusActive": "Activo",
     "statusOnLeave": "De baja",
     "statusTerminated": "Baja definitiva",
+    "directoryPages": "Páginas del directorio",
+    "previousPage": "Página anterior",
+    "nextPage": "Página siguiente",
+    "pageRange": "{first, number}–{last, number} de {total, number} empleados",
     "noEmployeesFound": "No se han encontrado empleados",
     "noEmployeesDescription": "Ningún empleado coincide con el criterio de búsqueda o filtros.",
     "profile": {
