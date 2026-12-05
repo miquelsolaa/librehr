@@ -159,10 +159,8 @@ import type {
   EmployeeImportValidationResponse,
   DataSubjectExportResponse,
 } from '../src/lifecycle.js';
-import type {
-  ReportsSummaryResponse,
-  HeadcountReportResponse,
-} from '../src/reports.js';
+import type { HeadcountReportResponse } from '../src/reports.js';
+import type { ReportsSummaryResponse } from '../src/reports-summary.js';
 import type {
   PersonalAccessTokenItem,
   CreatePersonalAccessToken,
@@ -945,12 +943,9 @@ export class LibreHrApiClient {
     return this.request<string>(`/v1/reports/headcount/export?${params}`, undefined, true);
   }
 
-  async getReportsSummary(params?: { periodStart?: string; periodEnd?: string }): Promise<ReportsSummaryResponse> {
-    const searchParams = new URLSearchParams();
-    if (params?.periodStart) searchParams.set('periodStart', params.periodStart);
-    if (params?.periodEnd) searchParams.set('periodEnd', params.periodEnd);
-    const qs = searchParams.toString();
-    return this.request<ReportsSummaryResponse>(`/v1/reports/summary${qs ? '?' + qs : ''}`);
+  async getReportsSummary(startDate: string, endDate: string): Promise<ReportsSummaryResponse> {
+    const params = new URLSearchParams({ startDate, endDate });
+    return this.request<ReportsSummaryResponse>(`/v1/reports/summary?${params}`);
   }
 
   async getGestoriaExportCsv(periodYearMonth: string): Promise<string> {

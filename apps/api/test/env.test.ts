@@ -71,6 +71,17 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     ).toContain("API_RATE_LIMIT_USER_PER_MIN");
   });
 
+  it("defaults the report suppression threshold to 5 and rejects nonsense", () => {
+    expect(loadEnv({ NODE_ENV: "development" }).REPORT_MIN_GROUP_SIZE).toBe(5);
+    expect(
+      loadEnv({ NODE_ENV: "development", REPORT_MIN_GROUP_SIZE: "10" })
+        .REPORT_MIN_GROUP_SIZE,
+    ).toBe(10);
+    expect(
+      errorMessage(() => loadEnv({ REPORT_MIN_GROUP_SIZE: "0" })),
+    ).toContain("REPORT_MIN_GROUP_SIZE");
+  });
+
   it("accepts strong, explicit values in production", () => {
     const env = loadEnv(strongProdEnv);
     expect(env.NODE_ENV).toBe("production");

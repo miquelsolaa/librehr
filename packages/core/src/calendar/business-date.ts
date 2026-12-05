@@ -57,6 +57,18 @@ export function addDays(date: string, days: number): string {
 }
 
 /**
+ * Number of calendar days in an inclusive ISO date range.
+ *
+ * @example
+ * inclusiveDayCount("2028-02-28", "2028-03-01"); // => 3
+ */
+export function inclusiveDayCount(startDate: string, endDate: string): number {
+  const start = Temporal.PlainDate.from(startDate);
+  const end = Temporal.PlainDate.from(endDate);
+  return Math.max(0, start.until(end).days + 1);
+}
+
+/**
  * Every ISO date from `startDate` to `endDate`, both included. Empty when the
  * range is reversed.
  *

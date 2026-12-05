@@ -89,16 +89,20 @@ describe("Milestone M5 API Integration Tests (RPT-001, RPT-002, ADM-006, LEA-009
     expect(res.status).toBe(401);
   });
 
-  it("does not expose unreliable summary figures to authenticated users", async () => {
+  it("serves the summary to admins only", async () => {
     const dummyApp = db
       ? app
       : createApp({ sql: {} as unknown as Sql, authPort });
-    for (const token of [adminToken, staffToken]) {
-      const res = await dummyApp.request("/v1/reports/summary", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      expect(res.status).toBe(503);
-    }
+    const path = "/v1/reports/summary?startDate=2026-03-01&endDate=2026-03-31";
+    const staff = await dummyApp.request(path, {
+      headers: { Authorization: `Bearer ${staffToken}` },
+    });
+    expect(staff.status).toBe(403);
+    if (!db) return;
+    const admin = await dummyApp.request(path, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(admin.status).toBe(200);
   });
 
   it("does not generate exports from placeholder payroll inputs", async () => {

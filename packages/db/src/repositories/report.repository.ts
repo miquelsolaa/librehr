@@ -11,19 +11,58 @@ export interface HeadcountBreakdownLinkRow {
   allocationPercent: number | null;
 }
 
+/**
+ * RPT-001/RPT-002: an approved leave request overlapping a period, with its
+ * leave type's code and paid flag only. Notes and decision reasons are never
+ * read: reports aggregate coarse categories, not reasons.
+ */
+export interface ApprovedAbsenceRow {
+  employeeId: string;
+  startDate: string;
+  endDate: string;
+  halfDayStart: boolean;
+  halfDayEnd: boolean;
+  leaveTypeCode: string;
+  leaveTypeIsPaid: boolean;
+}
+
 export class ReportRepository {
+  async getApprovedAbsences(
+    tx: TenantTx,
+    startDate: string,
+    endDate: string,
+  ): Promise<ApprovedAbsenceRow[]> {
+    const orgId = tx.__tenantContext.organizationId;
+    return tx<ApprovedAbsenceRow[]>`
+      SELECT r.employee_id AS "employeeId",
+             r.start_date::text AS "startDate", r.end_date::text AS "endDate",
+             r.half_day_start AS "halfDayStart", r.half_day_end AS "halfDayEnd",
+             t.code AS "leaveTypeCode", t.is_paid AS "leaveTypeIsPaid"
+      FROM leave_requests r
+      JOIN leave_types t
+        ON t.id = r.leave_type_id AND t.organization_id = r.organization_id
+      WHERE r.organization_id = ${orgId}
+        AND r.status = 'approved'
+        AND r.start_date <= ${endDate}::date
+        AND r.end_date >= ${startDate}::date
+      ORDER BY r.employee_id, r.start_date
+    `;
+  }
+
   async getHeadcountSource(tx: TenantTx): Promise<
     {
       id: string;
       startDate: string | null;
       endDate: string | null;
       terminationDate: string | null;
+      terminationReason: string | null;
       status: string;
       employmentCount: number;
     }[]
   > {
     return tx`
       SELECT e.id, e.status, e.termination_date::text AS "terminationDate",
+             e.termination_reason AS "terminationReason",
              MIN(emp.start_date)::text AS "startDate",
              MIN(emp.end_date)::text AS "endDate",
              COUNT(emp.id)::int AS "employmentCount"

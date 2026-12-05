@@ -39,9 +39,8 @@ DOC-001..005, ONB-001..002, EMP-006, ADM-004/005.
 
 RPT-001/002, AUTH-003/004, LEA-007..009, TIM-002, ADM-006, performance audits, docs ca/es/en, compliance review.
 
-- **Exit Status:** Partial. Headcount report (`/reports`) for administrators, by date range and optionally by department or by project and area; Personal Access Tokens with SHA-256 hashing and API authentication (`/settings/tokens`); iCalendar `.ics` feed (`/v1/calendar/feed.ics`); background tamper-evident audit hash verification job (`TIM-002`); TOTP two-factor authentication (`AUTH-003`); OIDC SSO (`AUTH-004`, Business edition).
+- **Exit Status:** Partial. Headcount report (`/reports`) for administrators, by date range and optionally by department or by project and area; HR summary API (`GET /v1/reports/summary`: turnover, absence rate by coarse category and department with small-group suppression, overtime against the schedule); Personal Access Tokens with SHA-256 hashing and API authentication (`/settings/tokens`); iCalendar `.ics` feed (`/v1/calendar/feed.ics`); background tamper-evident audit hash verification job (`TIM-002`); TOTP two-factor authentication (`AUTH-003`); OIDC SSO (`AUTH-004`, Business edition).
 - **Open items:**
-  - Turnover, absence and overtime reports (RPT-001): the summary endpoint answers 503 `REPORT_UNAVAILABLE`.
   - Gestoría payroll export (RPT-002): the export endpoint answers 503 `REPORT_UNAVAILABLE`.
   - User guide in ca/es/en (PRD section 8, Docs): not written. `docs/` holds the admin, self-hosting and contributor guides only.
   - v1.0 release candidate: none yet. The version is `0.1.0` and no release has been tagged. How a release is cut is in [docs/guides/releasing.md](docs/guides/releasing.md).

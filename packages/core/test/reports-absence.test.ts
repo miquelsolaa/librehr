@@ -7,6 +7,7 @@ import {
   addDays,
   calculateWorkingDays,
   monthPeriod,
+  plannedWorkingDates,
   summarizeAbsences,
 } from "../src/index.js";
 
@@ -169,6 +170,38 @@ describe("absenceDaysByDate (RPT-001, RPT-002)", () => {
         },
       ),
     );
+  });
+});
+
+describe("plannedWorkingDates (RPT-001)", () => {
+  it("keeps working days while employed, minus holidays", () => {
+    expect(
+      plannedWorkingDates({
+        startDate: "2026-03-02",
+        endDate: "2026-03-13",
+        holidays: ["2026-03-12"],
+        employmentPeriods: [
+          { start: "2026-03-01", end: "2026-03-04" },
+          { start: "2026-03-11", end: null },
+        ],
+      }),
+    ).toEqual([
+      "2026-03-02",
+      "2026-03-03",
+      "2026-03-04",
+      "2026-03-11",
+      "2026-03-13",
+    ]);
+  });
+
+  it("treats unknown employment as employed every day", () => {
+    expect(
+      plannedWorkingDates({
+        startDate: "2026-03-07",
+        endDate: "2026-03-09",
+        employmentPeriods: null,
+      }),
+    ).toEqual(["2026-03-09"]);
   });
 });
 
