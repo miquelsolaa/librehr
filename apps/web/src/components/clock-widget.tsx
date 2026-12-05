@@ -8,6 +8,7 @@ import {
   useClockStatus,
   type ClockEventType,
 } from "@/components/clock-status-provider";
+import { OfflineClockNotice } from "@/components/offline-clock-notice";
 
 const TICK_MS = 30_000;
 
@@ -87,13 +88,9 @@ export function ClockWidget({
 }: ClockWidgetProps) {
   const t = useTranslations("timeTracking");
   const locale = useLocale();
-  const { status, lastEvent, loading, error, pending, refresh, act } =
+  const { status, since, loading, error, pending, refresh, act } =
     useClockStatus();
 
-  const since =
-    status && status !== "clocked_out" && lastEvent
-      ? lastEvent.occurredAt
-      : null;
   const now = useNow(since !== null);
   const compact = density === "compact";
 
@@ -250,6 +247,7 @@ export function ClockWidget({
             </span>
           )}
         </div>
+        <OfflineClockNotice compact />
         {actions}
       </div>
     );
@@ -270,6 +268,7 @@ export function ClockWidget({
           )}
         </div>
         {actions}
+        <OfflineClockNotice />
       </div>
     </div>
   );

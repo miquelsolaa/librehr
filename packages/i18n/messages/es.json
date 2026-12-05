@@ -745,6 +745,11 @@
     }
   },
   "timeTracking": {
+    "offlineCorrectionReason": "Fichaje registrado sin conexión en el dispositivo de la persona empleada; la hora propuesta es la del dispositivo.",
+    "offlinePending": "{count, plural, one {# fichaje está guardado en este dispositivo y se enviará cuando vuelvas a tener conexión.} other {# fichajes están guardados en este dispositivo y se enviarán cuando vuelvas a tener conexión.}}",
+    "offlineSyncing": "{count, plural, one {Enviando # fichaje guardado…} other {Enviando # fichajes guardados…}}",
+    "offlineRefused": "{count, plural, one {No se ha podido enviar # fichaje guardado. Sigue en este dispositivo.} other {No se han podido enviar # fichajes guardados. Siguen en este dispositivo.}}",
+    "offlineBadge": "{count, plural, one {# pendiente} other {# pendientes}}",
     "scheduleNotConfigured": "Pide a una persona administradora que configure un horario para cada día de este periodo.",
     "exportUnavailable": "No se ha podido generar la exportación. Inténtalo de nuevo.",
     "statusUnavailable": "Estado del fichaje no disponible",

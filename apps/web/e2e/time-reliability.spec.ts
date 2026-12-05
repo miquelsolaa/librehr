@@ -51,8 +51,10 @@ test("failed clock action removes controls until status is checked again", async
   await mockRoute(page, "**/v1/time/current-status", async (route) => {
     return route.fulfill({ json: { status: "clocked_out" } });
   });
+  // A refusal, not an unreachable API: 502-504 are queued and resent
+  // (offline-clock-queue.spec.ts).
   await mockRoute(page, "**/v1/time/clock", async (route) => {
-    return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ status: 500, json: {} });
   });
   await page.goto("/en/time");
   await page.getByRole("button", { name: "Clock In" }).click();

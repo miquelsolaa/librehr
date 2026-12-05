@@ -134,7 +134,14 @@ Clock actions append `time_events` with server time. A session is derived by fol
 
 ### 7.3 Offline clock events (PWA)
 
-Client queues events with a client UUID and local timestamp; on reconnect, sends them with `clientEventId` (idempotency). The server records `recorded_at` (server) and keeps `claimed_occurred_at`; if skew exceeds a threshold, the event is flagged for review. Offline queue never fabricates server time.
+An open time-tracking session can save clock actions in IndexedDB when the
+connection drops. The queue holds the device timestamp, event type and
+account identifiers. The server verifies that the queued account matches the
+current session. It records a new direct punch only within the configured
+clock window. Exact retries return the stored event, and unmatched punches
+outside the window go through the correction approval flow. Reconnect or
+retry from the same account to send the queue. Opening the application from
+scratch still requires a connection.
 
 ### 7.4 Exports
 

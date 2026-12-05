@@ -3127,6 +3127,24 @@
             "type": "string",
             "format": "date-time"
           },
+          "expectedActor": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "organizationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "userId",
+              "organizationId"
+            ],
+            "additionalProperties": false
+          },
           "notes": {
             "type": "string",
             "maxLength": 500
@@ -3429,6 +3447,24 @@
           "refEventId": {
             "type": "string",
             "format": "uuid"
+          },
+          "expectedActor": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "organizationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "userId",
+              "organizationId"
+            ],
+            "additionalProperties": false
           },
           "proposedEventType": {
             "type": "string",

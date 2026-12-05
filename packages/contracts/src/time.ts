@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { storableText } from "./common.js";
+import { ClockActionActorSchema } from "./clock-request.js";
+export * from "./clock-request.js";
 import { TimeCorrectionStatusSchema } from "./time-queries.js";
 import { TimesheetClosureInfoSchema } from "./time-closures.js";
 
@@ -49,26 +51,6 @@ export const CreateScheduleAssignmentSchema = z.object({
 export type CreateScheduleAssignment = z.infer<
   typeof CreateScheduleAssignmentSchema
 >;
-
-/**
- * Direct clock request. The event source is set by the server from the route,
- * never from the body, and `occurredAt`, when given, must be within the
- * server's clock tolerance; older punches go through a correction (TIM-003).
- * A request with `occurredAt` is idempotent: replaying the same type and
- * instant answers 200 with the stored event instead of 201 with a new one,
- * even after the clock tolerance window, so an offline queue can resend a
- * punch whose response it never saw.
- * Strict, so a client that sends `source` is told so instead of being
- * silently ignored.
- */
-export const ClockRequestSchema = z
-  .object({
-    eventType: z.enum(["clock_in", "clock_out", "break_start", "break_end"]),
-    occurredAt: z.string().datetime().optional(),
-    notes: storableText(z.string().max(500)).optional(),
-  })
-  .strict();
-export type ClockRequest = z.infer<typeof ClockRequestSchema>;
 
 export const KioskClockRequestSchema = z.object({
   identifier: z.string().min(1, "Identifier is required"),
@@ -166,6 +148,7 @@ export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
 export const CreateTimeCorrectionSchema = z
   .object({
     refEventId: z.guid().optional(),
+    expectedActor: ClockActionActorSchema.optional(),
     proposedEventType: TimeEventTypeSchema,
     proposedOccurredAt: z.string().datetime(),
     reason: storableText(

@@ -171,6 +171,29 @@ describe("idempotent replay of client-dated punches (TIM-001, TIM-003)", () => {
     });
   });
 
+  it("refuses a replay if the active account differs from the tap's owner", async () => {
+    const expectedActor = { userId: a.report.id, organizationId: a.orgId };
+    const occurredAt = new Date().toISOString();
+    const punch = { eventType: "clock_in", occurredAt, expectedActor };
+    const correction = {
+      proposedEventType: "clock_in",
+      proposedOccurredAt: occurredAt,
+      reason: "Recorded while offline",
+      expectedActor,
+    };
+
+    for (const otherUser of [a.peer, b.report]) {
+      const before = await chainOf(otherUser.employeeId);
+      const clock = await post("/time/clock", punch, otherUser);
+      const request = await post("/time/corrections", correction, otherUser);
+      expect(clock.status).toBe(403);
+      expect(request.status).toBe(403);
+      expect(await chainOf(otherUser.employeeId)).toEqual(before);
+    }
+    const original = await post("/time/clock", punch, a.report);
+    expect(original.status).toBe(201);
+  });
+
   describe("correction requests", () => {
     const offlinePunch = {
       proposedEventType: "clock_in",
