@@ -144,6 +144,8 @@ import type { PendingApprovals } from '../src/approvals.js';
 import type {
   DocumentItem,
   CreateDocumentRequest,
+  ReplaceDocumentRequest,
+  DocumentVersionItem,
   BulkPayslipReport,
   BulkPayslipUploadRequest,
   DocumentTemplate,
@@ -867,6 +869,24 @@ export class LibreHrApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async replaceDocument(id: string, data: ReplaceDocumentRequest): Promise<DocumentItem> {
+    return this.request<DocumentItem>(`/v1/documents/${id}/versions`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async listDocumentVersions(id: string): Promise<DocumentVersionItem[]> {
+    return this.request<DocumentVersionItem[]>(`/v1/documents/${id}/versions`);
+  }
+
+  async downloadDocumentVersion(
+    id: string,
+    versionNumber: number,
+  ): Promise<{ id: string; versionNumber: number; filename: string; mimeType: string; sizeBytes: number; fileDataBase64: string }> {
+    return this.request(`/v1/documents/${id}/versions/${versionNumber}/download`);
   }
 
   async deleteDocument(id: string): Promise<{ success: boolean }> {

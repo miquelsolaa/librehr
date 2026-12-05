@@ -364,6 +364,7 @@ export function createDocumentRoutes(
       );
     }
 
+    c.header("Cache-Control", "no-store");
     return c.json({
       id: doc.id,
       filename: doc.latestFilename,

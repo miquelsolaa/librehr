@@ -65,6 +65,7 @@ import type { TwoFactorConfigInput } from "./lib/two-factor-config.js";
 import type { EmailVerificationOptions } from "./lib/email-verification.js";
 import { createScheduleRoutes } from "./routes/schedules.js";
 import { createDocumentRoutes } from "./routes/documents.js";
+import { createDocumentVersionRoutes } from "./routes/document-versions.js";
 import { createChecklistRoutes } from "./routes/checklists.js";
 import { createEmployeeImportRoutes } from "./routes/employee-import.js";
 import { createDsrRoutes } from "./routes/dsr.js";
@@ -434,13 +435,18 @@ export function createApp(deps: AppDependencies) {
 
   // M4 & M5 Modules
   const storagePort = deps.storagePort ?? new LocalStorageAdapter();
+  const documentOptions = {
+    ...limited,
+    rateLimits: limits.documents,
+    malwareScanner: deps.malwareScanner ?? new NoopMalwareScanner(),
+  };
   app.route(
     "/v1",
-    createDocumentRoutes(deps.sql, storagePort, {
-      ...limited,
-      rateLimits: limits.documents,
-      malwareScanner: deps.malwareScanner ?? new NoopMalwareScanner(),
-    }),
+    createDocumentRoutes(deps.sql, storagePort, documentOptions),
+  );
+  app.route(
+    "/v1",
+    createDocumentVersionRoutes(deps.sql, storagePort, documentOptions),
   );
   app.route("/v1", createChecklistRoutes(deps.sql));
   app.route(

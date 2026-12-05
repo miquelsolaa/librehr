@@ -150,6 +150,8 @@ import {
   BulkPayslipReportSchema,
   BulkPayslipUploadRequestSchema,
   ListDocumentsQuerySchema,
+  ReplaceDocumentRequestSchema,
+  DocumentVersionItemSchema,
 } from "../src/documents.js";
 import {
   ChecklistTemplateSchema,
@@ -1874,6 +1876,111 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: "post",
+  path: "/v1/documents/{id}/versions",
+  summary: "Replace a document's file with a new version (DOC-001)",
+  description:
+    "Adds a version; earlier versions and their files are kept. Needs organization-scoped document.write.",
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: ReplaceDocumentRequestSchema },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "New version stored; the document with its latest version",
+      content: { "application/json": { schema: DocumentItemSchema } },
+    },
+    400: {
+      description:
+        "Invalid base64 (INVALID_BASE64) or file size/name (FILE_VALIDATION_ERROR)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Not allowed to replace documents (FORBIDDEN)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description:
+        "Unknown, deleted or other-organization document; nothing is stored",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    415: {
+      description:
+        "File type not allowed or content mismatch (UNSUPPORTED_MEDIA_TYPE)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    422: {
+      description:
+        "Invalid payload, or the malware scan flagged the file (MALWARE_DETECTED)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    503: {
+      description:
+        "The malware scan gave no verdict (MALWARE_SCAN_UNAVAILABLE)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/documents/{id}/versions",
+  summary: "List a document's versions, newest first (DOC-001)",
+  description: "HR/admin only (organization-scoped document.write).",
+  responses: {
+    200: {
+      description: "Versions",
+      content: {
+        "application/json": { schema: z.array(DocumentVersionItemSchema) },
+      },
+    },
+    403: {
+      description: "Not allowed to see the history (FORBIDDEN)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "Unknown, deleted or other-organization document",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/documents/{id}/versions/{versionNumber}/download",
+  summary: "Download one version of a document (DOC-001)",
+  description: "HR/admin only (organization-scoped document.write); audited.",
+  responses: {
+    200: {
+      description: "Decrypted file of that version",
+      content: {
+        "application/json": {
+          schema: z.object({
+            id: z.guid(),
+            versionNumber: z.number().int(),
+            filename: z.string(),
+            mimeType: z.string(),
+            sizeBytes: z.number().int(),
+            fileDataBase64: z.string(),
+          }),
+        },
+      },
+    },
+    403: {
+      description: "Not allowed to see the history (FORBIDDEN)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "Unknown document or version",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
   method: "delete",
   path: "/v1/documents/{id}",
   summary: "Soft delete a document",
@@ -3089,6 +3196,8 @@ import type { PendingApprovals } from '../src/approvals.js';
 import type {
   DocumentItem,
   CreateDocumentRequest,
+  ReplaceDocumentRequest,
+  DocumentVersionItem,
   BulkPayslipReport,
   BulkPayslipUploadRequest,
   DocumentTemplate,
@@ -3812,6 +3921,24 @@ export class LibreHrApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async replaceDocument(id: string, data: ReplaceDocumentRequest): Promise<DocumentItem> {
+    return this.request<DocumentItem>(\`/v1/documents/\${id}/versions\`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async listDocumentVersions(id: string): Promise<DocumentVersionItem[]> {
+    return this.request<DocumentVersionItem[]>(\`/v1/documents/\${id}/versions\`);
+  }
+
+  async downloadDocumentVersion(
+    id: string,
+    versionNumber: number,
+  ): Promise<{ id: string; versionNumber: number; filename: string; mimeType: string; sizeBytes: number; fileDataBase64: string }> {
+    return this.request(\`/v1/documents/\${id}/versions/\${versionNumber}/download\`);
   }
 
   async deleteDocument(id: string): Promise<{ success: boolean }> {

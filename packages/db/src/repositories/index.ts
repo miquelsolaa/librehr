@@ -24,6 +24,7 @@ export * from "./time-bank.repository.js";
 export * from "./timesheet-closure.repository.js";
 export * from "./time-export.repository.js";
 export * from "./document.repository.js";
+export * from "./document-version.repository.js";
 export * from "./checklist.repository.js";
 export * from "./dsr.repository.js";
 export * from "./token.repository.js";

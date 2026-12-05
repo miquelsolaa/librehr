@@ -462,6 +462,14 @@ A bulk payslip request takes at most 100 files. Each file goes through the same 
 
 The web app applies the same size and type rules before it reads a file, so an oversized or unsupported file is refused in the browser without being sent, and it shows a specific message for each refusal the API returns (413, 415, 429 and file validation errors). For bulk payslips it splits the selected files into several requests, each within the 100-file and 50 MiB limits; the limits it uses come from `@librehr/contracts`, the same package the API reads them from.
 
+Administrators can upload a replacement through `POST /v1/documents/{id}/versions`.
+The file passes the same format validation, scan hook and storage encryption
+as a new upload. The regular document download serves the latest version.
+Administrators can list and download previous versions through the version
+API. Replacement and download events are audited with the version number.
+Soft-deleting the document hides every version while retention policy still
+applies.
+
 ### Request logs
 
 The API writes one JSON line per request to stdout (pino; set the level with `LOG_LEVEL`). Each line carries the request id, method, status, duration and the **route template** the request matched, for example `/v1/invitations/:token`, never the raw path: path parameters can be bearer credentials (the invitation token) or record ids. A request that matched no route is logged with the path `unmatched`. Unexpected 500 errors are logged the same way, with only the error class and driver code. As a second safeguard the logger censors any field named `authorization`, `cookie`, `token` or `password` (top level or one level down) as `[redacted]`.
