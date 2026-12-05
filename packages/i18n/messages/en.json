@@ -332,6 +332,38 @@
     "sunday": "Sunday",
     "linkDescription": "Configure weekly hours and rest for an employee."
   },
+  "retention": {
+    "title": "Retention",
+    "description": "Set retention periods and review the last report.",
+    "periods": "Retention periods",
+    "defaultDays": "Default {days} days.",
+    "minimumDays": "Minimum {days} days.",
+    "periodLocked": "This period is locked while enforcement is configured.",
+    "loading": "Loading retention settings…",
+    "loadError": "Could not load retention settings.",
+    "forbidden": "Only administrators can view retention settings.",
+    "retry": "Try again",
+    "saving": "Saving…",
+    "save": "Save periods",
+    "saved": "Retention periods saved.",
+    "saveError": "Could not save the retention periods. Try again.",
+    "lastRun": "Last run",
+    "reportOnly": "Report only",
+    "enforcementRun": "Enforcement run",
+    "eligible": "{count, number} eligible",
+    "heldBack": "{count, number} held back",
+    "affected": "{count, number} affected",
+    "noReport": "No retention report has run yet.",
+    "categories": {
+      "time_records": "Working-time records",
+      "leave_records": "Leave records",
+      "audit_log": "Audit log",
+      "deleted_documents": "Soft-deleted documents",
+      "statutory_documents": "Statutory documents",
+      "notifications": "Notifications",
+      "invitations": "Invitations"
+    }
+  },
   "settings": {
     "coverageLabel": "Minimum presence (%)",
     "coverageUnconfigured": "Coverage not configured",

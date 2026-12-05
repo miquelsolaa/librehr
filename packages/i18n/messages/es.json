@@ -332,6 +332,38 @@
     "sunday": "domingo",
     "linkDescription": "Configura las horas semanales y el descanso de una persona."
   },
+  "retention": {
+    "title": "Conservación de datos",
+    "description": "Configura los plazos de conservación y consulta el último informe.",
+    "periods": "Plazos de conservación",
+    "defaultDays": "Por defecto, {days} días.",
+    "minimumDays": "Mínimo de {days} días.",
+    "periodLocked": "Este plazo está bloqueado mientras la ejecución esté configurada.",
+    "loading": "Cargando los ajustes de conservación…",
+    "loadError": "No se han podido cargar los ajustes de conservación.",
+    "forbidden": "Solo los administradores pueden consultar los ajustes de conservación.",
+    "retry": "Volver a intentar",
+    "saving": "Guardando…",
+    "save": "Guardar plazos",
+    "saved": "Plazos de conservación guardados.",
+    "saveError": "No se han podido guardar los plazos de conservación. Vuelve a intentarlo.",
+    "lastRun": "Última ejecución",
+    "reportOnly": "Solo informe",
+    "enforcementRun": "Ejecución con aplicación",
+    "eligible": "{count, number} elegibles",
+    "heldBack": "{count, number} preservados",
+    "affected": "{count, number} afectados",
+    "noReport": "Todavía no se ha generado ningún informe de conservación.",
+    "categories": {
+      "time_records": "Registros de jornada",
+      "leave_records": "Registros de permisos",
+      "audit_log": "Registro de auditoría",
+      "deleted_documents": "Documentos eliminados",
+      "statutory_documents": "Documentos de conservación obligatoria",
+      "notifications": "Notificaciones",
+      "invitations": "Invitaciones"
+    }
+  },
   "settings": {
     "coverageLabel": "Presencia mínima (%)",
     "coverageUnconfigured": "Cobertura sin configurar",

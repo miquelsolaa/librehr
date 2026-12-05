@@ -17,6 +17,11 @@ the jobs that are due in its local time:
 | `retention.enforce`  | each day   | that day has ended                        | `{ organizationId, runDate }`                         |
 | `leave.accrue`       | each month | the month's last day has ended            | `{ organizationId, runDate }` (last day of the month) |
 
+Administrators can open **Settings → Retention** to review the last run and
+set the periods used for subsequent reporting. The audit entry records
+period changes. The worker's enforcement controls remain separate and
+subject to the compliance review in [COMPLIANCE.md](../../COMPLIANCE.md).
+
 When `retention.enforce` is scheduled, each tick also enqueues the
 instance-wide `retention.sweep-global` (`{ runDate }`, the current UTC day)
 once per UTC day, not per organization. It deletes password reset links older

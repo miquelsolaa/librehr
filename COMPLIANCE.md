@@ -106,6 +106,12 @@ per category and its enforcement switch (migration 0053); a missing row means
 the default in `packages/core/src/retention`, not enforced. Only the
 time-records floor is law, and it is enforced by a database CHECK.
 
+Administrators can use **Settings → Retention** to configure reporting
+periods and review the most recent run. Updates record the category and its
+previous and new periods in `organization.retention_updated`. The time-record
+floor stays enforced by the database. Periods with enforcement already
+configured are locked in the page and API while counsel review is pending.
+
 | Category              | Default (days)               | Measured from                       | Legal floor         | Enforcement                                                          |
 | --------------------- | ---------------------------- | ----------------------------------- | ------------------- | -------------------------------------------------------------------- |
 | `time_records`        | 1461 (4 years)               | the clock event                     | 1461 (ET art. 34.9) | report only (issue #192)                                             |

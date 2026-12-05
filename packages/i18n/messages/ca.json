@@ -332,6 +332,38 @@
     "sunday": "diumenge",
     "linkDescription": "Configura les hores setmanals i el descans d’una persona."
   },
+  "retention": {
+    "title": "Conservació de dades",
+    "description": "Configura els terminis de conservació i consulta l'últim informe.",
+    "periods": "Terminis de conservació",
+    "defaultDays": "Per defecte, {days} dies.",
+    "minimumDays": "Mínim de {days} dies.",
+    "periodLocked": "Aquest termini està bloquejat mentre l'aplicació estigui configurada.",
+    "loading": "S'estan carregant els ajustos de conservació…",
+    "loadError": "No s'han pogut carregar els ajustos de conservació.",
+    "forbidden": "Només els administradors poden consultar els ajustos de conservació.",
+    "retry": "Torna-ho a provar",
+    "saving": "S'està desant…",
+    "save": "Desa els terminis",
+    "saved": "Terminis de conservació desats.",
+    "saveError": "No s'han pogut desar els terminis de conservació. Torna-ho a provar.",
+    "lastRun": "Última execució",
+    "reportOnly": "Només informe",
+    "enforcementRun": "Execució amb aplicació",
+    "eligible": "{count, number} elegibles",
+    "heldBack": "{count, number} preservats",
+    "affected": "{count, number} afectats",
+    "noReport": "Encara no s'ha generat cap informe de conservació.",
+    "categories": {
+      "time_records": "Registres de jornada",
+      "leave_records": "Registres de permisos",
+      "audit_log": "Registre d'auditoria",
+      "deleted_documents": "Documents suprimits",
+      "statutory_documents": "Documents de conservació obligatòria",
+      "notifications": "Notificacions",
+      "invitations": "Invitacions"
+    }
+  },
   "settings": {
     "coverageLabel": "Presència mínima (%)",
     "coverageUnconfigured": "Cobertura sense configurar",

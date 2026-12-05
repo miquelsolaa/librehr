@@ -65,6 +65,24 @@ export class RetentionRepository {
     `;
   }
 
+  /** Changes a reporting period and returns its previous override. */
+  async setReportingPeriod(
+    tx: TenantTx,
+    data: { category: string; retentionDays: number; actorId: string },
+  ): Promise<{ previousDays: number | null } | null> {
+    const [row] = await tx<{ previousDays: number | null }[]>`
+      INSERT INTO retention_policies (organization_id, category, retention_days, updated_by)
+      VALUES (${tx.__tenantContext.organizationId}, ${data.category}, ${data.retentionDays}, ${data.actorId})
+      ON CONFLICT (organization_id, category) DO UPDATE
+        SET retention_days = EXCLUDED.retention_days,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = now()
+        WHERE NOT retention_policies.enforcement_enabled
+      RETURNING old.retention_days AS "previousDays"
+    `;
+    return row ?? null;
+  }
+
   async countEligible(
     tx: TenantTx,
     cutoffs: RetentionCountCutoffs,
