@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { DocumentItemSchema } from "@librehr/contracts";
 import type { StoragePort } from "../src/ports/storage.js";
 import type {
   MalwareScannerPort,
@@ -261,7 +262,9 @@ describe("document versions (DOC-001)", () => {
         replace(docId, pdf("parallel two")),
       ]);
       expect(results.map((res) => res.status)).toEqual([201, 201]);
-      const rows = await Promise.all(results.map((res) => res.json()));
+      const rows = await Promise.all(
+        results.map(async (res) => DocumentItemSchema.parse(await res.json())),
+      );
       expect(
         rows.map((row) => row.latestVersionNumber).sort((a, b) => a - b),
       ).toEqual([before + 1, before + 2]);
