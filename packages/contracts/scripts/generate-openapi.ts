@@ -162,11 +162,14 @@ import {
   ListChecklistInstancesQuerySchema,
 } from "../src/lifecycle.js";
 import {
-  ReportsSummaryResponseSchema,
   HeadcountReportQuerySchema,
   HeadcountReportResponseSchema,
   GestoriaExportQuerySchema as _GestoriaExportQuerySchema,
 } from "../src/reports.js";
+import {
+  ReportsSummaryQuerySchema,
+  ReportsSummaryResponseSchema,
+} from "../src/reports-summary.js";
 import {
   PersonalAccessTokenSchema,
   CreatePersonalAccessTokenSchema,
@@ -2500,7 +2503,11 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/v1/reports/summary",
-  summary: "Get organization HR metrics (headcount, turnover, absences)",
+  summary:
+    "Get the administrator-only HR summary (turnover, absences, overtime)",
+  description:
+    "RPT-001: turnover and leavers by reason group; absence rate over planned working days (working week minus location holidays, while employed) from approved leave requests, split by coarse category and by primary department; overtime as each employee's net balance against their schedule after holidays and absence days. Departments with fewer employees than REPORT_MIN_GROUP_SIZE (default 5) have their absence figures suppressed (null), with one more department suppressed when only one would be; the category split is null for an organization below the threshold. Personal access tokens are refused.",
+  request: { query: ReportsSummaryQuerySchema },
   responses: {
     200: {
       description: "HR summary metrics",
@@ -2508,8 +2515,21 @@ registry.registerPath({
         "application/json": { schema: ReportsSummaryResponseSchema },
       },
     },
-    503: {
-      description: "Currently unavailable while source data is corrected",
+    400: {
+      description: "Invalid or unordered dates",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Not an administrator session",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description: "REPORT_DATA_INCOMPLETE: employment data is incomplete",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    422: {
+      description:
+        "REPORT_TOO_LARGE: more than 50,000 employee-days (employees × days)",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -3050,10 +3070,8 @@ import type {
   EmployeeImportValidationResponse,
   DataSubjectExportResponse,
 } from '../src/lifecycle.js';
-import type {
-  ReportsSummaryResponse,
-  HeadcountReportResponse,
-} from '../src/reports.js';
+import type { HeadcountReportResponse } from '../src/reports.js';
+import type { ReportsSummaryResponse } from '../src/reports-summary.js';
 import type {
   PersonalAccessTokenItem,
   CreatePersonalAccessToken,
@@ -3836,12 +3854,9 @@ export class LibreHrApiClient {
     return this.request<string>(\`/v1/reports/headcount/export?\${params}\`, undefined, true);
   }
 
-  async getReportsSummary(params?: { periodStart?: string; periodEnd?: string }): Promise<ReportsSummaryResponse> {
-    const searchParams = new URLSearchParams();
-    if (params?.periodStart) searchParams.set('periodStart', params.periodStart);
-    if (params?.periodEnd) searchParams.set('periodEnd', params.periodEnd);
-    const qs = searchParams.toString();
-    return this.request<ReportsSummaryResponse>(\`/v1/reports/summary\${qs ? '?' + qs : ''}\`);
+  async getReportsSummary(startDate: string, endDate: string): Promise<ReportsSummaryResponse> {
+    const params = new URLSearchParams({ startDate, endDate });
+    return this.request<ReportsSummaryResponse>(\`/v1/reports/summary?\${params}\`);
   }
 
   async getGestoriaExportCsv(periodYearMonth: string): Promise<string> {

@@ -162,6 +162,8 @@ export interface AppDependencies {
   nodeEnv?: "development" | "test" | "production" | undefined;
   /** TRUST_PROXY from the validated env (trusted reverse-proxy hops). */
   trustProxy?: number | undefined;
+  /** REPORT_MIN_GROUP_SIZE (RPT-001 absence suppression). */
+  reportMinGroupSize?: number | undefined;
   /**
    * API-wide ceiling per user and per anonymous address, from
    * API_RATE_LIMIT_USER_PER_MIN and API_RATE_LIMIT_IP_PER_MIN (index.ts).
@@ -452,6 +454,7 @@ export function createApp(deps: AppDependencies) {
     createReportRoutes(deps.sql, {
       ...limited,
       rateLimit: limits.reportExport,
+      minGroupSize: deps.reportMinGroupSize,
     }),
   );
   app.route("/v1", createTokenRoutes(deps.sql));

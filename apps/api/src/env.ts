@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { DEFAULT_REPORT_MIN_GROUP_SIZE } from "@librehr/contracts";
 import { connectsAsNonRuntimeUser, databaseUser } from "@librehr/db/db-roles";
 import {
   ENVELOPE_KEY_ID_PATTERN,
@@ -251,6 +252,18 @@ const RawEnvSchema = z
     // user and per anonymous client address; 0 turns that ceiling off.
     API_RATE_LIMIT_USER_PER_MIN: perMinuteLimit(DEFAULT_GLOBAL_USER_PER_MIN),
     API_RATE_LIMIT_IP_PER_MIN: perMinuteLimit(DEFAULT_GLOBAL_IP_PER_MIN),
+    // RPT-001: smallest department whose absence figures the HR summary
+    // shows; smaller groups are suppressed so aggregates cannot point at
+    // one person's sick or parental leave.
+    REPORT_MIN_GROUP_SIZE: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .default(DEFAULT_REPORT_MIN_GROUP_SIZE),
+    ),
     // DOC-004 document storage (local disk or S3-compatible), env-storage.ts.
     ...storageEnvShape,
   })
@@ -369,6 +382,7 @@ export interface ApiEnv {
   CORS_ORIGINS: string[];
   WEBHOOKS_ALLOW_PRIVATE: boolean;
   TRUST_PROXY: number;
+  REPORT_MIN_GROUP_SIZE: number;
   API_RATE_LIMIT_USER_PER_MIN: number;
   API_RATE_LIMIT_IP_PER_MIN: number;
   STORAGE_DRIVER: "local" | "s3";
@@ -441,6 +455,7 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     CORS_ORIGINS: parsed.CORS_ORIGINS,
     WEBHOOKS_ALLOW_PRIVATE: parsed.WEBHOOKS_ALLOW_PRIVATE,
     TRUST_PROXY: parsed.TRUST_PROXY,
+    REPORT_MIN_GROUP_SIZE: parsed.REPORT_MIN_GROUP_SIZE,
     API_RATE_LIMIT_USER_PER_MIN: parsed.API_RATE_LIMIT_USER_PER_MIN,
     API_RATE_LIMIT_IP_PER_MIN: parsed.API_RATE_LIMIT_IP_PER_MIN,
     STORAGE_DRIVER: parsed.STORAGE_DRIVER,

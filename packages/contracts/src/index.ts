@@ -21,6 +21,7 @@ export * from "./document-upload.js";
 export * from "./notifications.js";
 export * from "./lifecycle.js";
 export * from "./reports.js";
+export * from "./reports-summary.js";
 export * from "./tokens.js";
 export * from "./custom-fields.js";
 export * from "./emergency-contacts.js";
