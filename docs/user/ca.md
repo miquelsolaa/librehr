@@ -1,0 +1,34 @@
+# Guia d'ús de LibreHR
+
+[Español](es.md) · [English](en.md)
+
+Fes servir l'adreça de LibreHR que t'ha facilitat l'organització. La navegació mostra les seccions disponibles per al teu rol. Al mòbil, obre **Més** per accedir a les seccions que no caben a la barra.
+
+## Iniciar sessió
+
+Obre l'enllaç d'invitació per unir-te a l'organització. Un cop tinguis el compte, entra amb el correu de feina i la contrasenya o fes servir l'inici de sessió únic si l'organització l'ofereix. Introdueix el codi de l'aplicació d'autenticació quan se't demani. Si has perdut l'accés, utilitza l'enllaç per restablir la contrasenya a la pantalla d'inici de sessió o contacta amb l'administrador.
+
+## Registrar la jornada
+
+1. Obre **Jornada** i selecciona **Fitxar Entrada** quan comencis a treballar.
+2. Selecciona **Iniciar Pausa** quan facis una pausa i **Reanudar Jornada** quan tornis a treballar.
+3. Selecciona **Fitxar Sortida** quan acabis. Comprova l'estat després de cada acció. Si apareix un error, comprova l'estat abans de repetir l'acció.
+4. Revisa els registres de cada dia. Per corregir un fitxatge oblidat o incorrecte, obre la pàgina de correccions des de **Jornada**, indica l'hora proposada i explica el canvi. La sol·licitud queda pendent d'aprovació.
+
+## Sol·licitar vacances o permisos
+
+Obre **Vacances**, consulta el saldo del tipus de permís corresponent i selecciona **Sol·licitar Permís**. Tria el tipus i les dates. Si el formulari ho permet, pots sol·licitar mig dia. Selecciona **Enviar Sol·licitud** i consulta l'estat a la llista de les teves sol·licituds. Si et canvien els plans, fes servir l'opció de cancel·lar de la sol·licitud.
+
+El calendari de l'equip mostra les absències que pots consultar. El detall depèn de la relació que tinguis amb la persona i del teu rol.
+
+## Revisar sol·licituds
+
+Si tens permisos d'aprovació, obre **Aprovacions** per veure les sol·licituds de permís i les correccions de jornada pendents que pots resoldre. Llegeix-ne els detalls abans d'aprovar-les o rebutjar-les. Indica el motiu quan en rebutgis una. Si una altra persona ja l'ha resolt, actualitza la safata per veure què queda pendent.
+
+## Consultar documents i tasques
+
+Obre **Documents** per veure els fitxers compartits amb tu, incloses les nòmines que hi hagi pujat l'organització. A **Acollida**, si està disponible, obre la llista de tasques per consultar els terminis i actualitzar les que tinguis assignades. Fes servir la campana per veure les notificacions de sol·licituds, documents i tasques.
+
+## Administrar l'organització
+
+Fes servir **Equip** per gestionar les fitxes del personal i **Configuració** per a les invitacions, les polítiques de permisos i altres ajustos. Configura les dates d'ocupació i els horaris abans de fer servir els totals de jornada. A **Informes**, executa l'informe de plantilla per a les dates seleccionades i descarrega'n el CSV. Consulta les guies d'[allotjament propi](../guides/self-hosting.md), [horaris i cobertura](../guides/schedules-and-coverage.md) i [exportacions de jornada](../guides/time-exports.md) per configurar la instància i preparar exportacions.
