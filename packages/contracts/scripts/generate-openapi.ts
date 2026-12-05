@@ -155,6 +155,7 @@ import {
   BulkPayslipUploadRequestSchema,
   ListDocumentsQuerySchema,
   ReplaceDocumentRequestSchema,
+  DocumentDownloadSchema,
   DocumentVersionItemSchema,
 } from "../src/documents.js";
 import {
@@ -1930,6 +1931,31 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: "get",
+  path: "/v1/documents/{id}/download",
+  summary: "Download the current version of a document",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Decrypted document content",
+      content: { "application/json": { schema: DocumentDownloadSchema } },
+    },
+    401: {
+      description: "Authentication required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Document access is forbidden",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "Document or file not found",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
   method: "post",
   path: "/v1/documents/{id}/versions",
   summary: "Replace a document's file with a new version (DOC-001)",
@@ -3260,6 +3286,7 @@ import type {
   DocumentItem,
   CreateDocumentRequest,
   ReplaceDocumentRequest,
+  DocumentDownload,
   DocumentVersionItem,
   BulkPayslipReport,
   BulkPayslipUploadRequest,
@@ -3986,6 +4013,10 @@ export class LibreHrApiClient {
     });
   }
 
+  async downloadDocument(id: string): Promise<DocumentDownload> {
+    return this.request(\`/v1/documents/\${id}/download\`);
+  }
+
   async replaceDocument(id: string, data: ReplaceDocumentRequest): Promise<DocumentItem> {
     return this.request<DocumentItem>(\`/v1/documents/\${id}/versions\`, {
       method: 'POST',
@@ -3997,10 +4028,7 @@ export class LibreHrApiClient {
     return this.request<DocumentVersionItem[]>(\`/v1/documents/\${id}/versions\`);
   }
 
-  async downloadDocumentVersion(
-    id: string,
-    versionNumber: number,
-  ): Promise<{ id: string; versionNumber: number; filename: string; mimeType: string; sizeBytes: number; fileDataBase64: string }> {
+  async downloadDocumentVersion(id: string, versionNumber: number): Promise<DocumentDownload & { versionNumber: number }> {
     return this.request(\`/v1/documents/\${id}/versions/\${versionNumber}/download\`);
   }
 

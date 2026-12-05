@@ -119,6 +119,16 @@ export type BulkPayslipUploadRequest = z.infer<
   typeof BulkPayslipUploadRequestSchema
 >;
 
+/** Decrypted document data for an authorized download (DOC-001). */
+export const DocumentDownloadSchema = z.object({
+  id: z.guid(),
+  filename: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+  fileDataBase64: z.string().min(1),
+});
+export type DocumentDownload = z.infer<typeof DocumentDownloadSchema>;
+
 /** DOC-001 replace: a new version of an existing document's file. */
 export const ReplaceDocumentRequestSchema = CreateDocumentRequestSchema.pick({
   filename: true,

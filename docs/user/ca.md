@@ -27,7 +27,7 @@ Si tens permisos d'aprovació, obre **Aprovacions** per veure les sol·licituds 
 
 ## Consultar documents i tasques
 
-Obre **Documents** per veure els fitxers compartits amb tu, incloses les nòmines que hi hagi pujat l'organització. A **Acollida**, si està disponible, obre la llista de tasques per consultar els terminis i actualitzar les que tinguis assignades. Fes servir la campana per veure les notificacions de sol·licituds, documents i tasques.
+Obre **Documents** per veure els fitxers compartits amb tu, incloses les nòmines que hi hagi pujat l'organització. Selecciona **Descarrega** per desar el fitxer actual. Els administradors poden obrir l'**Historial de versions** d'un document per pujar una versió nova o descarregar-ne una d'anterior. A **Acollida**, si està disponible, obre la llista de tasques per consultar els terminis i actualitzar les que tinguis assignades. Fes servir la campana per veure les notificacions de sol·licituds, documents i tasques.
 
 ## Administrar l'organització
 

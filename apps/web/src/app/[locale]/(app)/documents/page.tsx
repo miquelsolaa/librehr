@@ -24,6 +24,8 @@ import {
   DialogTitle,
   ConfirmDialog,
 } from "@librehr/ui";
+import { DocumentFileDownload } from "@/components/document-file-download";
+import { DocumentVersionsDialog } from "@/components/document-versions-dialog";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import {
@@ -66,7 +68,7 @@ export default function DocumentsPage() {
   };
 
   const [documents, setDocuments] = React.useState<DocumentItem[]>([]);
-  const [canManageTemplates, setCanManageTemplates] = React.useState(false);
+  const [canManageDocuments, setCanManageDocuments] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<
     "signInRequired" | "loadError" | null
@@ -138,7 +140,7 @@ export default function DocumentsPage() {
 
   const fetchDocuments = React.useCallback(async () => {
     const session = getStoredSession();
-    setCanManageTemplates(
+    setCanManageDocuments(
       (ROLE_PERMISSIONS[session?.role ?? ""] ?? []).some(
         (entry) =>
           entry.permission === "document.write" &&
@@ -464,7 +466,7 @@ export default function DocumentsPage() {
               <FileSpreadsheet className="h-4 w-4 mr-1.5" />
               {t("bulkPayslips")}
             </Button>
-            {canManageTemplates && (
+            {canManageDocuments && (
               <Button
                 variant={activeTab === "templates" ? "default" : "outline"}
                 size="sm"
@@ -606,6 +608,25 @@ export default function DocumentsPage() {
                                   <span>{t("acknowledge")}</span>
                                 </Button>
                               ))}
+                            <DocumentFileDownload
+                              documentId={doc.id}
+                              title={doc.title}
+                              onError={setErrorMsg}
+                            />
+                            {canManageDocuments && (
+                              <DocumentVersionsDialog
+                                document={doc}
+                                onReplaced={(updated) =>
+                                  setDocuments((items) =>
+                                    items.map((item) =>
+                                      item.id === updated.id
+                                        ? { ...item, ...updated }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            )}
                             <Button
                               variant="ghost"
                               size="sm"

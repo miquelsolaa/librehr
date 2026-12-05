@@ -27,7 +27,7 @@ If you manage or administer approvals, open **Approvals** for pending leave and 
 
 ## Find documents and tasks
 
-Open **Documents** to see the files shared with you, including any payslips your organization has uploaded for you. In **Onboarding**, if available, open your checklist to see due dates and update tasks you own. Use the bell to check notifications about requests, documents and tasks.
+Open **Documents** to see the files shared with you, including any payslips your organization has uploaded for you. Select **Download** to save the current file. Administrators can open **Version history** for a document to upload a replacement or download an earlier version. In **Onboarding**, if available, open your checklist to see due dates and update tasks you own. Use the bell to check notifications about requests, documents and tasks.
 
 ## Administer the organization
 
