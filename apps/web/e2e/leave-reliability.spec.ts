@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import { mockRoute } from "./support/mock-api";
 
@@ -67,7 +68,21 @@ test("a failed balance request shows an error and can be retried", async ({
   await expect(page.locator("main").getByRole("alert")).toContainText(
     "load your time off",
   );
-  await page.locator("main").getByRole("button", { name: "Try again" }).click();
+  const retry = page.locator("main").getByRole("button", { name: "Try again" });
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  for (
+    let tab = 0;
+    tab < 80 &&
+    !(await retry.evaluate((element) => element === document.activeElement));
+    tab++
+  ) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "Remaining Balance" }).getByText("8 days"),
