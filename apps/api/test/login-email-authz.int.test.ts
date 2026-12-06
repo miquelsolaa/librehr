@@ -7,6 +7,7 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { hashBearerToken, TokenRepository, withTenant } from "@librehr/db";
+import { generateTotpCode, generateTotpSecret } from "@librehr/core";
 import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
 import { BetterAuthAdapter } from "../src/adapters/better-auth.js";
@@ -17,6 +18,7 @@ import { isolatedRateLimitStore } from "./support/rate-limit.js";
 
 const password = "sample-login-email-password";
 const appUrl = "https://hr.example.invalid";
+const sessionSecret = "sample-session-signing-key-with-at-least-32-characters";
 
 let base: TestDatabase;
 let db: RoleSeparatedDatabase;
@@ -35,6 +37,7 @@ beforeAll(async () => {
   app = createApp({
     sql: db.appSql,
     authPort: auth,
+    sessionSecret,
     rateLimitStore: isolatedRateLimitStore(db.appSql),
     config: { appUrl },
     mailPort: {
@@ -330,6 +333,99 @@ describe("POST /v1/me/email/confirm", () => {
       breakGlass: true,
       user: { id: user.id },
     });
+  });
+
+  async function raceConfirmation<T>(
+    user: Awaited<ReturnType<typeof account>>,
+    token: string,
+    startIssuance: () => T | Promise<T>,
+  ): Promise<T> {
+    let issuance: Promise<T> | undefined;
+    // The app-role transaction has performed the confirmation but still
+    // holds the account lock. The competing request sees pre-commit auth.
+    await db.appSql.begin(async (tx) => {
+      const [self] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      const [result] = await tx`
+        SELECT librehr_auth_confirm_login_email_change(
+          ${user.id}::uuid, ${hashBearerToken(user.session)}, ${hashBearerToken(token)}
+        ) AS outcome`;
+      expect(result?.["outcome"]).toBe("confirmed");
+      issuance = Promise.resolve(startIssuance());
+      await vi.waitFor(
+        async () => {
+          const [blocked] = await db.adminSql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          expect(blocked?.count).toBeGreaterThan(0);
+        },
+        { timeout: 5000, interval: 20 },
+      );
+    });
+    if (!issuance) throw new Error("Missing overlapping credential request");
+    return issuance;
+  }
+
+  it("refuses a password session verified before the email changed", async () => {
+    const user = await account();
+    const verified = await auth.verifyCredentials(user.email, password);
+    if (!verified) throw new Error("Missing verified login");
+    const token = await issue(user.session, "stale-session@example.invalid");
+
+    expect(
+      await raceConfirmation(user, token, () => auth.createSession(verified)),
+    ).toBeNull();
+    expect(
+      await db.adminSql`SELECT id FROM sessions WHERE user_id = ${user.id}`,
+    ).toEqual([]);
+  });
+
+  it("refuses a PAT request that passed authentication before confirmation revoked its session", async () => {
+    const user = await account();
+    const token = await issue(user.session, "stale-pat@example.invalid");
+
+    const result = await raceConfirmation(user, token, () =>
+      post(
+        "/v1/tokens",
+        { name: "stale token", scopes: ["read"] },
+        user.session,
+      ),
+    );
+    expect(result.status).toBe(401);
+    expect(
+      await db.adminSql`SELECT id FROM personal_access_tokens WHERE user_id = ${user.id}`,
+    ).toEqual([]);
+  });
+
+  it("refuses a pending password 2FA challenge after the verified login address changes", async () => {
+    const user = await account();
+    const totpSecret = generateTotpSecret();
+    await db.adminSql`UPDATE users SET two_factor_enabled = true, two_factor_secret = ${totpSecret}
+      WHERE id = ${user.id}`;
+    const firstFactor = await post("/v1/auth/sign-in", {
+      email: user.email,
+      password,
+    });
+    expect(firstFactor.status).toBe(200);
+    const { challengeToken } = (await firstFactor.json()) as {
+      challengeToken: string;
+    };
+    const payload = challengeToken.split(".")[0];
+    expect(
+      Buffer.from(payload ?? "", "base64url").toString("utf8"),
+    ).not.toContain(user.email);
+    const token = await issue(user.session, "stale-challenge@example.invalid");
+    expect((await confirm(user.session, token)).status).toBe(200);
+    const verified = await post("/v1/auth/2fa/verify", {
+      challengeToken,
+      code: generateTotpCode(totpSecret),
+    });
+    expect(verified.status).toBe(401);
+    expect(await verified.json()).toMatchObject({ code: "EXPIRED_CHALLENGE" });
+    expect(
+      await db.adminSql`SELECT id FROM sessions WHERE user_id = ${user.id}`,
+    ).toEqual([]);
   });
 
   it("handles two accounts racing for the same address without revoking the loser", async () => {

@@ -6,9 +6,11 @@ import {
   type ScopedOrgFixture,
   type TestDatabase,
 } from "@librehr/testing";
+import { hashBearerToken } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
-import { as, fixtureAuthPort } from "./support/fixture-app.js";
+import { BetterAuthAdapter } from "../src/adapters/better-auth.js";
+import { as } from "./support/fixture-app.js";
 
 // ADM-006: token scopes are enforced, and never exceed the owner's role.
 describe("personal access token scope enforcement", () => {
@@ -38,10 +40,12 @@ describe("personal access token scope enforcement", () => {
     await runMigrations(db.connectionString);
     a = await seedScopedOrg(db.sql, "pat-a");
     b = await seedScopedOrg(db.sql, "pat-b");
-    app = createApp({
-      sql: await db.appSql(),
-      authPort: fixtureAuthPort([a.admin, a.report]),
-    });
+    const sql = await db.appSql();
+    for (const person of [a.admin, a.report]) {
+      await sql`INSERT INTO sessions (user_id, token, expires_at, organization_id)
+        VALUES (${person.id}, ${hashBearerToken(person.id)}, now() + interval '1 hour', ${person.organizationId})`;
+    }
+    app = createApp({ sql, authPort: new BetterAuthAdapter(sql) });
   }, 60000);
   afterAll(async () => {
     if (db) await db.close();

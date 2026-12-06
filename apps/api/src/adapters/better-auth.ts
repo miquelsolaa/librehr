@@ -85,10 +85,16 @@ export class BetterAuthAdapter implements AuthPort {
       throw new Error("An SSO session must be pinned to an organization");
     }
 
-    await this.sql`
+    // Take the account lock before inserting. If an email confirmation
+    // just won that lock, the old password login address no longer matches.
+    const inserted = await this.sql`
       INSERT INTO sessions (user_id, token, expires_at, organization_id, auth_method)
-      VALUES (${user.id}, ${hashBearerToken(token)}, ${expiresAt}, ${user.organizationId ?? null}, ${authMethod})
+      SELECT u.id, ${hashBearerToken(token)}, ${expiresAt}, ${user.organizationId ?? null}, ${authMethod}
+      FROM users u
+      WHERE u.id = ${user.id} AND (${authMethod} = 'sso' OR u.email = ${user.email})
+      FOR KEY SHARE OF u
     `;
+    if (inserted.count !== 1) return null;
 
     // Picks the pinned org (or the default membership), refusing memberships
     // of terminated employees (EMP-007) and, for password sessions while

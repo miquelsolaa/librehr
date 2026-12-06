@@ -6,7 +6,14 @@ import {
   CreatePersonalAccessTokenSchema,
   parsePatScopes,
 } from "@librehr/contracts";
-import { withTenant, TokenRepository, AuditRepository } from "@librehr/db";
+import {
+  withTenant,
+  TokenRepository,
+  AuditRepository,
+  hashBearerToken,
+} from "@librehr/db";
+import { UnauthorizedError } from "../errors/index.js";
+import type { AuthSession } from "../ports/auth.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 
@@ -47,6 +54,10 @@ export function createTokenRoutes(sql: Sql) {
       detail: "Invalid token creation payload",
     });
 
+    const session = (c.get as (key: string) => unknown)("session") as
+      AuthSession | undefined;
+    if (!session) throw new UnauthorizedError();
+
     const { name, scopes, expiresInDays } = input;
     const expiresAt = expiresInDays
       ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
@@ -56,6 +67,17 @@ export function createTokenRoutes(sql: Sql) {
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
+        // Email confirmation takes the exclusive account lock before it
+        // revokes credentials. After getting our shared lock, re-read the
+        // initiating session in a new statement before issuing a PAT.
+        await tx`SELECT id FROM users WHERE id = ${user.id} FOR KEY SHARE`;
+        const [live] = await tx`
+          SELECT id FROM sessions
+          WHERE user_id = ${user.id} AND token = ${hashBearerToken(session.token)}
+            AND expires_at > now()
+          FOR KEY SHARE`;
+        if (!live) throw new UnauthorizedError();
+
         const created = await tokenRepo.createToken(tx, {
           userId: user.id,
           name,
