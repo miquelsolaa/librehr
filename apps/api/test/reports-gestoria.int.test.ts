@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sealColumn, TokenRepository, withTenant } from "@librehr/db";
+import {
+  sealColumn,
+  TimeRepository,
+  TokenRepository,
+  withTenant,
+} from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
 import {
   getTestDatabase,
@@ -11,6 +16,10 @@ import {
 } from "@librehr/testing";
 import { createApp } from "../src/app.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
+import {
+  createTimeChainSigner,
+  resolveTimeChainKey,
+} from "../src/lib/time-chain.js";
 
 describe("gestoría export (RPT-002)", () => {
   let db: TestDatabase;
@@ -169,4 +178,92 @@ describe("gestoría export (RPT-002)", () => {
     expect(workbook.includes(Buffer.from(a.report.employeeId))).toBe(true);
     expect(workbook.includes(Buffer.from(b.report.employeeId))).toBe(false);
   });
+
+  it("exports a 31-day month for 5,000 employees", async () => {
+    const org = await seedScopedOrg(db.sql, "gestoria-at-scale");
+    const largeApp = createApp({
+      sql: await db.appSql(),
+      authPort: fixtureAuthPort([org.admin]),
+    });
+    await db.sql`
+      INSERT INTO employees (organization_id, first_name, last_name, email)
+      SELECT ${org.orgId}, 'Sample', 'Scale ' || n::text,
+             'sample-scale-' || n::text || '@example.invalid'
+      FROM generate_series(1, 4996) AS n
+    `;
+    await seedEmployment(org, aId);
+    await withTenant(db.sql, { organizationId: org.orgId }, async (tx) => {
+      await tx`
+        WITH default_schedule AS (
+          INSERT INTO schedules (organization_id, name, is_default)
+          VALUES (${org.orgId}, 'Sample schedule', true)
+          RETURNING id
+        )
+        INSERT INTO schedule_rules (organization_id, schedule_id, day_of_week, expected_hours)
+        SELECT ${org.orgId}, id, day, 8 FROM default_schedule CROSS JOIN generate_series(1, 7) AS day
+      `;
+      const time = new TimeRepository();
+      const signer = createTimeChainSigner(resolveTimeChainKey(undefined));
+      const actor = {
+        organizationId: org.orgId,
+        employeeId: org.report.employeeId,
+        actorId: org.report.id,
+      };
+      await time.appendEvent(tx, signer, {
+        ...actor,
+        eventType: "clock_in",
+        occurredAt: new Date("2026-03-02T08:00:00Z"),
+        source: "web",
+      });
+      const original = await time.appendEvent(tx, signer, {
+        ...actor,
+        eventType: "clock_out",
+        occurredAt: new Date("2026-03-02T15:00:00Z"),
+        source: "web",
+      });
+      await time.appendEvent(tx, signer, {
+        ...actor,
+        actorId: org.admin.id,
+        eventType: "clock_out",
+        occurredAt: new Date("2026-03-02T16:00:00Z"),
+        source: "manual",
+        reason: "Sample corrected punch",
+        refEventId: original.id,
+      });
+    });
+
+    const res = await largeApp.request(
+      base + "&columns=employeeId,firstName,lastName,workedHours",
+      {
+        headers: as(org.admin),
+      },
+    );
+    expect(res.status).toBe(200);
+    const lines = (await res.text()).trim().split(/\r?\n/);
+    expect(lines).toHaveLength(5001);
+    expect(lines.some((line) => line.endsWith(",Sample,Scale 4996,0"))).toBe(
+      true,
+    );
+    expect(
+      lines.find((line) => line.startsWith(org.report.employeeId + ",")),
+    ).toMatch(/,8$/);
+    expect(lines.some((line) => line.includes(b.report.employeeId))).toBe(
+      false,
+    );
+    const spreadsheet = await largeApp.request(base + "&format=xlsx", {
+      headers: as(org.admin),
+    });
+    expect(spreadsheet.status).toBe(200);
+    const bytes = Buffer.from(await spreadsheet.arrayBuffer());
+    expect(bytes.subarray(0, 2).toString()).toBe("PK");
+    expect(bytes.includes("Scale 4996")).toBe(true);
+
+    await db.sql`
+      INSERT INTO employees (organization_id, first_name, last_name, email)
+      VALUES (${org.orgId}, 'Sample', 'Beyond budget', 'too-large@example.invalid')
+    `;
+    const oversized = await largeApp.request(base, { headers: as(org.admin) });
+    expect(oversized.status).toBe(422);
+    expect(await oversized.json()).toMatchObject({ code: "REPORT_TOO_LARGE" });
+  }, 45_000);
 });

@@ -9,6 +9,7 @@ import {
 import {
   ScheduleRepository,
   TimeRepository,
+  type ScheduleSpanRow,
   type TenantTx,
   type TimeEventRow,
 } from "@librehr/db";
@@ -90,11 +91,7 @@ export async function buildTimesheet(
   zones: ZoneResolver = createZoneResolver(tx),
 ): Promise<LoadedTimesheet> {
   const timeZone = args.timeZone ?? (await zones(args.locationId));
-  const window = localPeriodBounds(
-    addDays(args.startDate, -EDGE_DAYS),
-    addDays(args.endDate, EDGE_DAYS),
-    timeZone,
-  );
+  const window = eventWindow(args.startDate, args.endDate, timeZone);
   const events = await timeRepo.getEventsForPeriod(
     tx,
     args.employeeId,
@@ -107,7 +104,25 @@ export async function buildTimesheet(
     args.startDate,
     args.endDate,
   );
-  const timesheet = buildLocalPeriodTimesheet({
+  const timesheet = computeTimesheet(args, timeZone, events, schedules);
+  return { timesheet, events, timeZone };
+}
+
+function eventWindow(startDate: string, endDate: string, timeZone: string) {
+  return localPeriodBounds(
+    addDays(startDate, -EDGE_DAYS),
+    addDays(endDate, EDGE_DAYS),
+    timeZone,
+  );
+}
+
+function computeTimesheet(
+  args: Pick<TimesheetArgs, "startDate" | "endDate" | "employmentPeriods">,
+  timeZone: string,
+  events: readonly TimeEventRow[],
+  schedules: readonly ScheduleSpanRow[],
+): LocalPeriodTimesheetResult {
+  return buildLocalPeriodTimesheet({
     startDate: args.startDate,
     endDate: args.endDate,
     timeZone,
@@ -115,5 +130,58 @@ export async function buildTimesheet(
     schedules,
     employmentPeriods: args.employmentPeriods,
   });
-  return { timesheet, events, timeZone };
+}
+
+/** Load one batch of monthly timesheets without querying separately for each employee. */
+export async function buildPeriodTimesheets(
+  tx: TenantTx,
+  employees: readonly Pick<
+    TimesheetArgs,
+    "employeeId" | "locationId" | "employmentPeriods"
+  >[],
+  period: Pick<TimesheetArgs, "startDate" | "endDate">,
+  zones: ZoneResolver,
+): Promise<Map<string, LocalPeriodTimesheetResult>> {
+  const membersByZone = new Map<string, (typeof employees)[number][]>();
+  for (const employee of employees) {
+    const zone = await zones(employee.locationId);
+    const group = membersByZone.get(zone) ?? [];
+    group.push(employee);
+    membersByZone.set(zone, group);
+  }
+
+  const schedules = await scheduleRepo.getScheduleSpansForEmployees(
+    tx,
+    employees.map((employee) => employee.employeeId),
+    period.startDate,
+    period.endDate,
+  );
+  const results = new Map<string, LocalPeriodTimesheetResult>();
+  for (const [zone, group] of membersByZone) {
+    const window = eventWindow(period.startDate, period.endDate, zone);
+    const events = await timeRepo.getEventsForPeriod(
+      tx,
+      group.map((employee) => employee.employeeId),
+      window.start,
+      window.end,
+    );
+    const eventsByEmployee = new Map<string, TimeEventRow[]>();
+    for (const event of events) {
+      const own = eventsByEmployee.get(event.employeeId) ?? [];
+      own.push(event);
+      eventsByEmployee.set(event.employeeId, own);
+    }
+    for (const { employeeId, employmentPeriods } of group) {
+      results.set(
+        employeeId,
+        computeTimesheet(
+          { ...period, employmentPeriods },
+          zone,
+          eventsByEmployee.get(employeeId) ?? [],
+          schedules.get(employeeId) ?? [],
+        ),
+      );
+    }
+  }
+  return results;
 }

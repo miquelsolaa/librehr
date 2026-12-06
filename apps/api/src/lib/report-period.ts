@@ -128,6 +128,12 @@ export async function loadReportPeriod(
     period.startDate,
     period.endDate,
   );
+  const absencesByEmployee = new Map<string, (typeof absenceRows)[number][]>();
+  for (const row of absenceRows) {
+    const rows = absencesByEmployee.get(row.employeeId) ?? [];
+    rows.push(row);
+    absencesByEmployee.set(row.employeeId, rows);
+  }
   return listed.map((employee) => {
     const employmentPeriods = periods.get(employee.id) ?? null;
     const own = employee.locationId
@@ -139,25 +145,22 @@ export async function loadReportPeriod(
       employmentPeriods,
     });
     const planned = new Set(plannedDates);
-    const absences = absenceRows
-      .filter((row) => row.employeeId === employee.id)
-      .map((row) => {
-        const days = absenceDaysByDate(row, {
-          rangeStart: period.startDate,
-          rangeEnd: period.endDate,
-          holidays: own,
-        });
-        for (const date of days.keys())
-          if (!planned.has(date)) days.delete(date);
-        return {
-          category: absenceCategory({
-            code: row.leaveTypeCode,
-            isPaid: row.leaveTypeIsPaid,
-          }),
-          isPaid: row.leaveTypeIsPaid,
-          days,
-        };
+    const absences = (absencesByEmployee.get(employee.id) ?? []).map((row) => {
+      const days = absenceDaysByDate(row, {
+        rangeStart: period.startDate,
+        rangeEnd: period.endDate,
+        holidays: own,
       });
+      for (const date of days.keys()) if (!planned.has(date)) days.delete(date);
+      return {
+        category: absenceCategory({
+          code: row.leaveTypeCode,
+          isPaid: row.leaveTypeIsPaid,
+        }),
+        isPaid: row.leaveTypeIsPaid,
+        days,
+      };
+    });
     return {
       id: employee.id,
       departmentId: employee.departmentId,

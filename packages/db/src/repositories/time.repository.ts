@@ -315,7 +315,7 @@ export class TimeRepository {
   }
 
   /**
-   * An employee's events that occurred in `[from, to)` (ISO instants), plus
+   * Employees' events that occurred in `[from, to)` (ISO instants), plus
    * every event linked to them through TIM-003 corrections, in either
    * direction and transitively: the originals a correction refers to and the
    * corrections of an original, even when those occurred outside the window.
@@ -324,26 +324,28 @@ export class TimeRepository {
    */
   async getEventsForPeriod(
     tx: TenantTx,
-    employeeId: string,
+    employeeId: string | readonly string[],
     from: string,
     to: string,
   ): Promise<TimeEventRow[]> {
+    const ids = typeof employeeId === "string" ? [employeeId] : [...employeeId];
+    const orgId = tx.__tenantContext.organizationId;
     return tx<TimeEventRow[]>`
-      WITH RECURSIVE related(id, ref_event_id) AS (
-        SELECT id, ref_event_id FROM time_events
-        WHERE employee_id = ${employeeId}
+      WITH RECURSIVE related(id, employee_id, ref_event_id) AS (
+        SELECT id, employee_id, ref_event_id FROM time_events
+        WHERE organization_id = ${orgId} AND employee_id = ANY(${ids}::uuid[])
           AND occurred_at >= ${from}::timestamptz
           AND occurred_at < ${to}::timestamptz
         UNION
-        SELECT t.id, t.ref_event_id
+        SELECT t.id, t.employee_id, t.ref_event_id
         FROM time_events t
-        JOIN related r ON t.id = r.ref_event_id OR t.ref_event_id = r.id
-        WHERE t.employee_id = ${employeeId}
+        JOIN related r ON t.employee_id = r.employee_id
+          AND (t.id = r.ref_event_id OR t.ref_event_id = r.id)
+        WHERE t.organization_id = ${orgId}
       )
       SELECT ${eventColumns(tx)}
       FROM time_events
-      WHERE employee_id = ${employeeId}
-        AND id IN (SELECT id FROM related)
+      WHERE organization_id = ${orgId} AND id IN (SELECT id FROM related)
       ORDER BY occurred_at ASC, seq ASC NULLS FIRST, id ASC
     `;
   }

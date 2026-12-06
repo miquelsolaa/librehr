@@ -1,10 +1,6 @@
 import type { Context } from "hono";
 import type { Sql } from "postgres";
-import {
-  type AuthUser,
-  GestoriaExportQuerySchema,
-  REPORT_MAX_EMPLOYEE_DAYS,
-} from "@librehr/contracts";
+import { type AuthUser, GestoriaExportQuerySchema } from "@librehr/contracts";
 import {
   buildGestoriaRow,
   buildXlsx,
@@ -16,14 +12,14 @@ import {
   type GestoriaColumn,
 } from "@librehr/core";
 import { AuditRepository, ReportRepository, withTenant } from "@librehr/db";
+import { buildPeriodTimesheets } from "@librehr/time-export";
 import { businessZoneResolver } from "../lib/business-date.js";
 import { AppError } from "../errors/index.js";
-import {
-  daysOff,
-  loadPeriodTimesheet,
-  loadReportPeriod,
-} from "../lib/report-period.js";
+import { daysOff, loadReportPeriod } from "../lib/report-period.js";
 import { parseQuery } from "../lib/validate.js";
+
+const MAX_MONTHLY_EMPLOYEE_DAYS = 5_000 * 31;
+const TIMESHEET_BATCH_SIZE = 250;
 
 const XLSX_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -33,14 +29,14 @@ const XLSX_TYPE =
  * row per employee employed (or with recorded work) in the month, with the
  * columns and headers of the request's column mapping. Absences are
  * approved leave by coarse category, never a reason. Built in the request
- * (capped at REPORT_MAX_EMPLOYEE_DAYS): the worker holds no envelope key to
+ * (capped at 155,000 employee-days): the worker holds no envelope key to
  * decrypt the DNI/NIE (ADR 0009). Every export is audited (ADM-002).
  */
 export function createGestoriaExportHandler(
   sql: Sql,
   options: { maxEmployeeDays?: number | undefined } = {},
 ) {
-  const maxEmployeeDays = options.maxEmployeeDays ?? REPORT_MAX_EMPLOYEE_DAYS;
+  const maxEmployeeDays = options.maxEmployeeDays ?? MAX_MONTHLY_EMPLOYEE_DAYS;
   return async (c: Context) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
     const query = parseQuery(c, GestoriaExportQuerySchema);
@@ -81,34 +77,47 @@ export function createGestoriaExportHandler(
         );
         const zones = businessZoneResolver(c, tx);
         const rows = [];
-        for (const employee of population) {
-          const timesheet = await loadPeriodTimesheet(
+        for (
+          let start = 0;
+          start < population.length;
+          start += TIMESHEET_BATCH_SIZE
+        ) {
+          const batch = population.slice(start, start + TIMESHEET_BATCH_SIZE);
+          const timesheets = await buildPeriodTimesheets(
             tx,
-            zones,
-            employee,
-            period,
-          );
-          const identity = identities.get(employee.id);
-          rows.push(
-            buildGestoriaRow({
-              period: month,
-              ...period,
+            batch.map((employee) => ({
               employeeId: employee.id,
-              nationalId: identity?.nationalId ?? null,
-              firstName: employee.firstName,
-              lastName: employee.lastName,
-              contractType: identity?.contractType ?? null,
+              locationId: employee.locationId,
               employmentPeriods: employee.employmentPeriods,
-              plannedDays: employee.plannedDates.length,
-              absences: employee.absences.map((absence) => ({
-                category: absence.category,
-                isPaid: absence.isPaid,
-                days: [...absence.days.values()].reduce((a, b) => a + b, 0),
-              })),
-              timesheetDays: timesheet.ok ? timesheet.days : null,
-              daysOff: daysOff(employee),
-            }),
+            })),
+            period,
+            zones,
           );
+          for (const employee of batch) {
+            const timesheet = timesheets.get(employee.id);
+            if (!timesheet) throw new Error("Missing monthly timesheet");
+            const identity = identities.get(employee.id);
+            rows.push(
+              buildGestoriaRow({
+                period: month,
+                ...period,
+                employeeId: employee.id,
+                nationalId: identity?.nationalId ?? null,
+                firstName: employee.firstName,
+                lastName: employee.lastName,
+                contractType: identity?.contractType ?? null,
+                employmentPeriods: employee.employmentPeriods,
+                plannedDays: employee.plannedDates.length,
+                absences: employee.absences.map((absence) => ({
+                  category: absence.category,
+                  isPaid: absence.isPaid,
+                  days: [...absence.days.values()].reduce((a, b) => a + b, 0),
+                })),
+                timesheetDays: timesheet.ok ? timesheet.days : null,
+                daysOff: daysOff(employee),
+              }),
+            );
+          }
         }
         rows.sort(
           (a, b) =>
