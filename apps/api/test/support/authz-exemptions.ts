@@ -186,21 +186,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   },
   {
     reason:
-      "Document reads, acknowledgement, deletion and template rendering " +
-      "(documents-scope and documents-lifecycle suites).",
-    issue: BACKLOG,
-    routes: [
-      "GET /v1/documents",
-      "DELETE /v1/documents/:id",
-      "GET /v1/documents/:id/download",
-      "POST /v1/documents/:id/acknowledge",
-      "GET /v1/documents/:id/acknowledgements",
-      "DELETE /v1/documents/templates/:id",
-      "POST /v1/documents/templates/:id/render",
-    ],
-  },
-  {
-    reason:
       "Admin integrations, settings, audit and auditor access (pat-scopes, " +
       "webhooks, settings-security, audit, auditor-access suites).",
     issue: BACKLOG,

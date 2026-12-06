@@ -178,6 +178,15 @@ leave persisted data unchanged. The notification matrix checks recipient-only
 reads and updates, including the 404 response for a notification sent to
 another user and tenant isolation for the bulk read operation.
 
+## Document access
+
+The document access matrix covers folder listing, downloads, receipts, and
+deletion. It checks that employees only see their own receipt even if another
+employee has acknowledged the same file. Template rendering refuses foreign
+templates and foreign employees. Idempotent template deletion returns the
+same result for an absent ID and a foreign ID, and the test checks that the
+foreign row remains intact.
+
 ## Configuration reads
 
 The role rules in [#295](https://github.com/miquelsolaa/librehr/issues/295)
