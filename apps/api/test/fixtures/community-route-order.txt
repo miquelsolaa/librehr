@@ -56,6 +56,10 @@ GET /v1/employees
 GET /v1/employees
 POST /v1/employees
 POST /v1/employees
+GET /v1/employees/org-chart
+GET /v1/employees/org-chart
+GET /v1/people/org-chart
+GET /v1/people/org-chart
 GET /v1/employees/:id
 GET /v1/employees/:id
 PATCH /v1/employees/:id
@@ -64,10 +68,6 @@ POST /v1/employees/:id/terminate
 POST /v1/employees/:id/terminate
 POST /v1/employees/:id/reveal
 POST /v1/employees/:id/reveal
-GET /v1/employees/org-chart
-GET /v1/employees/org-chart
-GET /v1/people/org-chart
-GET /v1/people/org-chart
 GET /v1/people/:id/emergency-contacts
 GET /v1/people/:id/emergency-contacts
 POST /v1/people/:id/emergency-contacts

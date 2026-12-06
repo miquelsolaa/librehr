@@ -50,6 +50,52 @@ describe("organization read authorization", () => {
 
   describeEndpoint(get, {
     method: "GET",
+    route: "/v1/people/org-chart",
+    path: () => "/v1/people/org-chart",
+    allow: ["admin", "manager", "report", "peer"],
+    deny: ["auditor"],
+    success: {
+      status: 200,
+      assert: (body, c) => {
+        expect(JSON.stringify(body)).toContain(c.a.report.employeeId);
+      },
+    },
+    crossTenant: [
+      {
+        label: "ignores another organization id",
+        request: (c) => ({
+          path: `/v1/people/org-chart?organizationId=${c.b.orgId}`,
+        }),
+        expect: 200,
+      },
+    ],
+  });
+
+  describeEndpoint(get, {
+    method: "GET",
+    route: "/v1/employees/org-chart",
+    path: () => "/v1/employees/org-chart",
+    allow: ["admin", "manager", "report", "peer"],
+    deny: ["auditor"],
+    success: {
+      status: 200,
+      assert: (body, c) => {
+        expect(JSON.stringify(body)).toContain(c.a.report.employeeId);
+      },
+    },
+    crossTenant: [
+      {
+        label: "ignores another organization id",
+        request: (c) => ({
+          path: `/v1/employees/org-chart?organizationId=${c.b.orgId}`,
+        }),
+        expect: 200,
+      },
+    ],
+  });
+
+  describeEndpoint(get, {
+    method: "GET",
     route: "/v1/org",
     path: () => "/v1/org",
     allow: PERSONAS,
