@@ -218,6 +218,49 @@ describe("document upload validation (DOC-004, DOC-005)", () => {
       expect(stored?.mime_type).toBe("application/pdf");
     });
 
+    it("preserves the original payslip when the same filename is published again", async () => {
+      const firstFile = fileFor(a.report, "2026-10");
+      const secondFile = fileFor(
+        a.report,
+        "2026-10",
+        Buffer.from("%PDF-1.7\n%second document\n").toString("base64"),
+      );
+      const stored = () => db.sql<{ id: string }[]>`
+        SELECT d.id FROM documents d
+        JOIN document_versions v ON v.document_id = d.id
+        WHERE d.employee_id = ${a.report.employeeId}
+          AND d.category = 'payslips'
+          AND v.filename = ${firstFile.filename}`;
+      const publish = async (file: typeof firstFile) => {
+        const response = await bulk(a.admin, { files: [file], dryRun: false });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ matchedCount: 1 });
+      };
+      const download = async (id: string) => {
+        const response = await app.request(`/v1/documents/${id}/download`, {
+          headers: as(a.report),
+        });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+
+      await publish(firstFile);
+      const [first] = await stored();
+      if (!first) throw new Error("Missing first published payslip");
+      await publish(secondFile);
+      const rows = await stored();
+      expect(rows).toHaveLength(2);
+      const second = rows.find((row) => row.id !== first.id);
+      if (!second) throw new Error("Missing second published payslip");
+
+      expect(await download(first.id)).toMatchObject({
+        fileDataBase64: firstFile.fileDataBase64,
+      });
+      expect(await download(second.id)).toMatchObject({
+        fileDataBase64: secondFile.fileDataBase64,
+      });
+    });
+
     it("lists rejected files in a dry run without writing", async () => {
       const before = await counts();
       const res = await bulk(a.admin, {

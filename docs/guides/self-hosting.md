@@ -470,6 +470,8 @@ Uploads are base64 inside JSON. Before a file is decoded, the API checks the bas
 
 A bulk payslip request takes at most 100 files. Filename matching checks the full organization roster, and a file that matches more than one employee remains unpublished. Each file goes through the same checks; a file that fails is listed in the report with the status `rejected` and its reason, counts as unmatched, and is not stored, while the valid files in the same request are processed.
 
+Publishing a second payslip with the same filename creates a separate document and preserves the earlier document's bytes. Use document version history when you intend to replace an existing upload.
+
 The web app applies the same size and type rules before it reads a file, so an oversized or unsupported file is refused in the browser without being sent, and it shows a specific message for each refusal the API returns (413, 415, 429 and file validation errors). For bulk payslips it splits the selected files into several requests, each within the 100-file and 50 MiB limits; the limits it uses come from `@librehr/contracts`, the same package the API reads them from.
 
 Administrators can upload a replacement through `POST /v1/documents/{id}/versions`.
