@@ -39,7 +39,9 @@ export interface CreateSessionOptions {
  * adapter binds the session to the user's default active membership.
  */
 export type SessionSubject = Pick<AuthUser, "id" | "email" | "name"> &
-  Partial<Pick<AuthUser, "organizationId" | "role" | "twoFactorEnabled">>;
+  Partial<Pick<AuthUser, "organizationId" | "role" | "twoFactorEnabled">> & {
+    passwordHash?: string | undefined;
+  };
 
 export interface AuthPort {
   verifyCredentials(
