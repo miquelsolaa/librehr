@@ -109,8 +109,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "POST /v1/org/groups/:id/archive",
       "POST /v1/org/locations",
       "POST /v1/org/legal-entities",
-      "GET /v1/people/org-chart",
-      "GET /v1/employees/org-chart",
     ],
   },
   {

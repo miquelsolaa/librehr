@@ -223,6 +223,48 @@ export function createEmployeeRoutes(
     return c.json(toEmployeeProfile(created, "full"), 201);
   });
 
+  // Org Chart endpoint (ORG-004) - supports /people/org-chart and /employees/org-chart
+  const handleOrgChart = async (c: import("hono").Context) => {
+    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+
+    // Org chart nodes carry directory fields only, so it follows the
+    // directory rule (EMP-001).
+    const orgChart = await withTenant(
+      sql,
+      { organizationId: user.organizationId, userId: user.id },
+      async (tx) => {
+        if (!canSeeDirectory(await resolvePolicyContext(c, tx))) {
+          throw new ForbiddenError({
+            detail: "You do not have permission to view the org chart",
+          });
+        }
+        const flatItems = await employeeRepo.findOrgChartItems(tx);
+        // ORG-007: secondary memberships active today, as dotted lines.
+        const memberships = await membershipRepo.listActiveForOrgChart(
+          tx,
+          await businessToday(c, tx),
+        );
+        const byEmployee = new Map<string, OrgChartMembershipItem[]>();
+        for (const { employeeId, ...membership } of memberships) {
+          const list = byEmployee.get(employeeId) ?? [];
+          list.push(membership);
+          byEmployee.set(employeeId, list);
+        }
+        return buildOrgChart(
+          flatItems.map((item) => ({
+            ...item,
+            secondaryMemberships: byEmployee.get(item.id) ?? [],
+          })),
+        );
+      },
+    );
+
+    return c.json(orgChart);
+  };
+
+  router.get("/employees/org-chart", requireAuth, handleOrgChart);
+  router.get("/people/org-chart", requireAuth, handleOrgChart);
+
   // EMP-004: field-level visibility by relationship; never ciphertext.
   router.get("/employees/:id", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
@@ -507,48 +549,6 @@ export function createEmployeeRoutes(
 
     return c.json({ field, value });
   });
-
-  // Org Chart endpoint (ORG-004) - supports /people/org-chart and /employees/org-chart
-  const handleOrgChart = async (c: import("hono").Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-
-    // Org chart nodes carry directory fields only, so it follows the
-    // directory rule (EMP-001).
-    const orgChart = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (!canSeeDirectory(await resolvePolicyContext(c, tx))) {
-          throw new ForbiddenError({
-            detail: "You do not have permission to view the org chart",
-          });
-        }
-        const flatItems = await employeeRepo.findOrgChartItems(tx);
-        // ORG-007: secondary memberships active today, as dotted lines.
-        const memberships = await membershipRepo.listActiveForOrgChart(
-          tx,
-          await businessToday(c, tx),
-        );
-        const byEmployee = new Map<string, OrgChartMembershipItem[]>();
-        for (const { employeeId, ...membership } of memberships) {
-          const list = byEmployee.get(employeeId) ?? [];
-          list.push(membership);
-          byEmployee.set(employeeId, list);
-        }
-        return buildOrgChart(
-          flatItems.map((item) => ({
-            ...item,
-            secondaryMemberships: byEmployee.get(item.id) ?? [],
-          })),
-        );
-      },
-    );
-
-    return c.json(orgChart);
-  };
-
-  router.get("/employees/org-chart", requireAuth, handleOrgChart);
-  router.get("/people/org-chart", requireAuth, handleOrgChart);
 
   // Emergency contacts (EMP-002) are personal data: the employee themselves
   // and organization-scoped HR/admin only, not managers or colleagues.
