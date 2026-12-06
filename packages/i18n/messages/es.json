@@ -781,6 +781,11 @@
     }
   },
   "timeTracking": {
+    "offlineTitle": "Fichaje sin conexión",
+    "offlineDescription": "Registra tu tiempo de trabajo en este dispositivo mientras LibreHR no esté disponible.",
+    "offlineSetupRequired": "Abre LibreHR con conexión para preparar el fichaje sin conexión.",
+    "offlineSavedLocally": "El fichaje está guardado en este dispositivo. Abre LibreHR con conexión y con la misma cuenta para enviarlo.",
+    "offlineOpenApp": "Abrir LibreHR",
     "offlineCorrectionReason": "Fichaje registrado sin conexión en el dispositivo de la persona empleada; la hora propuesta es la del dispositivo.",
     "offlinePending": "{count, plural, one {# fichaje está guardado en este dispositivo y se enviará cuando vuelvas a tener conexión.} other {# fichajes están guardados en este dispositivo y se enviarán cuando vuelvas a tener conexión.}}",
     "offlineSyncing": "{count, plural, one {Enviando # fichaje guardado…} other {Enviando # fichajes guardados…}}",

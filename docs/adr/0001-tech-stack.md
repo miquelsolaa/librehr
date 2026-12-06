@@ -45,4 +45,4 @@ The stack shipped through milestones M0 to M3, so this record is accepted. Where
 - **Auth:** `AuthPort` exists (`apps/api/src/ports/auth.ts`). Its implementation, `apps/api/src/adapters/better-auth.ts`, is session auth written in this repository on Postgres tables. No source file imports the `better-auth` package, although `apps/api/package.json` still lists it. `BETTER_AUTH_SECRET` is validated at startup but not used (see `docs/guides/self-hosting.md`).
 - **Storage:** `StoragePort` has a local filesystem driver and an S3-compatible driver (`@aws-sdk/client-s3`, Apache-2.0), chosen by `STORAGE_DRIVER=local|s3` (`apps/api/src/env-storage.ts`). The MinIO service in `infra/compose/docker-compose.dev.yml` serves the S3 driver in development and tests.
 - **Observability:** pino logging only. There is no OpenTelemetry SDK and no Prometheus `/metrics` endpoint yet.
-- **Web/PWA:** the web app ships a web manifest but no service worker, so there is no offline support yet.
+- **Web/PWA:** the web app ships a web manifest and a service worker for [offline clocking](../../ARCHITECTURE.md#73-offline-clock-events-pwa).

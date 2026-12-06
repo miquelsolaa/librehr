@@ -781,6 +781,11 @@
     }
   },
   "timeTracking": {
+    "offlineTitle": "Fitxatge sense connexió",
+    "offlineDescription": "Registra el teu temps de treball en aquest dispositiu mentre LibreHR no estigui disponible.",
+    "offlineSetupRequired": "Obre LibreHR amb connexió per preparar el fitxatge sense connexió.",
+    "offlineSavedLocally": "El fitxatge està desat en aquest dispositiu. Obre LibreHR amb connexió i amb el mateix compte per enviar-lo.",
+    "offlineOpenApp": "Obre LibreHR",
     "offlineCorrectionReason": "Fitxatge registrat sense connexió al dispositiu de la persona empleada; l'hora proposada és la del dispositiu.",
     "offlinePending": "{count, plural, one {# fitxatge està desat en aquest dispositiu i s'enviarà quan tornis a tenir connexió.} other {# fitxatges estan desats en aquest dispositiu i s'enviaran quan tornis a tenir connexió.}}",
     "offlineSyncing": "{count, plural, one {S'està enviant # fitxatge desat…} other {S'estan enviant # fitxatges desats…}}",

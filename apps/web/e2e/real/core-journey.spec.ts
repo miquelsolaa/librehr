@@ -134,6 +134,62 @@ test("the employee clocks in and out from the home widget (TIM-001)", async ({
   expect(status.lastEvent?.prevHash).toBeTruthy();
 });
 
+test("the installed app opens an offline clock in a fresh tab and replays to the real API (TIM-001)", async ({
+  page,
+  context,
+}) => {
+  await signInAs(page, EMPLOYEE_EMAIL, EMPLOYEE_PASSWORD);
+  await expect(
+    page.getByRole("main").getByRole("button", { name: "Clock In" }),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+    )
+    .toBe(true);
+  await page.close();
+
+  await context.setOffline(true);
+  const reopened = await context.newPage();
+  await reopened.goto("/en/home");
+  await expect(
+    reopened.getByRole("heading", { name: "Offline clock" }),
+  ).toBeVisible();
+  await reopened.getByRole("button", { name: "Clock In" }).click();
+  await expect(reopened.getByRole("status")).toContainText(
+    "saved on this device",
+  );
+  await reopened.reload();
+  await expect(
+    reopened.getByRole("button", { name: "Clock Out" }),
+  ).toBeVisible();
+
+  await context.clearCookies({ name: "librehr_session" });
+  await context.setOffline(false);
+  await expect(reopened).toHaveURL(/\/en\/time$/);
+  await expect(
+    reopened
+      .getByRole("main")
+      .getByRole("alert")
+      .filter({ hasText: "could not be sent" }),
+  ).toBeVisible();
+
+  await signInAs(reopened, EMPLOYEE_EMAIL, EMPLOYEE_PASSWORD);
+  await expect
+    .poll(() => apiGet<ClockStatus>(reopened.request, "/time/current-status"))
+    .toMatchObject({
+      status: "clocked_in",
+      lastEvent: { eventType: "clock_in", source: "web" },
+    });
+  await reopened
+    .getByRole("main")
+    .getByRole("button", { name: "Clock Out" })
+    .click();
+  await expect(
+    reopened.getByRole("main").getByRole("button", { name: "Clock In" }),
+  ).toBeVisible();
+});
+
 test("the employee requests leave and cannot approve it (LEA-004)", async ({
   page,
 }) => {
