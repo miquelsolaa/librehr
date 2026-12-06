@@ -40,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Password reset invalidates pending sign-ins (AUTH-001):** password sign-ins and two-factor challenges now bind session creation to the password verified at the first step. A reset that wins the account lock prevents an earlier password verification from creating a session. Pending password challenges issued before the upgrade receive `401 EXPIRED_CHALLENGE`; users restart sign-in. Existing sessions and SSO challenges remain compatible. See the [upgrade guide](docs/guides/upgrading.md#pending-password-sign-in-challenges).
+
 - **Clock retries (TIM-001):** the API recognizes an already-recorded punch after the clock tolerance window expires. A backdated punch with no recorded match still requires a correction.
 
 - **Malformed JSON bodies return 400, not 500 (AGENTS.md section 4):** a request body that is not valid JSON now gets `400 application/problem+json` with code `MALFORMED_JSON` and a fixed detail (the parser message, which echoes the payload, is never returned). The error handler maps a body `SyntaxError` and Hono's malformed-body error as a safety net, and the employee, emergency-contact, self-service, kiosk PIN, webhook, token, location, legal entity, department, invitation, custom field and document routes now validate their bodies with `parseJsonBody`. Schema failures keep their status (400, or 422 for tokens, documents and bulk payslips) and code; their problem now lists each field in `errors[]` and `detail` holds the first issue.

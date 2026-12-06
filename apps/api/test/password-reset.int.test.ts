@@ -8,7 +8,7 @@ import {
 } from "@librehr/testing";
 import { hashBearerToken, withTenant } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
-import { generateTotpSecret } from "@librehr/core";
+import { generateTotpCode, generateTotpSecret } from "@librehr/core";
 import type { ProblemDetails } from "@librehr/contracts";
 import { createApp } from "../src/app.js";
 import { BetterAuthAdapter } from "../src/adapters/better-auth.js";
@@ -31,6 +31,7 @@ describe("password reset (AUTH-001)", () => {
   const twoFactor = "c9100000-0000-0000-0000-000000000003";
   const capUser = "c9100000-0000-0000-0000-000000000004";
   const unverified = "c9100000-0000-0000-0000-000000000005";
+  const twoFactorSecret = generateTotpSecret();
   const appUrl = "https://hr.example.invalid";
   const oldPassword = "old-password-123";
   const newPassword = "new-password-456";
@@ -101,7 +102,7 @@ describe("password reset (AUTH-001)", () => {
       (${capUser}, ${emailOf(capUser)}, 'Capped', ${hash}, true),
       (${unverified}, ${emailOf(unverified)}, 'Unverified', ${hash}, false)`;
     await sql`UPDATE users SET two_factor_enabled = true,
-      two_factor_secret = ${generateTotpSecret()} WHERE id = ${twoFactor}`;
+      two_factor_secret = ${twoFactorSecret} WHERE id = ${twoFactor}`;
     for (const [org, ids] of [
       [orgA, [user, ssoOnly, twoFactor]],
       [orgB, [user]],
@@ -293,6 +294,57 @@ describe("password reset (AUTH-001)", () => {
   });
 
   describe("confirming a reset", () => {
+    it("refuses a verified password session blocked behind a concurrent reset", async () => {
+      const adapter = new BetterAuthAdapter(db.appSql);
+      const verified = await adapter.verifyCredentials(
+        emailOf(capUser),
+        oldPassword,
+      );
+      expect(verified).not.toBeNull();
+      const token = await freshToken(capUser);
+      const replacementHash = await hashPassword(newPassword);
+      let pending: ReturnType<typeof adapter.createSession> | undefined;
+      await db.adminSql.begin(async (tx) => {
+        const [self] = await tx<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid`;
+        await tx`SELECT id FROM users WHERE id = ${capUser} FOR UPDATE`;
+        pending = adapter.createSession(verified!);
+        await vi.waitFor(
+          async () => {
+            const [row] = await db.adminSql<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+            if (!row?.n) throw new Error("session creation has not blocked");
+          },
+          { timeout: 5000, interval: 20 },
+        );
+        const [reset] = await tx<{ id: string | null }[]>`
+          SELECT librehr_auth_reset_password(${hashBearerToken(token)}, ${replacementHash}) AS id`;
+        expect(reset?.id).toBe(capUser);
+      });
+      expect(await pending).toBeNull();
+      expect(
+        await adapter.verifyCredentials(emailOf(capUser), newPassword),
+      ).not.toBeNull();
+    });
+
+    it("refuses a pending 2FA challenge after the password changes", async () => {
+      const firstFactor = await signIn(twoFactor, oldPassword);
+      expect(firstFactor.status).toBe(200);
+      const challenge = (await firstFactor.json()) as {
+        challengeToken: string;
+      };
+      expect(challenge.challengeToken).toBeTruthy();
+      const token = await freshToken(twoFactor);
+      expect((await confirmReset(token, newPassword)).status).toBe(200);
+      const response = await post("/v1/auth/2fa/verify", {
+        challengeToken: challenge.challengeToken,
+        code: generateTotpCode(twoFactorSecret),
+      });
+      expect(response.status).toBe(401);
+    });
+
     it("sets the new password, revokes every session and audits each organization", async () => {
       expect((await signIn(user, oldPassword)).status).toBe(200);
       const countSessions = async () => {
