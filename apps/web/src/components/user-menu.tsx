@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
-import { LogOut } from "lucide-react";
+import { LogOut, Mail } from "lucide-react";
 import { locales, type Locale } from "@librehr/i18n";
 import {
   Avatar,
@@ -49,6 +50,7 @@ export function UserMenu({ name, role }: UserMenuProps) {
   const tNav = useTranslations("nav");
   const tCommon = useTranslations("common");
   const tAuth = useTranslations("auth");
+  const tLoginEmail = useTranslations("auth.loginEmailChange");
   const tRoles = useTranslations("invitations");
   const { theme, setTheme } = useTheme();
   const [signingOut, setSigningOut] = React.useState(false);
@@ -136,6 +138,12 @@ export function UserMenu({ name, role }: UserMenuProps) {
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href={`/${currentLocale}/account/email`}>
+            <Mail className="h-4 w-4" aria-hidden="true" />
+            {tLoginEmail("title")}
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem
           disabled={signingOut}
           onSelect={() => void handleSignOut()}
