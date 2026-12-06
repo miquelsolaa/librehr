@@ -6,6 +6,8 @@
 import type {
   EmailVerificationConfirm,
   EmailVerificationRequest,
+  LoginEmailChangeConfirm,
+  LoginEmailChangeRequest,
   PasswordResetConfirm,
   PasswordResetRequest,
   SignInRequest,
@@ -281,6 +283,20 @@ export class LibreHrApiClient {
   // AUTH-001: works without a session, so the link opens on any device.
   async confirmEmailVerification(data: EmailVerificationConfirm): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>('/v1/auth/email-verification/confirm', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async requestLoginEmailChange(data: LoginEmailChangeRequest): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/v1/me/email', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async confirmLoginEmailChange(data: LoginEmailChangeConfirm): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/v1/me/email/confirm', {
       method: 'POST',
       body: JSON.stringify(data),
     });

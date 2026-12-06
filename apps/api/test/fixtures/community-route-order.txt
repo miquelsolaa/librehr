@@ -42,6 +42,14 @@ POST /v1/auth/2fa/disable
 POST /v1/auth/sign-out
 GET /v1/me
 GET /v1/me
+POST /v1/me/email
+POST /v1/me/email
+POST /v1/me/email
+POST /v1/me/email
+POST /v1/me/email/confirm
+POST /v1/me/email/confirm
+POST /v1/me/email/confirm
+POST /v1/me/email/confirm
 GET /v1/org
 GET /v1/org
 GET /v1/employees

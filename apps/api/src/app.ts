@@ -26,6 +26,7 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createAuthRoutes } from "./routes/auth.js";
 import { createMeRoutes } from "./routes/me.js";
+import { createLoginEmailRoutes } from "./routes/login-email.js";
 import { createOrgRoutes } from "./routes/org.js";
 import { createEmployeeRoutes } from "./routes/employees.js";
 import { createEmployeeBadgeRoutes } from "./routes/employee-badge.js";
@@ -345,6 +346,16 @@ export function createApp(deps: AppDependencies) {
     }),
   );
   app.route("/v1", createMeRoutes(deps.sql));
+  app.route(
+    "/v1/me",
+    createLoginEmailRoutes(deps.sql, {
+      rateLimitStore,
+      nodeEnv: deps.nodeEnv,
+      trustProxy: deps.trustProxy,
+      mailPort: deps.mailPort,
+      appUrl: config.appUrl,
+    }),
+  );
   app.route("/v1", createOrgRoutes(deps.sql));
   app.route(
     "/v1",

@@ -332,6 +332,13 @@ describe("retention.sweep-global (ADM-005)", () => {
     await db.adminSql`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_at)
       VALUES (${userId}, ${randomUUID()}, now() - interval '31 days', now() - interval '31 days'),
              (${userId}, ${randomUUID()}, now() - interval '1 day', now() - interval '29 days')`;
+    await db.adminSql`INSERT INTO login_email_change_tokens
+      (user_id, new_email, credential_fingerprint, token_hash, expires_at)
+      VALUES (${userId}, 'expired@example.invalid', 'test', ${randomUUID()}, now() - interval '1 minute'),
+             (${userId}, 'fresh@example.invalid', 'test', ${randomUUID()}, now() + interval '1 hour')`;
+    await expect(
+      worker`SELECT new_email FROM login_email_change_tokens`,
+    ).rejects.toMatchObject({ code: "42501" });
     const logger = { info: vi.fn() };
     const report = await handleRetentionSweepGlobal(
       { id: "job-s", data: { runDate: "2026-11-26" } },
@@ -340,10 +347,14 @@ describe("retention.sweep-global (ADM-005)", () => {
     expect(report).toEqual({
       runDate: "2026-11-26",
       passwordResetTokensDeleted: 1,
+      loginEmailChangeTokensDeleted: 1,
     });
     const left = await db.adminSql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM password_reset_tokens`;
     expect(left[0]?.n).toBe(1);
+    const changeRows =
+      await db.adminSql`SELECT new_email FROM login_email_change_tokens`;
+    expect(changeRows).toEqual([{ new_email: "fresh@example.invalid" }]);
     expect(JSON.stringify(logger.info.mock.calls)).not.toContain(
       "example.invalid",
     );

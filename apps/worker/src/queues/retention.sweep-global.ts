@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { sweepPasswordResetTokens, type Sql } from "@librehr/db";
+import {
+  sweepExpiredLoginEmailChanges,
+  sweepPasswordResetTokens,
+  type Sql,
+} from "@librehr/db";
 import { isoDateString, parsePayload } from "../lib/payload.js";
 
 export const RetentionSweepGlobalPayloadSchema = z.object({
@@ -26,6 +30,7 @@ export interface RetentionSweepGlobalDeps {
 export interface RetentionSweepGlobalReport {
   runDate: string;
   passwordResetTokensDeleted: number;
+  loginEmailChangeTokensDeleted: number;
 }
 
 /**
@@ -34,7 +39,8 @@ export interface RetentionSweepGlobalReport {
  * instance where nobody requests a reset still purges them (the API only
  * sweeps on each request). The table is global, without RLS or tenant, so
  * this runs once per day for the instance, not per organization, and writes
- * no tenant audit entry; it logs the count only. Sessions are not swept.
+ * no tenant audit entry. The same sweep removes expired login email change
+ * links and logs both counts. Sessions are not swept.
  */
 export async function handleRetentionSweepGlobal(
   job: { id: string; data: unknown },
@@ -45,16 +51,23 @@ export async function handleRetentionSweepGlobal(
     RetentionSweepGlobalPayloadSchema,
     job.data,
   );
-  const deleted = await sweepPasswordResetTokens(
+  const passwordResetTokensDeleted = await sweepPasswordResetTokens(
     deps.sql,
     PASSWORD_RESET_TOKEN_RETENTION_DAYS,
   );
+  const loginEmailChangeTokensDeleted = await sweepExpiredLoginEmailChanges(
+    deps.sql,
+  );
+  const report = {
+    runDate: data.runDate,
+    passwordResetTokensDeleted,
+    loginEmailChangeTokensDeleted,
+  };
   deps.logger.info({
     msg: "instance retention sweep finished",
     requirement: "ADM-005",
     jobId: job.id,
-    runDate: data.runDate,
-    passwordResetTokensDeleted: deleted,
+    ...report,
   });
-  return { runDate: data.runDate, passwordResetTokensDeleted: deleted };
+  return report;
 }

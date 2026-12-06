@@ -170,3 +170,11 @@ export async function sweepPasswordResetTokens(
   `;
   return result.count;
 }
+
+/** Delete login email change links once they expire, regardless of use. */
+export async function sweepExpiredLoginEmailChanges(sql: Sql): Promise<number> {
+  const [result] = await sql<{ deleted: number }[]>`
+    SELECT public.librehr_sweep_expired_login_email_changes() AS deleted
+  `;
+  return result?.deleted ?? 0;
+}
