@@ -73,7 +73,14 @@ test("a failed balance request shows an error and can be retried", async ({
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
   expect(accessibility.violations).toEqual([]);
-  await retry.focus();
+  for (
+    let tab = 0;
+    tab < 80 &&
+    !(await retry.evaluate((element) => element === document.activeElement));
+    tab++
+  ) {
+    await page.keyboard.press("Tab");
+  }
   await expect(retry).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
