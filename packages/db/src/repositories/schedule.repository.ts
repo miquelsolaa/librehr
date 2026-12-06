@@ -127,9 +127,26 @@ export class ScheduleRepository {
     startDate: string,
     endDate: string,
   ): Promise<ScheduleSpanRow[]> {
+    const spans = await this.getScheduleSpansForEmployees(
+      tx,
+      [employeeId],
+      startDate,
+      endDate,
+    );
+    return spans.get(employeeId) ?? [];
+  }
+
+  /** Share the default schedule across the requested employees. */
+  async getScheduleSpansForEmployees(
+    tx: TenantTx,
+    employeeIds: string[],
+    startDate: string,
+    endDate: string,
+  ): Promise<Map<string, ScheduleSpanRow[]>> {
     const orgId = tx.__tenantContext.organizationId;
     const rows = await tx<
       {
+        employeeId: string | null;
         scheduleId: string;
         isDefault: boolean;
         effectiveFrom: string | null;
@@ -139,22 +156,22 @@ export class ScheduleRepository {
       }[]
     >`
       WITH spans AS (
-        SELECT es.schedule_id, false AS is_default,
+        SELECT es.employee_id, es.schedule_id, false AS is_default,
                es.effective_from, es.effective_to
         FROM employee_schedules es
-        WHERE es.employee_id = ${employeeId}
+        WHERE es.employee_id = ANY(${employeeIds}::uuid[])
           AND es.organization_id = ${orgId}
           AND es.effective_from <= ${endDate}::date
           AND (es.effective_to IS NULL OR es.effective_to >= ${startDate}::date)
         UNION ALL
-        SELECT d.id, true, NULL::date, NULL::date
+        SELECT NULL::uuid, d.id, true, NULL::date, NULL::date
         FROM (
           SELECT id FROM schedules
           WHERE is_default = true AND organization_id = ${orgId}
           LIMIT 1
         ) d
       )
-      SELECT s.schedule_id AS "scheduleId", s.is_default AS "isDefault",
+      SELECT s.employee_id AS "employeeId", s.schedule_id AS "scheduleId", s.is_default AS "isDefault",
              s.effective_from::text AS "effectiveFrom",
              s.effective_to::text AS "effectiveTo",
              r.day_of_week AS "dayOfWeek",
@@ -165,8 +182,13 @@ export class ScheduleRepository {
       ORDER BY s.is_default, s.effective_from, r.day_of_week
     `;
 
-    const spans = new Map<string, ScheduleSpanRow>();
+    const byEmployee = new Map<string | null, Map<string, ScheduleSpanRow>>();
     for (const row of rows) {
+      let spans = byEmployee.get(row.employeeId);
+      if (!spans) {
+        spans = new Map();
+        byEmployee.set(row.employeeId, spans);
+      }
       const key = `${row.scheduleId}|${row.isDefault}|${row.effectiveFrom ?? ""}`;
       let span = spans.get(key);
       if (!span) {
@@ -186,7 +208,13 @@ export class ScheduleRepository {
         });
       }
     }
-    return [...spans.values()];
+    const defaults = [...(byEmployee.get(null)?.values() ?? [])];
+    return new Map(
+      employeeIds.map((id) => [
+        id,
+        [...(byEmployee.get(id)?.values() ?? []), ...defaults],
+      ]),
+    );
   }
 
   /** The schedule in force for an employee on a business date. */
