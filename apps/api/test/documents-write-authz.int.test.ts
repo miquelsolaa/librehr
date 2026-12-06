@@ -192,6 +192,55 @@ describe("document write authorization matrix", () => {
       })),
     });
 
+    it("matches the whole tenant and refuses ambiguity beyond the directory page", async () => {
+      await ctx.db.sql`
+        INSERT INTO employees (organization_id, first_name, last_name, email)
+        SELECT ${ctx.a.orgId}, 'Staff', 'Temporary', 'worker-' || n || '@example.invalid'
+        FROM generate_series(1, 100) AS n`;
+      const [target] = await ctx.db.sql<{ id: string }[]>`
+        INSERT INTO employees (organization_id, first_name, last_name, email)
+        VALUES (${ctx.a.orgId}, 'Late', 'Zulu', 'large-roster-match@example.invalid')
+        RETURNING id`;
+      if (!target) throw new Error("Missing synthetic payroll target");
+      await ctx.db.sql`
+        INSERT INTO employees (organization_id, first_name, last_name, email)
+        VALUES
+          (${ctx.a.orgId}, 'Early', 'First', 'shared-local@example.invalid'),
+          (${ctx.a.orgId}, 'Late', 'Zulu', 'shared-local@other.invalid')`;
+
+      const batch = files(
+        "2030-01_large-roster-match.pdf",
+        "2030-01_shared-local.pdf",
+        bReportFile(ctx),
+      );
+      const before = storage.files.size;
+      for (const dryRun of [true, false]) {
+        const response = await ctx.app.request("/v1/documents/payslips/bulk", {
+          method: "POST",
+          headers: as(ctx.a.admin, true),
+          body: JSON.stringify({ dryRun, files: batch }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          matchedCount: 1,
+          unmatchedCount: 2,
+          matches: [
+            { status: "matched", matchedEmployeeId: target.id },
+            { status: "ambiguous", matchedEmployeeId: null },
+            { status: "unmatched", matchedEmployeeId: null },
+          ],
+        });
+        expect(storage.files.size).toBe(before + (dryRun ? 0 : 1));
+        const rows = await ctx.db.sql`
+          SELECT employee_id FROM documents
+          WHERE organization_id = ${ctx.a.orgId}
+            AND category = 'payslips'
+            AND employee_id = ${target.id}`;
+        expect(rows).toEqual(dryRun ? [] : [{ employee_id: target.id }]);
+      }
+      await bDocumentsUntouched(ctx);
+    });
+
     it("never matches tenant B's employees", async () => {
       const res = await ctx.app.request("/v1/documents/payslips/bulk", {
         method: "POST",

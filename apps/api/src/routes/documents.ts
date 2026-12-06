@@ -481,13 +481,7 @@ export function createDocumentRoutes(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const empResult = await empRepo.list(tx, { pageSize: 100 });
-        const employeeTargets = empResult.items.map((e) => ({
-          id: e.id,
-          firstName: e.firstName,
-          lastName: e.lastName,
-          email: e.email,
-        }));
+        const employeeTargets = await empRepo.listPayslipMatchTargets(tx);
 
         const filenames = files.map((f) => f.filename);
         const matchReport = rejectBulkPayslips(
