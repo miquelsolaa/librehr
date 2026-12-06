@@ -66,7 +66,7 @@ import {
 import {
   challengeSecret,
   createChallengeToken,
-  passwordLoginEmailProof,
+  loginEmailFingerprint,
   verifyChallengeToken,
 } from "../lib/two-factor-challenge.js";
 
@@ -354,7 +354,7 @@ export function createAuthRoutes(
         const challengeToken = createChallengeToken(
           {
             userId: user.id,
-            loginEmailProof: passwordLoginEmailProof(user.email, secret),
+            loginEmailProof: loginEmailFingerprint(user.email, secret),
           },
           secret,
         );
@@ -610,7 +610,7 @@ export function createAuthRoutes(
     if (
       challenge.authMethod !== "sso" &&
       challenge.loginEmailProof !==
-        passwordLoginEmailProof(userRow.email, signingSecret)
+        loginEmailFingerprint(userRow.email, signingSecret)
     ) {
       throw expiredChallenge();
     }

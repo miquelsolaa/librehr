@@ -36,7 +36,7 @@ export interface TwoFactorChallenge {
  * A keyed fingerprint keeps email addresses out of the signed challenge
  * payload, which the client can decode.
  */
-export function passwordLoginEmailProof(email: string, secret: string): string {
+export function loginEmailFingerprint(email: string, secret: string): string {
   return crypto
     .createHmac("sha256", secret)
     .update("librehr.password-challenge.email\0")
