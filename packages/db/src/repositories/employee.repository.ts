@@ -281,6 +281,17 @@ export class EmployeeRepository {
     };
   }
 
+  /** DOC-005 needs every candidate to distinguish a match from ambiguity. */
+  async listPayslipMatchTargets(tx: TenantTx) {
+    return tx<
+      Pick<EmployeeListItem, "id" | "firstName" | "lastName" | "email">[]
+    >`
+      SELECT id, first_name AS "firstName", last_name AS "lastName", email
+      FROM employees
+      WHERE organization_id = ${tx.__tenantContext.organizationId}
+    `;
+  }
+
   async list(
     tx: TenantTx,
     filters: ListEmployeesFilters = {},
