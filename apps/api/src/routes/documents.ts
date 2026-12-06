@@ -510,7 +510,8 @@ export function createDocumentRoutes(
                 );
                 // The client names the file; never let it pick the path.
                 const safeFilename = sanitizeDocumentFilename(match.filename);
-                const storageKey = `orgs/${user.organizationId}/payslips/${match.matchedEmployeeId}/${match.periodYearMonth ?? "general"}-${safeFilename}`;
+                // Each publication is a separate document, even with the same filename.
+                const storageKey = `orgs/${user.organizationId}/payslips/${match.matchedEmployeeId}/${match.periodYearMonth ?? "general"}-${crypto.randomUUID()}-${safeFilename}`;
                 await storagePort.put(
                   storageKey,
                   Buffer.from(encryptedPayload, "utf-8"),
