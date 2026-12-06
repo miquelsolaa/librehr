@@ -137,7 +137,7 @@ test.describe("profile memberships", () => {
     await expect(section.getByText("No other memberships.")).toBeVisible();
 
     await section
-      .getByLabel("Department, project or area")
+      .getByLabel("Department, team, project or area")
       .selectOption(`group:${PROJECT_ID}`);
     await section.getByLabel("Allocation % (optional)").fill("60");
     await section.getByLabel("Start date").fill("2026-12-01");
@@ -175,7 +175,7 @@ test.describe("profile memberships", () => {
     await page.goto(`/en/people/${EMPLOYEE_ID}`);
     const section = page.getByRole("region", { name: "Other memberships" });
     await section
-      .getByLabel("Department, project or area")
+      .getByLabel("Department, team, project or area")
       .selectOption(`group:${PROJECT_ID}`);
     await section.getByLabel("Start date").fill("2026-12-01");
     await section.getByRole("button", { name: "Add membership" }).click();
