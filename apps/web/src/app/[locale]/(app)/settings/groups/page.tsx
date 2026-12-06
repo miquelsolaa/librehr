@@ -4,9 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ChevronLeft, FolderKanban, Plus } from "lucide-react";
+import { ChevronLeft, Plus } from "lucide-react";
 import {
-  Badge,
   Button,
   ConfirmDialog,
   Dialog,
@@ -21,11 +20,14 @@ import {
 import type { OrgGroup, OrgGroupKind } from "@librehr/contracts";
 import { apiClient } from "../../../../../lib/api-client.js";
 
+import { GroupListItem } from "./group-list-item";
+import { TeamGroupFields, type TeamDetails } from "./team-group-fields";
+
 const SELECT_CLASS =
   "flex h-10 w-full rounded-input border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring";
 
 /**
- * ORG-007 (issue #81, ADR 0008): projects and areas that employees can belong
+ * ORG-003/007 (ADR 0008): teams, projects and areas that employees can belong
  * to besides their primary department. Groups are archived, never deleted, so
  * past memberships keep their history.
  */
@@ -46,6 +48,10 @@ export default function GroupsSettingsPage() {
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [parentId, setParentId] = React.useState("");
+  const [teamDetails, setTeamDetails] = React.useState<TeamDetails>({
+    departmentId: "",
+    leadEmployeeId: "",
+  });
   const [formError, setFormError] = React.useState<
     "saveError" | "nameTaken" | null
   >(null);
@@ -77,6 +83,10 @@ export default function GroupsSettingsPage() {
     setName(group?.name ?? "");
     setDescription(group?.description ?? "");
     setParentId(group?.parentId ?? "");
+    setTeamDetails({
+      departmentId: group?.departmentId ?? "",
+      leadEmployeeId: group?.leadEmployeeId ?? "",
+    });
     setFormError(null);
     setFormOpen(true);
   };
@@ -89,6 +99,12 @@ export default function GroupsSettingsPage() {
       name,
       description: description.trim() || null,
       parentId: kind === "project" && parentId ? parentId : null,
+      ...(kind === "team"
+        ? {
+            departmentId: teamDetails.departmentId || null,
+            leadEmployeeId: teamDetails.leadEmployeeId || null,
+          }
+        : {}),
     };
     try {
       if (editing) await apiClient.updateOrgGroup(editing.id, fields);
@@ -120,49 +136,14 @@ export default function GroupsSettingsPage() {
   const nameOf = (id: string | null) =>
     groups.find((g) => g.id === id)?.name ?? null;
 
-  const renderGroup = (g: OrgGroup) => (
-    <li
-      key={g.id}
-      className="flex flex-wrap items-center justify-between gap-3 p-4"
-    >
-      <div className="flex items-center gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-input bg-primary/10 text-primary">
-          <FolderKanban className="h-4 w-4" aria-hidden="true" />
-        </div>
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">{g.name}</h3>
-          <span className="text-xs text-muted-foreground">
-            {t(g.kind === "project" ? "kindProject" : "kindArea")}
-            {g.parentId && nameOf(g.parentId)
-              ? ` · ${t("inArea", { area: nameOf(g.parentId)! })}`
-              : ""}
-          </span>
-          {g.description && (
-            <p className="text-xs text-muted-foreground">{g.description}</p>
-          )}
-        </div>
-      </div>
-      {g.archivedAt ? (
-        <Badge variant="outline">{t("archivedBadge")}</Badge>
-      ) : (
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            aria-label={t("editLabel", { name: g.name })}
-            onClick={() => openForm(g)}
-          >
-            {t("edit")}
-          </Button>
-          <Button
-            variant="outline"
-            aria-label={t("archiveLabel", { name: g.name })}
-            onClick={() => setArchiving(g)}
-          >
-            {t("archive")}
-          </Button>
-        </div>
-      )}
-    </li>
+  const renderGroup = (group: OrgGroup) => (
+    <GroupListItem
+      key={group.id}
+      group={group}
+      parentName={nameOf(group.parentId)}
+      onEdit={openForm}
+      onArchive={setArchiving}
+    />
   );
 
   return (
@@ -209,6 +190,7 @@ export default function GroupsSettingsPage() {
                 >
                   <option value="project">{t("kindProject")}</option>
                   <option value="area">{t("kindArea")}</option>
+                  <option value="team">{t("kindTeam")}</option>
                 </select>
               </label>
             )}
@@ -245,6 +227,9 @@ export default function GroupsSettingsPage() {
                   ))}
                 </select>
               </label>
+            )}
+            {kind === "team" && (
+              <TeamGroupFields value={teamDetails} onChange={setTeamDetails} />
             )}
             <DialogFooter>
               <Button

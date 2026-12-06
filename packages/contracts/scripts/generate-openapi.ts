@@ -944,7 +944,7 @@ registry.registerPath({
   },
 });
 
-// ORG-007 (ADR 0008): projects, areas and secondary memberships
+// ORG-003/007 (ADR 0008): teams, projects, areas and secondary memberships
 const problem = (description: string) => ({
   description,
   content: { "application/problem+json": { schema: ProblemDetailsSchema } },
@@ -954,7 +954,7 @@ const membershipIds = z.object({ id: z.guid(), membershipId: z.guid() });
 registry.registerPath({
   method: "get",
   path: "/v1/org/groups",
-  summary: "List projects and areas (org.read)",
+  summary: "List teams, projects and areas (org.read)",
   request: {
     query: z.object({
       kind: OrgGroupKindSchema.optional(),
@@ -973,7 +973,7 @@ registry.registerPath({
 registry.registerPath({
   method: "post",
   path: "/v1/org/groups",
-  summary: "Create a project or area (org.write, audited)",
+  summary: "Create a team, project or area (org.write, audited)",
   request: {
     body: {
       content: { "application/json": { schema: CreateOrgGroupRequestSchema } },
@@ -987,15 +987,15 @@ registry.registerPath({
     400: problem("Invalid group"),
     401: problem("Unauthorized"),
     403: problem("Forbidden"),
-    404: problem("Parent group or lead employee not found"),
+    404: problem("Parent group, department or lead employee not found"),
     409: problem("An active group of this kind has that name"),
-    422: problem("Parent is not an active area, or the group is not a project"),
+    422: problem("Invalid group parent or department"),
   },
 });
 registry.registerPath({
   method: "patch",
   path: "/v1/org/groups/{id}",
-  summary: "Update a project or area (org.write, audited)",
+  summary: "Update a team, project or area (org.write, audited)",
   request: {
     params: groupId,
     body: {
@@ -1010,15 +1010,15 @@ registry.registerPath({
     400: problem("Invalid group"),
     401: problem("Unauthorized"),
     403: problem("Forbidden"),
-    404: problem("Group, parent or lead not found"),
+    404: problem("Group, parent, department or lead not found"),
     409: problem("Name taken, or the group is archived"),
-    422: problem("Invalid parent or dates"),
+    422: problem("Invalid parent, department or dates"),
   },
 });
 registry.registerPath({
   method: "post",
   path: "/v1/org/groups/{id}/archive",
-  summary: "Archive a project or area; groups are never deleted (idempotent)",
+  summary: "Archive a team, project or area (idempotent)",
   request: { params: groupId },
   responses: {
     200: {
@@ -4096,7 +4096,7 @@ export class LibreHrApiClient {
   }
 
   // Reports & Insights (M5)
-  // ORG-007: an optional breakdown by department or group (projects, areas).
+  // ORG-007: an optional breakdown by department or group (teams, projects, areas).
   async getHeadcountReport(startDate: string, endDate: string, breakdown?: { groupBy: 'department' | 'group'; basis?: 'primary' | 'membership' }): Promise<HeadcountReportResponse> {
     const params = new URLSearchParams({ startDate, endDate, ...breakdown });
     return this.request<HeadcountReportResponse>(\`/v1/reports/headcount?\${params}\`);

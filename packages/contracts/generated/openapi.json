@@ -680,7 +680,8 @@
                   "enum": [
                     "department",
                     "project",
-                    "area"
+                    "area",
+                    "team"
                   ]
                 },
                 "id": {
@@ -785,7 +786,8 @@
                         "enum": [
                           "department",
                           "project",
-                          "area"
+                          "area",
+                          "team"
                         ]
                       },
                       "id": {
@@ -1103,7 +1105,8 @@
             "type": "string",
             "enum": [
               "project",
-              "area"
+              "area",
+              "team"
             ]
           },
           "name": {
@@ -1116,6 +1119,13 @@
             ]
           },
           "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "departmentId": {
             "type": [
               "string",
               "null"
@@ -1165,6 +1175,7 @@
           "name",
           "description",
           "parentId",
+          "departmentId",
           "leadEmployeeId",
           "startsOn",
           "endsOn",
@@ -1180,7 +1191,8 @@
             "type": "string",
             "enum": [
               "project",
-              "area"
+              "area",
+              "team"
             ]
           },
           "name": {
@@ -1196,6 +1208,13 @@
             "maxLength": 2000
           },
           "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "departmentId": {
             "type": [
               "string",
               "null"
@@ -1245,6 +1264,13 @@
             "maxLength": 2000
           },
           "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "departmentId": {
             "type": [
               "string",
               "null"
@@ -1304,7 +1330,8 @@
             "enum": [
               "department",
               "project",
-              "area"
+              "area",
+              "team"
             ]
           },
           "targetName": {
@@ -1509,7 +1536,8 @@
                 "enum": [
                   "department",
                   "project",
-                  "area"
+                  "area",
+                  "team"
                 ]
               },
               "targetName": {
@@ -9483,7 +9511,8 @@
                                   "enum": [
                                     "department",
                                     "project",
-                                    "area"
+                                    "area",
+                                    "team"
                                   ]
                                 },
                                 "id": {
@@ -11208,14 +11237,15 @@
     },
     "/v1/org/groups": {
       "get": {
-        "summary": "List projects and areas (org.read)",
+        "summary": "List teams, projects and areas (org.read)",
         "parameters": [
           {
             "schema": {
               "type": "string",
               "enum": [
                 "project",
-                "area"
+                "area",
+                "team"
               ]
             },
             "required": false,
@@ -11253,7 +11283,8 @@
                         "type": "string",
                         "enum": [
                           "project",
-                          "area"
+                          "area",
+                          "team"
                         ]
                       },
                       "name": {
@@ -11266,6 +11297,13 @@
                         ]
                       },
                       "parentId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      },
+                      "departmentId": {
                         "type": [
                           "string",
                           "null"
@@ -11315,6 +11353,7 @@
                       "name",
                       "description",
                       "parentId",
+                      "departmentId",
                       "leadEmployeeId",
                       "startsOn",
                       "endsOn",
@@ -11442,7 +11481,7 @@
         }
       },
       "post": {
-        "summary": "Create a project or area (org.write, audited)",
+        "summary": "Create a team, project or area (org.write, audited)",
         "requestBody": {
           "content": {
             "application/json": {
@@ -11453,7 +11492,8 @@
                     "type": "string",
                     "enum": [
                       "project",
-                      "area"
+                      "area",
+                      "team"
                     ]
                   },
                   "name": {
@@ -11469,6 +11509,13 @@
                     "maxLength": 2000
                   },
                   "parentId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  },
+                  "departmentId": {
                     "type": [
                       "string",
                       "null"
@@ -11521,7 +11568,8 @@
                       "type": "string",
                       "enum": [
                         "project",
-                        "area"
+                        "area",
+                        "team"
                       ]
                     },
                     "name": {
@@ -11534,6 +11582,13 @@
                       ]
                     },
                     "parentId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "departmentId": {
                       "type": [
                         "string",
                         "null"
@@ -11583,6 +11638,7 @@
                     "name",
                     "description",
                     "parentId",
+                    "departmentId",
                     "leadEmployeeId",
                     "startsOn",
                     "endsOn",
@@ -11763,7 +11819,7 @@
             }
           },
           "404": {
-            "description": "Parent group or lead employee not found",
+            "description": "Parent group, department or lead employee not found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11875,7 +11931,7 @@
             }
           },
           "422": {
-            "description": "Parent is not an active area, or the group is not a project",
+            "description": "Invalid group parent or department",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11935,7 +11991,7 @@
     },
     "/v1/org/groups/{id}": {
       "patch": {
-        "summary": "Update a project or area (org.write, audited)",
+        "summary": "Update a team, project or area (org.write, audited)",
         "parameters": [
           {
             "schema": {
@@ -11966,6 +12022,13 @@
                     "maxLength": 2000
                   },
                   "parentId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  },
+                  "departmentId": {
                     "type": [
                       "string",
                       "null"
@@ -12014,7 +12077,8 @@
                       "type": "string",
                       "enum": [
                         "project",
-                        "area"
+                        "area",
+                        "team"
                       ]
                     },
                     "name": {
@@ -12027,6 +12091,13 @@
                       ]
                     },
                     "parentId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "departmentId": {
                       "type": [
                         "string",
                         "null"
@@ -12076,6 +12147,7 @@
                     "name",
                     "description",
                     "parentId",
+                    "departmentId",
                     "leadEmployeeId",
                     "startsOn",
                     "endsOn",
@@ -12256,7 +12328,7 @@
             }
           },
           "404": {
-            "description": "Group, parent or lead not found",
+            "description": "Group, parent, department or lead not found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12368,7 +12440,7 @@
             }
           },
           "422": {
-            "description": "Invalid parent or dates",
+            "description": "Invalid parent, department or dates",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12428,7 +12500,7 @@
     },
     "/v1/org/groups/{id}/archive": {
       "post": {
-        "summary": "Archive a project or area; groups are never deleted (idempotent)",
+        "summary": "Archive a team, project or area (idempotent)",
         "parameters": [
           {
             "schema": {
@@ -12456,7 +12528,8 @@
                       "type": "string",
                       "enum": [
                         "project",
-                        "area"
+                        "area",
+                        "team"
                       ]
                     },
                     "name": {
@@ -12469,6 +12542,13 @@
                       ]
                     },
                     "parentId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "departmentId": {
                       "type": [
                         "string",
                         "null"
@@ -12518,6 +12598,7 @@
                     "name",
                     "description",
                     "parentId",
+                    "departmentId",
                     "leadEmployeeId",
                     "startsOn",
                     "endsOn",
@@ -12751,7 +12832,8 @@
                         "enum": [
                           "department",
                           "project",
-                          "area"
+                          "area",
+                          "team"
                         ]
                       },
                       "targetName": {
@@ -13098,7 +13180,8 @@
                           "enum": [
                             "department",
                             "project",
-                            "area"
+                            "area",
+                            "team"
                           ]
                         },
                         "targetName": {
@@ -13636,7 +13719,8 @@
                           "enum": [
                             "department",
                             "project",
-                            "area"
+                            "area",
+                            "team"
                           ]
                         },
                         "targetName": {
@@ -14162,7 +14246,8 @@
                       "enum": [
                         "department",
                         "project",
-                        "area"
+                        "area",
+                        "team"
                       ]
                     },
                     "targetName": {
@@ -27985,7 +28070,8 @@
                                 "enum": [
                                   "department",
                                   "project",
-                                  "area"
+                                  "area",
+                                  "team"
                                 ]
                               },
                               "id": {

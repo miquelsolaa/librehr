@@ -126,10 +126,10 @@ export function buildHierarchyTree<T extends ReportingNode>(
 
 /**
  * ORG-007: a secondary membership drawn as a dotted line to the lead of the
- * department, project or area. The tree itself stays manager-based.
+ * department or group. The tree itself stays manager-based.
  */
 export interface OrgChartMembershipItem {
-  type: "department" | "project" | "area";
+  type: "department" | "project" | "area" | "team";
   id: string;
   name: string;
   allocationPercent: number | null;

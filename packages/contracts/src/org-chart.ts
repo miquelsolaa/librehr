@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
+import { MembershipTargetTypeSchema } from "./memberships.js";
 
 extendZodWithOpenApi(z);
 
 /**
  * ORG-007: a secondary membership active today, drawn as a dotted line to
- * the lead of the department, project or area.
+ * the lead of the department or group.
  */
 export const OrgChartMembershipSchema = z.object({
-  type: z.enum(["department", "project", "area"]),
+  type: MembershipTargetTypeSchema,
   id: z.guid(),
   name: z.string(),
   allocationPercent: z.number().nullable(),

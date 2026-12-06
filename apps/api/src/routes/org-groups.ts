@@ -10,6 +10,7 @@ import {
 import {
   withTenant,
   AuditRepository,
+  DepartmentRepository,
   OrgGroupRepository,
   type OrgGroupKind,
   type OrgGroupRow,
@@ -34,6 +35,7 @@ import { mapPgErrors, PG_UNIQUE_VIOLATION } from "../lib/pg-errors.js";
 
 const repo = new OrgGroupRepository();
 const audit = new AuditRepository();
+const departments = new DepartmentRepository();
 
 const currentUser = (c: Context) =>
   (c.get as (key: string) => unknown)("user") as AuthUser;
@@ -51,6 +53,7 @@ export function toOrgGroup(row: OrgGroupRow): OrgGroup {
     name: row.name,
     description: row.description,
     parentId: row.parentId,
+    departmentId: row.departmentId,
     leadEmployeeId: row.leadEmployeeId,
     startsOn: row.startsOn,
     endsOn: row.endsOn,
@@ -81,6 +84,25 @@ async function checkParent(
     });
 }
 
+async function checkDepartment(
+  tx: TenantTx,
+  kind: OrgGroupKind,
+  departmentId: string | null | undefined,
+): Promise<void> {
+  if (!departmentId) return;
+  if (kind !== "team")
+    throw new ValidationError({
+      status: 422,
+      code: "INVALID_GROUP_DEPARTMENT",
+      detail: "Only a team can belong to a department",
+    });
+  if (!(await departments.findById(tx, departmentId)))
+    throw new NotFoundError({
+      code: "DEPARTMENT_NOT_FOUND",
+      detail: "Department not found",
+    });
+}
+
 async function checkLead(tx: TenantTx, leadId: string | null | undefined) {
   if (!leadId) return;
   const rows = await tx`
@@ -94,7 +116,7 @@ async function checkLead(tx: TenantTx, leadId: string | null | undefined) {
 }
 
 /**
- * ORG-007 (ADR 0008): projects and areas. Everyone with org.read lists them;
+ * ORG-003/007 (ADR 0008): teams, projects and areas. org.read lists them;
  * org.write creates, edits and archives. Changes are audited with ids only.
  */
 export function createOrgGroupRoutes(sql: Sql) {
@@ -136,6 +158,7 @@ export function createOrgGroupRoutes(sql: Sql) {
       () =>
         inTenant(c, "org.write", async (tx, user) => {
           await checkParent(tx, body.kind, body.parentId);
+          await checkDepartment(tx, body.kind, body.departmentId);
           await checkLead(tx, body.leadEmployeeId);
           const row = await repo.create(tx, body);
           await audit.log(tx, {
@@ -178,6 +201,7 @@ export function createOrgGroupRoutes(sql: Sql) {
               detail: "End date must not precede start date",
             });
           await checkParent(tx, current.kind, body.parentId);
+          await checkDepartment(tx, current.kind, body.departmentId);
           await checkLead(tx, body.leadEmployeeId);
           const row = await repo.update(tx, id, body);
           await audit.log(tx, {

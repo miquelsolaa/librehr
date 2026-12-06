@@ -269,14 +269,15 @@ test("creates and archives a project in settings", async ({ page }) => {
 
   await page.goto("/en/settings/groups");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Projects and areas" }),
+    page.getByRole("heading", { level: 1, name: "Teams, projects and areas" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Add project or area" }).click();
+  await expect(page.getByText(/^No groups yet/)).toBeVisible();
+  await page.getByRole("button", { name: "Add group" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name").fill("Launch");
   await dialog.getByRole("button", { name: "Save" }).click();
 
-  const active = page.getByRole("list", { name: "Active projects and areas" });
+  const active = page.getByRole("list", { name: "Active groups" });
   await expect(active).toContainText("Launch");
   expect(writes[0]).toEqual({
     path: "/v1/org/groups",
@@ -312,11 +313,68 @@ test("offers a retry when projects and areas cannot be loaded", async ({
   await page.goto("/en/settings/groups");
   const alert = page
     .getByRole("alert")
-    .filter({ hasText: "Projects and areas could not be loaded." });
+    .filter({ hasText: "Groups could not be loaded." });
   await expect(alert).toBeVisible();
   failing = false;
   await alert.getByRole("button", { name: "Try again" }).click();
-  await expect(
-    page.getByRole("list", { name: "Active projects and areas" }),
-  ).toContainText("Launch");
+  await expect(page.getByRole("list", { name: "Active groups" })).toContainText(
+    "Launch",
+  );
+});
+
+test("creates a team with its department and lead after a failed save", async ({
+  page,
+}) => {
+  let groups: unknown[] = [];
+  const writes: unknown[] = [];
+  await mockApi(
+    page,
+    () => ({
+      "/v1/org/groups": groups,
+      "/v1/org/departments": [{ id: PRIMARY_ID, name: "Operations" }],
+      "/v1/employees": { items: [profile], page: 1, pageSize: 20, total: 1 },
+      [`/v1/employees/${EMPLOYEE_ID}`]: profile,
+    }),
+    (route) => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      writes.push(body);
+      if (writes.length === 1) return route.fulfill({ status: 503 });
+      groups = [{ ...project, ...body }];
+      return route.fulfill({ status: 201, json: groups[0] });
+    },
+  );
+
+  await page.goto("/en/settings/groups");
+  await expect(page.getByText(/^No groups yet/)).toBeVisible();
+  await page.getByRole("button", { name: "Add group" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Type").selectOption("team");
+  await dialog.getByLabel("Name", { exact: true }).fill("Escalation");
+  await dialog.getByLabel("Department (optional)").selectOption(PRIMARY_ID);
+  await dialog.getByLabel("Team lead (optional)").selectOption(EMPLOYEE_ID);
+  await expectNoAxeViolations(page);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "The group could not be saved.",
+  );
+  await expect(dialog.getByLabel("Team lead (optional)")).toHaveValue(
+    EMPLOYEE_ID,
+  );
+  await dialog.getByRole("button", { name: "Save" }).click();
+
+  await expect(page.getByRole("heading", { name: "Escalation" })).toBeVisible();
+  expect(writes).toEqual([
+    expect.objectContaining({
+      kind: "team",
+      name: "Escalation",
+      departmentId: PRIMARY_ID,
+      leadEmployeeId: EMPLOYEE_ID,
+    }),
+    expect.objectContaining({
+      kind: "team",
+      name: "Escalation",
+      departmentId: PRIMARY_ID,
+      leadEmployeeId: EMPLOYEE_ID,
+    }),
+  ]);
 });

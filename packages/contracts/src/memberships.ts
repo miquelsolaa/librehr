@@ -1,15 +1,15 @@
 import { z } from "zod";
+import { OrgGroupKindSchema } from "./org-groups.js";
 
 /**
  * ORG-007 (issue #81, ADR 0008): secondary memberships of an employee in a
- * department, project or area. The primary department stays on the employee.
+ * department, team, project or area. The primary department stays on the employee.
  * Dates are calendar dates (`YYYY-MM-DD`) in the organization's time zone;
  * the end date is included and null is open-ended.
  */
 export const MembershipTargetTypeSchema = z.enum([
   "department",
-  "project",
-  "area",
+  ...OrgGroupKindSchema.options,
 ]);
 export type MembershipTargetType = z.infer<typeof MembershipTargetTypeSchema>;
 

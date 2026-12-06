@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 /**
- * ORG-007 (issue #81, ADR 0008): projects and areas. An area can hold
+ * ORG-003/007 (ADR 0008): teams, projects and areas. An area can hold
  * projects (one level). Groups are archived, never deleted.
  */
-export const OrgGroupKindSchema = z.enum(["project", "area"]);
+export const OrgGroupKindSchema = z.enum(["project", "area", "team"]);
 export type OrgGroupKind = z.infer<typeof OrgGroupKindSchema>;
 
 export const OrgGroupSchema = z.object({
@@ -13,6 +13,7 @@ export const OrgGroupSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   parentId: z.guid().nullable(),
+  departmentId: z.guid().nullable(),
   leadEmployeeId: z.guid().nullable(),
   /** Optional planned dates (calendar dates, both included). */
   startsOn: z.string().date().nullable(),
@@ -38,6 +39,8 @@ const groupFields = {
   description: z.string().trim().max(2000).nullable().optional(),
   /** An area id; only a project can have a parent. */
   parentId: z.guid().nullable().optional(),
+  /** The department a team belongs to. Only teams can use this field. */
+  departmentId: z.guid().nullable().optional(),
   leadEmployeeId: z.guid().nullable().optional(),
   startsOn: z.string().date().nullable().optional(),
   endsOn: z.string().date().nullable().optional(),
