@@ -15,6 +15,8 @@ Abre el enlace de invitación para unirte a la organización. Una vez creada la 
 3. Selecciona **Fichar Salida** al terminar. Comprueba el estado después de cada acción. Si aparece un error, comprueba el estado antes de repetir la acción.
 4. Revisa los registros de cada día. Para corregir un fichaje olvidado o incorrecto, abre la página de correcciones desde **Jornada**, indica la hora propuesta y explica el cambio. La solicitud queda pendiente de aprobación.
 
+Si LibreHR no está disponible, puedes volver a abrir la aplicación instalada o visitar Inicio o Tiempo con el mismo navegador y fichar sin conexión. Abre LibreHR con conexión primero para que el navegador pueda preparar la pantalla y comprobar el estado del fichaje. El estado está disponible sin conexión durante las 24 horas posteriores a la última comprobación correcta. Los fichajes guardados se quedan en este dispositivo hasta que vuelvas a Tiempo con conexión y con la misma cuenta.
+
 ## Solicitar vacaciones o permisos
 
 Abre **Vacaciones**, consulta el saldo del tipo de permiso correspondiente y selecciona **Solicitar Permiso**. Elige el tipo y las fechas. Si el formulario lo permite, puedes solicitar medio día. Selecciona **Enviar Solicitud** y consulta el estado en la lista de tus solicitudes. Si cambian tus planes, usa la opción de cancelar de la solicitud.

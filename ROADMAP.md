@@ -25,7 +25,8 @@ LEA-001..006, LEA-010, NOT-001/002, holiday calendars (ES national + 5 autonomou
 TIM-001..007, TIM-009, schedules, exports, daily missing-clock-out job, PWA offline queue.
 
 - **Exit Status:** Partial. Working time records (Real Decreto-ley 8/2019), immutable entry/break/exit events, SHA-256 tamper-evident hash chaining, timesheet correction requests and manager approvals (`/time/corrections`), labour inspection exports (`/time/export`), and scheduled midnight auto-close jobs.
-- **Open item:** An open web session queues clock actions during a connection loss and sends them after reconnecting. Opening the app from scratch still requires a connection.
+- **Offline clocking:** After an online clock status check and browser preparation, the installed app can reopen to a public clock screen offline. Home and Time can open the same screen in the browser. The device queues punches for replay when a valid server session for the same account reconnects. Chromium covers this flow in browser tests.
+- **Open item:** Verify the installed PWA launch flow on physical devices.
 
 ## [~] M4 - Documents and lifecycle (Partial)
 

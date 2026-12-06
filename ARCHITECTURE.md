@@ -134,14 +134,22 @@ Clock actions append `time_events` with server time. A session is derived by fol
 
 ### 7.3 Offline clock events (PWA)
 
-An open time-tracking session can save clock actions in IndexedDB when the
-connection drops. The queue holds the device timestamp, event type and
-account identifiers. The server verifies that the queued account matches the
-current session. It records a new direct punch only within the configured
-clock window. Exact retries return the stored event, and unmatched punches
-outside the window go through the correction approval flow. Reconnect or
-retry from the same account to send the queue. Opening the application from
-scratch still requires a connection.
+After a successful online clock status check for the signed-in account,
+a service worker can open a public, localized clock screen when the installed
+app launches offline or when the user opens Home or Time. The worker precaches
+only the public clock screen and its assets, with credentials omitted.
+Authenticated pages and API responses never enter the worker cache.
+
+The local status contains the user ID, organization ID, clock state, and an
+expiry 24 hours after the last verified status check. Signing out or changing
+accounts clears the status. The clock uses the owner's pending actions to
+show the resulting state. The IndexedDB queue keeps the device timestamp,
+event type, and owner identifiers so pending actions survive closing the
+browser. Returning online opens Time and uses the ordinary replay path, which
+requires a valid server session for the queued account. Exact retries return
+the stored event. The server records new direct punches only within the
+configured clock window, and sends older punches through the correction approval
+flow.
 
 ### 7.4 Exports
 

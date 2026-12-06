@@ -2,14 +2,23 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import type { ClockStatusResponse } from "@librehr/contracts";
+import type { ClockRequest, ClockStatusResponse } from "@librehr/contracts";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
+import {
+  AUTH_STORAGE_KEY,
+  STATUS_AFTER,
+  createQueuedClockEvent,
+  sameClockOwner,
+} from "../../public/offline-clock/storage.js";
+import {
+  cacheOfflineClockStatus,
+  forgetRefusedOfflineClockStatus,
+} from "@/lib/offline-clock-status";
 import {
   enqueueClockEvent,
   listQueuedClockEvents,
   type QueuedClockEvent,
-  type QueueOwner,
 } from "@/lib/offline-clock-queue";
 import {
   isOutOfWindow,
@@ -18,8 +27,7 @@ import {
   type ReplayOutcome,
 } from "@/lib/offline-clock-replay";
 
-export type ClockEventType =
-  "clock_in" | "clock_out" | "break_start" | "break_end";
+export type ClockEventType = ClockRequest["eventType"];
 
 type ClockStatus = ClockStatusResponse["status"];
 
@@ -48,25 +56,18 @@ export interface ClockStatusValue {
 
 const ClockStatusContext = React.createContext<ClockStatusValue | null>(null);
 
-const STATUS_AFTER: Record<ClockEventType, ClockStatus> = {
-  clock_in: "clocked_in",
-  break_end: "clocked_in",
-  break_start: "on_break",
-  clock_out: "clocked_out",
-};
-
 function ownerOfSession() {
   const session = getStoredSession();
-  return session
+  return session && session.role !== "auditor"
     ? { userId: session.userId, organizationId: session.organizationId }
     : null;
 }
 
-function sameOwner(left: QueueOwner | null, right: QueueOwner | null) {
-  return (
-    left?.userId === right?.userId &&
-    left?.organizationId === right?.organizationId
-  );
+function sameOwner(
+  left: ReturnType<typeof ownerOfSession>,
+  right: ReturnType<typeof ownerOfSession>,
+) {
+  return left === right || sameClockOwner(left, right);
 }
 
 const RETRY_MS = 60_000;
@@ -94,6 +95,7 @@ export function ClockStatusProvider({
   const [queued, setQueued] = React.useState<QueuedClockEvent[]>([]);
   const [sync, setSync] = React.useState<ReplayOutcome | null>("done");
   const correctionReason = t("offlineCorrectionReason");
+  const snapshotRequest = React.useRef(0);
 
   const loadQueue = React.useCallback(async () => {
     const owner = ownerOfSession();
@@ -124,14 +126,24 @@ export function ClockStatusProvider({
 
   const loadStatus = React.useCallback(async () => {
     const owner = ownerOfSession();
+    const requestId = ++snapshotRequest.current;
+    // The identity check can finish after a later status refresh or punch.
+    const snapshotOwner = () =>
+      snapshotRequest.current === requestId ? ownerOfSession() : null;
     try {
       const res = await getApiClient().getClockStatus();
       if (!sameOwner(owner, ownerOfSession())) return false;
       setStatus(res.status);
       setLastEvent(res.lastEvent ?? null);
+      if (owner && sameClockOwner(owner, snapshotOwner())) {
+        void cacheOfflineClockStatus(owner, res.status, snapshotOwner);
+      }
       return true;
-    } catch {
+    } catch (error) {
       if (!sameOwner(owner, ownerOfSession())) return false;
+      if (snapshotRequest.current === requestId) {
+        forgetRefusedOfflineClockStatus(error);
+      }
       setStatus(null);
       setLastEvent(null);
       return false;
@@ -181,13 +193,9 @@ export function ClockStatusProvider({
       // punch whose response was lost can be resent without a second event.
       const occurredAt = new Date().toISOString();
       const keep = async () => {
-        await enqueueClockEvent({
-          // Unique per account and tap, and needs no secure context.
-          id: `${owner.userId}:${owner.organizationId}:${occurredAt}:${eventType}`,
-          ...owner,
-          eventType,
-          occurredAt,
-        });
+        await enqueueClockEvent(
+          createQueuedClockEvent(owner, eventType, occurredAt),
+        );
         await loadQueue();
         setSync("unreachable");
       };
@@ -241,7 +249,8 @@ export function ClockStatusProvider({
       if (document.visibilityState === "visible") void refresh();
     };
     const onOnline = () => void refresh();
-    const onStorage = () => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return;
       setStatus(null);
       setLastEvent(null);
       setQueued([]);
@@ -251,6 +260,7 @@ export function ClockStatusProvider({
     window.addEventListener("online", onOnline);
     window.addEventListener("storage", onStorage);
     return () => {
+      snapshotRequest.current++;
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("storage", onStorage);

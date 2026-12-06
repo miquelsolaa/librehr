@@ -15,6 +15,8 @@ Open your invitation link to join the organization. Once your account is set up,
 3. Select **Clock Out** when you finish. Check the displayed status after each action. If the screen reports an error, check the status before repeating the action.
 4. Review the daily entries in your timesheet. To fix a missed or incorrect punch, open the corrections page from **Time tracking**, enter the proposed time and explain the change. The request awaits approval.
 
+If LibreHR is unavailable, you can reopen the installed app or revisit Home or Time in the same browser and record punches offline. Open LibreHR online first so the browser can prepare the offline screen and check your clock status. That status is available offline for 24 hours after the last successful online check. Saved punches stay on this device until you return to Time online with the same account.
+
 ## Request time off
 
 Open **Time off**, review your remaining balance for the relevant leave type, and select **Request Time Off**. Choose the type and dates. Use a half day where the form offers it. Select **Submit Request** and check its status under **My Leave Requests**. Use the cancellation action on the request if your plans change.

@@ -781,6 +781,11 @@
     }
   },
   "timeTracking": {
+    "offlineTitle": "Offline clock",
+    "offlineDescription": "Record your working time on this device while LibreHR is unavailable.",
+    "offlineSetupRequired": "Open LibreHR online to set up offline clocking.",
+    "offlineSavedLocally": "Your clock action is saved on this device. Open LibreHR online with the same account to send it.",
+    "offlineOpenApp": "Open LibreHR",
     "offlineCorrectionReason": "Clock action recorded offline on the employee's device; the proposed time is the device time.",
     "offlinePending": "{count, plural, one {# clock action is saved on this device and will be sent when you are back online.} other {# clock actions are saved on this device and will be sent when you are back online.}}",
     "offlineSyncing": "{count, plural, one {Sending # saved clock action…} other {Sending # saved clock actions…}}",
