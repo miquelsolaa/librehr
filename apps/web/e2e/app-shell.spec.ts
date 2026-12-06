@@ -170,3 +170,29 @@ test("the mobile top bar shows the organization brand", async ({
     page.getByRole("button", { name: "Account menu" }),
   ).toBeVisible();
 });
+
+test("employee can use the mobile account menu with a keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await seedProfile(page, { role: "employee", name: "Sample Person" });
+  await page.goto("/en/home");
+
+  const trigger = page.getByRole("button", { name: "Account menu" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAccessibleDescription("Sample Person Employee");
+  await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+
+  const results = await new AxeBuilder({ page })
+    .include("[role=menu]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
