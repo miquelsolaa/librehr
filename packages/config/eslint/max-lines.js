@@ -32,7 +32,6 @@ export const MAX_LINES_ALLOWLIST = [
   "apps/web/src/app/[locale]/(app)/documents/page.tsx",
   "apps/web/src/app/[locale]/(app)/onboarding/page.tsx",
   "apps/web/src/app/[locale]/(app)/people/[id]/page.tsx",
-  "apps/web/src/app/[locale]/(app)/people/page.tsx",
   "apps/web/src/app/[locale]/(app)/settings/custom-fields/page.tsx",
   "apps/web/src/app/[locale]/(app)/settings/locations/page.tsx",
   "apps/web/src/app/[locale]/(app)/settings/security/page.tsx",

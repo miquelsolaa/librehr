@@ -79,7 +79,7 @@ describe("max-lines ratchet", () => {
 
   // The allowlist only shrinks. Lower this ceiling in the same PR that
   // removes an entry; never raise it.
-  const ALLOWLIST_CEILING = 35;
+  const ALLOWLIST_CEILING = 34;
 
   it("never grows", () => {
     expect(MAX_LINES_ALLOWLIST.length).toBeLessThanOrEqual(ALLOWLIST_CEILING);

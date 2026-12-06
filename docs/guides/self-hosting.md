@@ -281,7 +281,17 @@ web app's own origin, which the session cookie requires (it is `httpOnly`,
   Only set it if you serve the API from a different origin; that also needs
   the API's CORS configuration and cookie settings to allow it, which the
   bundled setup does not cover.
-- The web app makes no server-side API calls, so it needs no internal API URL.
+- The web server loads the first employee directory page through
+  `INTERNAL_API_URL` using the request's LibreHR session cookie. Production
+  Compose defaults to `http://api:3001` on its private network. For other
+  deployments, set this runtime variable to the trusted origin of the same
+  LibreHR API as seen by the web server. The URL must use HTTP or HTTPS and
+  contain no credentials, path, query or fragment. Set it empty to load the
+  directory through the browser only. Leave it empty if the browser's API
+  session cookie is scoped away from the web host. The server reads only the
+  session cookie, rejects redirects, and serves the personalized directory
+  without caching. Pagination and filters continue to use the browser's API
+  connection.
 - The web image runs the Next.js standalone server (`node apps/web/server.js`)
   as a non-root user. It contains only the files that server needs, with no
   pnpm, sources or development dependencies. The server listens on port 3000

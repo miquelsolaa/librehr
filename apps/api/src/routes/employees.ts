@@ -117,12 +117,16 @@ export function createEmployeeRoutes(
       },
     );
 
-    return c.json({
-      items: result.items.map(toDirectoryEntry),
-      total: result.total,
-      page: filters.page,
-      pageSize: filters.pageSize,
-    });
+    return c.json(
+      {
+        items: result.items.map(toDirectoryEntry),
+        total: result.total,
+        page: filters.page,
+        pageSize: filters.pageSize,
+      },
+      200,
+      { "Cache-Control": "private, no-store" },
+    );
   });
 
   router.post("/employees", requireAuth, async (c) => {

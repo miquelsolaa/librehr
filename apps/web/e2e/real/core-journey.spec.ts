@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { waitForMessageTo } from "../support/mailpit";
+import { seedProfile } from "../support/mock-api";
 import {
   apiGet,
   apiPost,
@@ -17,6 +18,7 @@ import {
   EMPLOYEE_NAME,
   EMPLOYEE_PASSWORD,
   MAILPIT_URL,
+  WEB_URL,
 } from "./real-env";
 
 /**
@@ -220,4 +222,122 @@ test("the employee sees the request approved and the days taken", async ({
     workingDays: 2,
     decisionReason: "Enjoy the time off",
   });
+});
+
+test("the server renders the directory for an authorized session (EMP-001)", async ({
+  browser,
+  page,
+}) => {
+  await signInAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+  const apiResponse = await page.request.get(`${API_URL}/v1/employees`);
+  expect(apiResponse.ok()).toBe(true);
+  expect(apiResponse.headers()["cache-control"]).toContain("no-store");
+  const context = await browser.newContext({
+    baseURL: page.url(),
+    javaScriptEnabled: false,
+    storageState: await page.context().storageState(),
+    viewport: { width: 360, height: 640 },
+  });
+  try {
+    const directory = await context.newPage();
+    const response = await directory.goto("/en/people");
+    expect(response?.headers()["cache-control"]).toMatch(
+      /private.*no-store|no-store.*private/,
+    );
+    await expect(
+      directory.getByText(EMPLOYEE_NAME, { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+
+  const browserQueries: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/v1/employees") {
+      browserQueries.push(url.searchParams.get("search") ?? "");
+    }
+  });
+  await page.goto("/en/people");
+  await expect(page.getByText(EMPLOYEE_NAME, { exact: true })).toBeVisible();
+  const search = page.getByRole("textbox", { name: /search/i });
+  await search.fill("Nonexistent");
+  await expect(page.getByText("No employees found")).toBeVisible();
+  expect(browserQueries).toEqual(["Nonexistent"]);
+
+  await seedProfile(page, { name: "Other Account", role: "admin" });
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Account menu" }),
+  ).toBeVisible();
+  await expect(page.getByText("Sign in to view people.")).toBeVisible();
+  await expect(page.getByText(EMPLOYEE_NAME, { exact: true })).toHaveCount(0);
+  expect(browserQueries).toEqual(["Nonexistent"]);
+});
+
+test("the server renders the sign-in prompt and omits directory rows without a session (EMP-001)", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    baseURL: WEB_URL,
+    javaScriptEnabled: false,
+  });
+  try {
+    const response = await page.goto("/en/people");
+    expect(response?.headers()["cache-control"]).toMatch(
+      /private.*no-store|no-store.*private/,
+    );
+    await expect(page.getByText("Sign in to view people.")).toBeVisible();
+    await expect(page.getByText(EMPLOYEE_NAME, { exact: true })).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+});
+
+test("the server respects the API's directory denial for an auditor (EMP-001)", async ({
+  browser,
+  page,
+}) => {
+  await signInAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+  const { latestAccessUntil } = await apiGet<{ latestAccessUntil: string }>(
+    page.request,
+    "/auditors",
+  );
+  const email = EMPLOYEE_EMAIL.replace(/^employee-/, "auditor-");
+  await apiPost(page.request, "/invitations", {
+    email,
+    role: "auditor",
+    accessUntil: latestAccessUntil,
+  });
+  const mail = await waitForMessageTo(page.request, MAILPIT_URL, email);
+  const token = /\/invite\/([^\s/?#]+)/.exec(mail.text)?.[1];
+  expect(token, "an invitation link in the email").toBeTruthy();
+
+  const auditor = await browser.newPage({
+    baseURL: page.url(),
+    javaScriptEnabled: false,
+  });
+  try {
+    await apiPost(
+      auditor.request,
+      "/invitations/accept",
+      { token, name: "Sample Auditor", password: EMPLOYEE_PASSWORD },
+      200,
+    );
+    expect(
+      (await auditor.request.get(`${API_URL}/v1/employees`)).status(),
+    ).toBe(403);
+    const response = await auditor.goto("/en/people");
+    expect(response?.headers()["cache-control"]).toMatch(
+      /private.*no-store|no-store.*private/,
+    );
+    await expect(
+      auditor.getByText("People information could not be loaded."),
+    ).toBeVisible();
+    await expect(auditor.getByText(EMPLOYEE_NAME, { exact: true })).toHaveCount(
+      0,
+    );
+  } finally {
+    await auditor.close();
+  }
 });
