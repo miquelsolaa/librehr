@@ -149,6 +149,17 @@ Exemption policy:
   the integration tests. The health suite tests readiness with the runtime
   role.
 
+## Route registration order
+
+The route inventory also compares the Community registration sequence with
+`apps/api/test/fixtures/community-route-order.txt`. A route split should leave
+the fixture unchanged. For an intentional change to the API surface, review
+the registration diff after updating the fixture:
+
+```bash
+pnpm --filter @librehr/api exec vitest run test/route-inventory.test.ts --update
+```
+
 ## Employee records
 
 The employee record matrix runs through the restricted application role. It
