@@ -15,3 +15,6 @@ overrides:
   # further traversal. Storybook's docgen plugin pins glob ^13; drop this once
   # @storybook/react-vite depends on a plugin release without it.
   "@joshwooding/vite-plugin-react-docgen-typescript>glob": 14.0.6
+  # GHSA-67mh-4wv8-2f99: pin the deprecated Drizzle Kit loader's
+  # esbuild to the patched release already used by Drizzle Kit itself.
+  "@esbuild-kit/core-utils>esbuild": 0.25.12
