@@ -78,6 +78,7 @@ export default defineConfig({
       command: `pnpm exec next start --port ${WEB_PORT}`,
       cwd: "../..",
       url: WEB_URL,
+      env: { INTERNAL_API_URL: API_URL },
       reuseExistingServer: false,
       timeout: 120 * 1000,
     },
