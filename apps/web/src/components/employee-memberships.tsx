@@ -23,6 +23,7 @@ const TYPE_LABEL = {
   department: "typeDepartment",
   project: "typeProject",
   area: "typeArea",
+  team: "typeTeam",
 } as const;
 
 /** Coarse end reasons: never free text, so no special-category data. */
@@ -40,9 +41,8 @@ const SELECTABLE_END_REASONS = [
 type SelectableEndReason = (typeof SELECTABLE_END_REASONS)[number];
 
 /**
- * ORG-007 (issue #81): the employee's secondary departments, projects and
- * areas. Everyone who can see the profile sees the list; admins add, change
- * and end memberships. Rows are never deleted, so past ones stay listed.
+ * ORG-007 (issue #81): the employee's secondary departments and groups.
+ * Admins manage memberships. Past memberships remain visible on the profile.
  */
 export function EmployeeMemberships({
   employeeId,

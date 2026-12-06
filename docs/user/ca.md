@@ -15,6 +15,8 @@ Obre l'enllaç d'invitació per unir-te a l'organització. Un cop tinguis el com
 3. Selecciona **Fitxar Sortida** quan acabis. Comprova l'estat després de cada acció. Si apareix un error, comprova l'estat abans de repetir l'acció.
 4. Revisa els registres de cada dia. Per corregir un fitxatge oblidat o incorrecte, obre la pàgina de correccions des de **Jornada**, indica l'hora proposada i explica el canvi. La sol·licitud queda pendent d'aprovació.
 
+Si LibreHR no està disponible, pots tornar a obrir l'aplicació instal·lada o visitar Inici o Temps amb el mateix navegador i fitxar sense connexió. Obre LibreHR amb connexió primer perquè el navegador pugui preparar la pantalla i comprovar l'estat del fitxatge. L'estat està disponible sense connexió durant les 24 hores posteriors a l'última comprovació correcta. Els fitxatges desats es queden en aquest dispositiu fins que tornis a Temps amb connexió i amb el mateix compte.
+
 ## Sol·licitar vacances o permisos
 
 Obre **Vacances**, consulta el saldo del tipus de permís corresponent i selecciona **Sol·licitar Permís**. Tria el tipus i les dates. Si el formulari ho permet, pots sol·licitar mig dia. Selecciona **Enviar Sol·licitud** i consulta l'estat a la llista de les teves sol·licituds. Si et canvien els plans, fes servir l'opció de cancel·lar de la sol·licitud.

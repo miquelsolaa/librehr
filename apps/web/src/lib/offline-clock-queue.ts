@@ -3,6 +3,7 @@ import {
   ClockActionActorSchema,
   type ClockActionActor,
 } from "@librehr/contracts";
+import { withClockQueueStore } from "../../public/offline-clock/storage.js";
 
 /**
  * Clock actions taken while offline, kept in IndexedDB until the API has
@@ -10,9 +11,6 @@ import {
  * API plus the ids of whose punch it is, so it is never replayed under a
  * different account. No names, emails or notes are stored.
  */
-
-const DB_NAME = "librehr-offline";
-const STORE = "clock-queue";
 
 const QueuedClockEventSchema = ClockActionActorSchema.extend({
   id: z.string().min(1),
@@ -24,44 +22,11 @@ export type QueuedClockEvent = z.infer<typeof QueuedClockEventSchema>;
 
 export type QueueOwner = ClockActionActor;
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === "undefined") {
-      reject(new Error("IndexedDB unavailable"));
-      return;
-    }
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE, { keyPath: "id" });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function withStore<T>(
-  mode: IDBTransactionMode,
-  run: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
-  const db = await openDb();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const request = run(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(request.result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
 /** Stores a clock action. Rejects when the device cannot keep it. */
 export async function enqueueClockEvent(
   event: QueuedClockEvent,
 ): Promise<void> {
-  await withStore("readwrite", (store) =>
+  await withClockQueueStore("readwrite", (store) =>
     store.put(QueuedClockEventSchema.parse(event)),
   );
 }
@@ -70,7 +35,7 @@ export async function enqueueClockEvent(
 export async function listQueuedClockEvents(
   owner: QueueOwner,
 ): Promise<QueuedClockEvent[]> {
-  const rows = await withStore<unknown[]>("readonly", (store) =>
+  const rows = await withClockQueueStore<unknown[]>("readonly", (store) =>
     store.getAll(),
   );
   return rows
@@ -86,5 +51,5 @@ export async function listQueuedClockEvents(
 }
 
 export async function removeQueuedClockEvent(id: string): Promise<void> {
-  await withStore("readwrite", (store) => store.delete(id));
+  await withClockQueueStore("readwrite", (store) => store.delete(id));
 }

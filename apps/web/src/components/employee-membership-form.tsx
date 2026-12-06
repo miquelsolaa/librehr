@@ -164,6 +164,7 @@ export function EmployeeMembershipForm({
                 {groupOptions("project")}
               </optgroup>
               <optgroup label={t("typeAreas")}>{groupOptions("area")}</optgroup>
+              <optgroup label={t("typeTeams")}>{groupOptions("team")}</optgroup>
             </select>
           </label>
         )}

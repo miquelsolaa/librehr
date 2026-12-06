@@ -31,6 +31,13 @@ const project = {
   createdAt: TIMESTAMP,
   updatedAt: TIMESTAMP,
 };
+const team = {
+  ...project,
+  id: "00000000-0000-4000-8000-000000000084",
+  kind: "team",
+  name: "Escalation",
+  departmentId: DEPARTMENT_ID,
+};
 const member = {
   id: "00000000-0000-4000-8000-000000000083",
   firstName: "Alex",
@@ -65,11 +72,11 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test("filters the directory by project and shows other memberships", async ({
+test("filters the directory by project and team and shows other memberships", async ({
   page,
 }) => {
   await mockRoute(page, "**/v1/org/groups**", (route) =>
-    route.fulfill({ json: [project] }),
+    route.fulfill({ json: [project, team] }),
   );
   const queries: URLSearchParams[] = [];
   await mockRoute(page, /\/v1\/employees(\?|$)/, (route) => {
@@ -85,11 +92,18 @@ test("filters the directory by project and shows other memberships", async ({
   ).toContainText("Launch (40%)");
 
   await page
-    .getByRole("combobox", { name: "All projects and areas" })
+    .getByRole("combobox", { name: "All groups" })
     .selectOption(PROJECT_ID);
   await expect
     .poll(() => queries.at(-1)?.get("groupId") ?? null)
     .toBe(PROJECT_ID);
+
+  const groupFilter = page.getByRole("combobox", { name: "All groups" });
+  await expect(
+    groupFilter.locator('optgroup[label="Teams"] option'),
+  ).toHaveText("Escalation");
+  await groupFilter.selectOption(team.id);
+  await expect.poll(() => queries.at(-1)?.get("groupId")).toBe(team.id);
 
   await page
     .getByRole("combobox", { name: "All Departments" })
@@ -124,14 +138,14 @@ test("says when project and area filters cannot be loaded", async ({
   await page.goto("/en/people");
   const status = page
     .getByRole("status")
-    .filter({ hasText: "Project and area filters could not be loaded." });
+    .filter({ hasText: "Group filters could not be loaded." });
   await expect(status).toBeVisible();
   failing = false;
   await status.getByRole("button", { name: "Try again" }).click();
   await expect(status).toBeHidden();
   await expect(
     page
-      .getByRole("combobox", { name: "All projects and areas" })
+      .getByRole("combobox", { name: "All groups" })
       .locator("option", { hasText: "Launch" }),
   ).toHaveCount(1);
 });

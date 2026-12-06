@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { MembershipTargetTypeSchema } from "./memberships.js";
 
 /**
  * ORG-007: optional breakdown on the period's end date. `groupBy=group`
- * (projects and areas) only has the membership basis; `basis` defaults to
+ * (teams, projects and areas) only has the membership basis; `basis` defaults to
  * "primary" for departments and "membership" for groups.
  */
 export const HeadcountBreakdownGroupBySchema = z.enum(["department", "group"]);
@@ -40,7 +41,7 @@ export const HeadcountMetricsSchema = z.object({
 export type HeadcountMetrics = z.infer<typeof HeadcountMetricsSchema>;
 
 export const HeadcountBreakdownRowSchema = z.object({
-  type: z.enum(["department", "project", "area"]),
+  type: MembershipTargetTypeSchema,
   id: z.guid(),
   name: z.string(),
   headcount: z.number().int(),

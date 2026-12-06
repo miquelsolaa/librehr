@@ -1,4 +1,9 @@
 import { getApiClient } from "@/lib/api-client";
+import { clearOfflineClockStatus } from "@/lib/offline-clock-status";
+import {
+  AUTH_STORAGE_KEY,
+  sameClockOwner,
+} from "../../public/offline-clock/storage.js";
 
 /**
  * Non-secret profile of the signed-in user, cached so the shell can render
@@ -16,8 +21,6 @@ export interface ClientSession {
   organizationId: string;
   role: string;
 }
-
-const AUTH_STORAGE_KEY = "librehr_auth_session";
 
 function isClientSession(value: unknown): value is ClientSession {
   if (!value || typeof value !== "object") return false;
@@ -58,11 +61,18 @@ export function getStoredSession(): ClientSession | null {
 
 export function setStoredSession(session: ClientSession): void {
   if (typeof window === "undefined") return;
+  if (
+    !sameClockOwner(session, getStoredSession()) ||
+    session.role === "auditor"
+  ) {
+    clearOfflineClockStatus();
+  }
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
 }
 
 export function clearStoredSession(): void {
   if (typeof window === "undefined") return;
+  clearOfflineClockStatus();
   localStorage.removeItem(AUTH_STORAGE_KEY);
 }
 

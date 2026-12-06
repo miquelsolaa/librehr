@@ -311,7 +311,7 @@ export const TeamAbsencesQuerySchema = z.object({
    * whose secondary membership in it overlaps the absence.
    */
   departmentId: z.guid().optional(),
-  /** ORG-007: absences of members of this project or area, as above. */
+  /** ORG-007: absences of members of this group, as above. */
   groupId: z.guid().optional(),
 });
 export type TeamAbsencesQuery = z.infer<typeof TeamAbsencesQuerySchema>;

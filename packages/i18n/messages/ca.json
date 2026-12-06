@@ -297,7 +297,7 @@
       "homeAddress": "Domicili",
       "pinSaveError": "No s'ha pogut desar el PIN. Torna-ho a provar."
     },
-    "allGroups": "Tots els projectes i àrees",
+    "allGroups": "Tots els grups",
     "projects": "Projectes",
     "areas": "Àrees",
     "primaryOnly": "Només departament principal",
@@ -305,7 +305,8 @@
     "dottedLines": "Pertinences en línia de punts",
     "dottedLineLead": "Responsable: {name}",
     "membershipWithAllocation": "{name} ({percent} %)",
-    "groupsError": "No s’han pogut carregar els filtres de projectes i àrees."
+    "groupsError": "No s’han pogut carregar els filtres de grup.",
+    "teams": "Equips"
   },
   "scheduleSettings": {
     "title": "Horaris de treball",
@@ -716,7 +717,8 @@
     "calendarFilterAreas": "Àrees",
     "calendarFiltersError": "No s’han pogut carregar els filtres.",
     "calendarFiltersRetry": "Torna-ho a provar",
-    "calendarLoadError": "No s'ha pogut carregar el calendari de l'equip. Comprova la connexió i torna-ho a provar."
+    "calendarLoadError": "No s'ha pogut carregar el calendari de l'equip. Comprova la connexió i torna-ho a provar.",
+    "calendarFilterTeams": "Equips"
   },
   "approvals": {
     "title": "Aprovacions",
@@ -781,6 +783,11 @@
     }
   },
   "timeTracking": {
+    "offlineTitle": "Fitxatge sense connexió",
+    "offlineDescription": "Registra el teu temps de treball en aquest dispositiu mentre LibreHR no estigui disponible.",
+    "offlineSetupRequired": "Obre LibreHR amb connexió per preparar el fitxatge sense connexió.",
+    "offlineSavedLocally": "El fitxatge està desat en aquest dispositiu. Obre LibreHR amb connexió i amb el mateix compte per enviar-lo.",
+    "offlineOpenApp": "Obre LibreHR",
     "offlineCorrectionReason": "Fitxatge registrat sense connexió al dispositiu de la persona empleada; l'hora proposada és la del dispositiu.",
     "offlinePending": "{count, plural, one {# fitxatge està desat en aquest dispositiu i s'enviarà quan tornis a tenir connexió.} other {# fitxatges estan desats en aquest dispositiu i s'enviaran quan tornis a tenir connexió.}}",
     "offlineSyncing": "{count, plural, one {S'està enviant # fitxatge desat…} other {S'estan enviant # fitxatges desats…}}",
@@ -1199,7 +1206,7 @@
     "breakdownNone": "Sense desglossament",
     "breakdownDepartmentPrimary": "Per departament principal",
     "breakdownDepartmentMembership": "Per departament, amb altres pertinences",
-    "breakdownGroup": "Per projecte i àrea",
+    "breakdownGroup": "Per equip, projecte o àrea",
     "breakdownTitle": "Persones a {date}",
     "breakdownName": "Nom",
     "breakdownType": "Tipus",
@@ -1260,7 +1267,8 @@
     "downloadGestoriaCsv": "Descarregar CSV Nòmines",
     "calendarFeedTitle": "Subscripció Calendari iCal",
     "calendarFeedDesc": "Sincronitzeu el calendari d'absències i festius amb Outlook, Google o Apple Calendar.",
-    "subscribeIcs": "Subscriure via iCal (.ics)"
+    "subscribeIcs": "Subscriure via iCal (.ics)",
+    "typeTeam": "Equip"
   },
   "tokens": {
     "title": "Tokens d'Accés Personal (API)",
@@ -1439,7 +1447,7 @@
   },
   "memberships": {
     "title": "Altres pertinences",
-    "description": "Departaments, projectes i àrees on aquesta persona també treballa, a més del departament principal.",
+    "description": "Departaments, equips, projectes i àrees als quals també pertany aquesta persona.",
     "loadError": "No s'han pogut carregar les pertinences.",
     "retry": "Torna-ho a provar",
     "empty": "No hi ha altres pertinences.",
@@ -1480,14 +1488,16 @@
     "endReasonReassigned": "Reassignació",
     "endReasonOther": "Altres",
     "endReasonPrimaryChanged": "Ha passat a ser el departament principal",
-    "alreadyEndedError": "Aquesta pertinença ja s'ha finalitzat; les seves dates ja no es poden canviar."
+    "alreadyEndedError": "Aquesta pertinença ja s'ha finalitzat; les seves dates ja no es poden canviar.",
+    "typeTeam": "Equip",
+    "typeTeams": "Equips"
   },
   "orgGroups": {
-    "title": "Projectes i àrees",
+    "title": "Equips, projectes i àrees",
     "description": "Grups als quals les persones poden pertànyer a més del seu departament principal.",
-    "linkDescription": "Crea projectes i àrees perquè les persones puguin pertànyer a diversos alhora.",
-    "add": "Afegeix un projecte o àrea",
-    "editTitle": "Edita el projecte o àrea",
+    "linkDescription": "Crea equips, projectes i àrees als quals es pugui incorporar el personal.",
+    "add": "Afegeix un grup",
+    "editTitle": "Edita el grup",
     "formDescription": "Una àrea pot contenir projectes. Els grups arxivats conserven l'historial.",
     "kind": "Tipus",
     "kindProject": "Projecte",
@@ -1506,11 +1516,20 @@
     "archiveError": "No s'ha pogut arxivar el grup.",
     "archivedBadge": "Arxivat",
     "archivedTitle": "Arxivats",
-    "activeLabel": "Projectes i àrees actius",
-    "loadError": "No s'han pogut carregar els projectes i àrees.",
+    "activeLabel": "Grups actius",
+    "loadError": "No s’han pogut carregar els grups.",
     "retry": "Torna-ho a provar",
-    "empty": "Encara no hi ha projectes ni àrees. Fes clic a «{action}» per crear-ne un.",
+    "empty": "Encara no hi ha grups. Selecciona «{action}» per crear-ne un.",
     "saveError": "No s'ha pogut desar el grup.",
-    "nameTaken": "Ja hi ha un grup actiu d'aquest tipus amb aquest nom."
+    "nameTaken": "Ja hi ha un grup actiu d'aquest tipus amb aquest nom.",
+    "kindTeam": "Equip",
+    "teamDepartment": "Departament (opcional)",
+    "noTeamDepartment": "Sense departament",
+    "selectedDepartment": "Departament seleccionat",
+    "searchTeamLead": "Cerca la persona responsable de l’equip",
+    "teamLead": "Responsable de l’equip (opcional)",
+    "noTeamLead": "Sense responsable de l’equip",
+    "selectedLead": "Responsable de l’equip seleccionat",
+    "teamOptionsError": "No s’han pogut carregar algunes opcions de l’equip."
   }
 }

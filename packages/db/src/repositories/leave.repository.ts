@@ -665,7 +665,7 @@ export class LeaveRepository {
        * overlap the absence within the window. Default false (primary only).
        */
       includeSecondary?: boolean | undefined;
-      /** ORG-007: members of this project or area during the absence. */
+      /** ORG-007: members of this group during the absence. */
       groupId?: string | undefined;
     },
   ): Promise<TeamAbsenceRow[]> {

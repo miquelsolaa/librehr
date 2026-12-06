@@ -7,6 +7,7 @@ const TYPE_LABELS = {
   department: "typeDepartment",
   project: "typeProject",
   area: "typeArea",
+  team: "typeTeam",
 } as const;
 
 interface HeadcountBreakdownProps {

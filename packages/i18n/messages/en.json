@@ -297,7 +297,7 @@
       "homeAddress": "Home address",
       "pinSaveError": "The PIN could not be saved. Try again."
     },
-    "allGroups": "All projects and areas",
+    "allGroups": "All groups",
     "projects": "Projects",
     "areas": "Areas",
     "primaryOnly": "Primary department only",
@@ -305,7 +305,8 @@
     "dottedLines": "Dotted-line memberships",
     "dottedLineLead": "Lead: {name}",
     "membershipWithAllocation": "{name} ({percent}%)",
-    "groupsError": "Project and area filters could not be loaded."
+    "groupsError": "Group filters could not be loaded.",
+    "teams": "Teams"
   },
   "scheduleSettings": {
     "title": "Work schedules",
@@ -716,7 +717,8 @@
     "calendarFilterAreas": "Areas",
     "calendarFiltersError": "Filters could not be loaded.",
     "calendarFiltersRetry": "Try again",
-    "calendarLoadError": "The team calendar could not be loaded. Check your connection and try again."
+    "calendarLoadError": "The team calendar could not be loaded. Check your connection and try again.",
+    "calendarFilterTeams": "Teams"
   },
   "approvals": {
     "title": "Approvals",
@@ -781,6 +783,11 @@
     }
   },
   "timeTracking": {
+    "offlineTitle": "Offline clock",
+    "offlineDescription": "Record your working time on this device while LibreHR is unavailable.",
+    "offlineSetupRequired": "Open LibreHR online to set up offline clocking.",
+    "offlineSavedLocally": "Your clock action is saved on this device. Open LibreHR online with the same account to send it.",
+    "offlineOpenApp": "Open LibreHR",
     "offlineCorrectionReason": "Clock action recorded offline on the employee's device; the proposed time is the device time.",
     "offlinePending": "{count, plural, one {# clock action is saved on this device and will be sent when you are back online.} other {# clock actions are saved on this device and will be sent when you are back online.}}",
     "offlineSyncing": "{count, plural, one {Sending # saved clock action…} other {Sending # saved clock actions…}}",
@@ -1199,7 +1206,7 @@
     "breakdownNone": "No breakdown",
     "breakdownDepartmentPrimary": "By primary department",
     "breakdownDepartmentMembership": "By department, including other memberships",
-    "breakdownGroup": "By project and area",
+    "breakdownGroup": "By team, project or area",
     "breakdownTitle": "People on {date}",
     "breakdownName": "Name",
     "breakdownType": "Type",
@@ -1260,7 +1267,8 @@
     "downloadGestoriaCsv": "Download Payroll CSV",
     "calendarFeedTitle": "iCalendar Subscription Feed",
     "calendarFeedDesc": "Subscribe to your team's absences and statutory holiday feed directly from Outlook, Google, or Apple Calendar.",
-    "subscribeIcs": "Subscribe via iCal (.ics)"
+    "subscribeIcs": "Subscribe via iCal (.ics)",
+    "typeTeam": "Team"
   },
   "tokens": {
     "title": "Personal Access Tokens",
@@ -1439,7 +1447,7 @@
   },
   "memberships": {
     "title": "Other memberships",
-    "description": "Departments, projects and areas this person also works in, besides the primary department.",
+    "description": "Departments, teams, projects and areas this person also belongs to.",
     "loadError": "Memberships could not be loaded.",
     "retry": "Try again",
     "empty": "No other memberships.",
@@ -1480,14 +1488,16 @@
     "endReasonReassigned": "Reassigned",
     "endReasonOther": "Other",
     "endReasonPrimaryChanged": "Became the primary department",
-    "alreadyEndedError": "This membership has already been ended; its dates can no longer change."
+    "alreadyEndedError": "This membership has already been ended; its dates can no longer change.",
+    "typeTeam": "Team",
+    "typeTeams": "Teams"
   },
   "orgGroups": {
-    "title": "Projects and areas",
+    "title": "Teams, projects and areas",
     "description": "Groups that people can belong to besides their primary department.",
-    "linkDescription": "Create projects and areas so people can belong to several at once.",
-    "add": "Add project or area",
-    "editTitle": "Edit project or area",
+    "linkDescription": "Create teams, projects and areas for employees to join.",
+    "add": "Add group",
+    "editTitle": "Edit group",
     "formDescription": "An area can hold projects. Archived groups keep their history.",
     "kind": "Type",
     "kindProject": "Project",
@@ -1506,11 +1516,20 @@
     "archiveError": "The group could not be archived.",
     "archivedBadge": "Archived",
     "archivedTitle": "Archived",
-    "activeLabel": "Active projects and areas",
-    "loadError": "Projects and areas could not be loaded.",
+    "activeLabel": "Active groups",
+    "loadError": "Groups could not be loaded.",
     "retry": "Try again",
-    "empty": "No projects or areas yet. Select “{action}” to create one.",
+    "empty": "No groups yet. Select “{action}” to create one.",
     "saveError": "The group could not be saved.",
-    "nameTaken": "An active group of this type already has that name."
+    "nameTaken": "An active group of this type already has that name.",
+    "kindTeam": "Team",
+    "teamDepartment": "Department (optional)",
+    "noTeamDepartment": "No department",
+    "selectedDepartment": "Selected department",
+    "searchTeamLead": "Search for a team lead",
+    "teamLead": "Team lead (optional)",
+    "noTeamLead": "No team lead",
+    "selectedLead": "Selected team lead",
+    "teamOptionsError": "Some team options could not be loaded."
   }
 }

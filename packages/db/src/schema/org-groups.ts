@@ -16,7 +16,7 @@ import { organizations } from "./platform.js";
 import { departments, employees } from "./people.js";
 
 /**
- * ORG-007 (issue #81, ADR 0008): projects and areas (migration 0046).
+ * ORG-003/007 (ADR 0008): teams, projects and areas.
  * Archived, never deleted. Foreign keys are composite (organization_id, ...)
  * so a group can never point at another tenant's rows.
  */
@@ -27,10 +27,11 @@ export const orgGroups = pgTable(
     organizationId: organizationIdCol().references(() => organizations.id, {
       onDelete: "cascade",
     }),
-    kind: text("kind").notNull(), // project, area
+    kind: text("kind").notNull(), // project, area, team
     name: text("name").notNull(),
     description: text("description"),
     parentId: uuid("parent_id"), // an area holding projects (one level)
+    departmentId: uuid("department_id"), // the department a team belongs to
     leadEmployeeId: uuid("lead_employee_id"),
     startsOn: date("starts_on"),
     endsOn: date("ends_on"),
@@ -43,6 +44,9 @@ export const orgGroups = pgTable(
       .on(table.organizationId, table.kind, sql`lower(${table.name})`)
       .where(sql`${table.archivedAt} IS NULL`),
     index("org_groups_parent_idx").on(table.organizationId, table.parentId),
+    index("org_groups_department_idx")
+      .on(table.organizationId, table.departmentId)
+      .where(sql`${table.departmentId} IS NOT NULL`),
     index("org_groups_lead_idx").on(table.organizationId, table.leadEmployeeId),
     foreignKey({
       name: "org_groups_parent_fk",
@@ -55,7 +59,20 @@ export const orgGroups = pgTable(
       columns: [table.organizationId, table.leadEmployeeId],
       foreignColumns: [employees.organizationId, employees.id],
     }).onDelete("set null"),
-    check("org_groups_kind_check", sql`${table.kind} IN ('project', 'area')`),
+    // The SQL clears only department_id when the department is deleted.
+    foreignKey({
+      name: "org_groups_team_department_fk",
+      columns: [table.organizationId, table.departmentId],
+      foreignColumns: [departments.organizationId, departments.id],
+    }).onDelete("set null"),
+    check(
+      "org_groups_kind_check",
+      sql`${table.kind} IN ('project', 'area', 'team')`,
+    ),
+    check(
+      "org_groups_team_department_check",
+      sql`${table.kind} = 'team' OR ${table.departmentId} IS NULL`,
+    ),
     check("org_groups_name_check", sql`length(btrim(${table.name})) > 0`),
     check(
       "org_groups_dates_check",

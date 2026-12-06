@@ -481,13 +481,7 @@ export function createDocumentRoutes(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const empResult = await empRepo.list(tx, { pageSize: 100 });
-        const employeeTargets = empResult.items.map((e) => ({
-          id: e.id,
-          firstName: e.firstName,
-          lastName: e.lastName,
-          email: e.email,
-        }));
+        const employeeTargets = await empRepo.listPayslipMatchTargets(tx);
 
         const filenames = files.map((f) => f.filename);
         const matchReport = rejectBulkPayslips(
@@ -510,7 +504,8 @@ export function createDocumentRoutes(
                 );
                 // The client names the file; never let it pick the path.
                 const safeFilename = sanitizeDocumentFilename(match.filename);
-                const storageKey = `orgs/${user.organizationId}/payslips/${match.matchedEmployeeId}/${match.periodYearMonth ?? "general"}-${safeFilename}`;
+                // Each publication is a separate document, even with the same filename.
+                const storageKey = `orgs/${user.organizationId}/payslips/${match.matchedEmployeeId}/${match.periodYearMonth ?? "general"}-${crypto.randomUUID()}-${safeFilename}`;
                 await storagePort.put(
                   storageKey,
                   Buffer.from(encryptedPayload, "utf-8"),

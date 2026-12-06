@@ -297,7 +297,7 @@
       "homeAddress": "Domicilio",
       "pinSaveError": "No se ha podido guardar el PIN. Inténtalo de nuevo."
     },
-    "allGroups": "Todos los proyectos y áreas",
+    "allGroups": "Todos los grupos",
     "projects": "Proyectos",
     "areas": "Áreas",
     "primaryOnly": "Solo departamento principal",
@@ -305,7 +305,8 @@
     "dottedLines": "Pertenencias en línea de puntos",
     "dottedLineLead": "Responsable: {name}",
     "membershipWithAllocation": "{name} ({percent} %)",
-    "groupsError": "No se han podido cargar los filtros de proyectos y áreas."
+    "groupsError": "No se han podido cargar los filtros de grupo.",
+    "teams": "Equipos"
   },
   "scheduleSettings": {
     "title": "Horarios de trabajo",
@@ -716,7 +717,8 @@
     "calendarFilterAreas": "Áreas",
     "calendarFiltersError": "No se han podido cargar los filtros.",
     "calendarFiltersRetry": "Reintentar",
-    "calendarLoadError": "No se ha podido cargar el calendario del equipo. Comprueba la conexión e inténtalo de nuevo."
+    "calendarLoadError": "No se ha podido cargar el calendario del equipo. Comprueba la conexión e inténtalo de nuevo.",
+    "calendarFilterTeams": "Equipos"
   },
   "approvals": {
     "title": "Aprobaciones",
@@ -781,6 +783,11 @@
     }
   },
   "timeTracking": {
+    "offlineTitle": "Fichaje sin conexión",
+    "offlineDescription": "Registra tu tiempo de trabajo en este dispositivo mientras LibreHR no esté disponible.",
+    "offlineSetupRequired": "Abre LibreHR con conexión para preparar el fichaje sin conexión.",
+    "offlineSavedLocally": "El fichaje está guardado en este dispositivo. Abre LibreHR con conexión y con la misma cuenta para enviarlo.",
+    "offlineOpenApp": "Abrir LibreHR",
     "offlineCorrectionReason": "Fichaje registrado sin conexión en el dispositivo de la persona empleada; la hora propuesta es la del dispositivo.",
     "offlinePending": "{count, plural, one {# fichaje está guardado en este dispositivo y se enviará cuando vuelvas a tener conexión.} other {# fichajes están guardados en este dispositivo y se enviarán cuando vuelvas a tener conexión.}}",
     "offlineSyncing": "{count, plural, one {Enviando # fichaje guardado…} other {Enviando # fichajes guardados…}}",
@@ -1199,7 +1206,7 @@
     "breakdownNone": "Sin desglose",
     "breakdownDepartmentPrimary": "Por departamento principal",
     "breakdownDepartmentMembership": "Por departamento, con otras pertenencias",
-    "breakdownGroup": "Por proyecto y área",
+    "breakdownGroup": "Por equipo, proyecto o área",
     "breakdownTitle": "Personas a {date}",
     "breakdownName": "Nombre",
     "breakdownType": "Tipo",
@@ -1260,7 +1267,8 @@
     "downloadGestoriaCsv": "Descargar CSV Nóminas",
     "calendarFeedTitle": "Suscripción Calendario iCal",
     "calendarFeedDesc": "Sincronice el calendario de ausencias y festivos con Outlook, Google o Apple Calendar.",
-    "subscribeIcs": "Suscribir vía iCal (.ics)"
+    "subscribeIcs": "Suscribir vía iCal (.ics)",
+    "typeTeam": "Equipo"
   },
   "tokens": {
     "title": "Tokens de Acceso Personal (API)",
@@ -1439,7 +1447,7 @@
   },
   "memberships": {
     "title": "Otras pertenencias",
-    "description": "Departamentos, proyectos y áreas en los que esta persona también trabaja, además del departamento principal.",
+    "description": "Departamentos, equipos, proyectos y áreas a los que también pertenece esta persona.",
     "loadError": "No se han podido cargar las pertenencias.",
     "retry": "Reintentar",
     "empty": "No hay otras pertenencias.",
@@ -1480,14 +1488,16 @@
     "endReasonReassigned": "Reasignación",
     "endReasonOther": "Otro",
     "endReasonPrimaryChanged": "Pasó a ser el departamento principal",
-    "alreadyEndedError": "Esta pertenencia ya se ha finalizado; sus fechas ya no se pueden cambiar."
+    "alreadyEndedError": "Esta pertenencia ya se ha finalizado; sus fechas ya no se pueden cambiar.",
+    "typeTeam": "Equipo",
+    "typeTeams": "Equipos"
   },
   "orgGroups": {
-    "title": "Proyectos y áreas",
+    "title": "Equipos, proyectos y áreas",
     "description": "Grupos a los que las personas pueden pertenecer además de su departamento principal.",
-    "linkDescription": "Crea proyectos y áreas para que las personas puedan pertenecer a varios a la vez.",
-    "add": "Añadir proyecto o área",
-    "editTitle": "Editar proyecto o área",
+    "linkDescription": "Crea equipos, proyectos y áreas a los que pueda incorporarse el personal.",
+    "add": "Añadir grupo",
+    "editTitle": "Editar grupo",
     "formDescription": "Un área puede contener proyectos. Los grupos archivados conservan su historial.",
     "kind": "Tipo",
     "kindProject": "Proyecto",
@@ -1506,11 +1516,20 @@
     "archiveError": "No se ha podido archivar el grupo.",
     "archivedBadge": "Archivado",
     "archivedTitle": "Archivados",
-    "activeLabel": "Proyectos y áreas activos",
-    "loadError": "No se han podido cargar los proyectos y áreas.",
+    "activeLabel": "Grupos activos",
+    "loadError": "No se han podido cargar los grupos.",
     "retry": "Reintentar",
-    "empty": "Todavía no hay proyectos ni áreas. Haz clic en «{action}» para crear uno.",
+    "empty": "Aún no hay grupos. Selecciona «{action}» para crear uno.",
     "saveError": "No se ha podido guardar el grupo.",
-    "nameTaken": "Ya hay un grupo activo de este tipo con ese nombre."
+    "nameTaken": "Ya hay un grupo activo de este tipo con ese nombre.",
+    "kindTeam": "Equipo",
+    "teamDepartment": "Departamento (opcional)",
+    "noTeamDepartment": "Sin departamento",
+    "selectedDepartment": "Departamento seleccionado",
+    "searchTeamLead": "Buscar responsable del equipo",
+    "teamLead": "Responsable del equipo (opcional)",
+    "noTeamLead": "Sin responsable del equipo",
+    "selectedLead": "Responsable del equipo seleccionado",
+    "teamOptionsError": "No se han podido cargar algunas opciones del equipo."
   }
 }

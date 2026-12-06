@@ -101,7 +101,7 @@ Naming: snake_case tables/columns, plural table names, `id uuid` (UUIDv7), `crea
 
 Platform: `organizations`, `legal_entities`, `locations`.
 Identity: `users` (auth identity), `sessions`, `memberships` (user<->org with role), `invitations`, `api_tokens`, `rate_limit_buckets` (global, HMAC-keyed rate-limit and lockout counters shared by API replicas), `sso_login_requests` (single-use OIDC sign-in state, Business SSO; RLS forced, no runtime-role grants, reached only through the `librehr_auth_sso_begin/consume/resolve_user` functions) and `sso_identities` (tenant, identity provider subject linked to a member).
-People: `employees` (person record; `department_id` is the primary department, `manager_id` the reporting line, plus `location_id`), `employments` (period rows: job title, type, weekly hours, encrypted salary, start/end; no department, manager or location), `departments`, `org_groups` (projects and areas), `employee_memberships` (secondary departments and groups with validity dates, ADR 0008), `teams` (unused, issue #201), `custom_field_defs`, `custom_field_values`, `emergency_contacts`.
+People: `employees` (person record; `department_id` is the primary department, `manager_id` the reporting line, plus `location_id`), `employments` (period rows: job title, type, weekly hours, encrypted salary, start/end; no department, manager or location), `departments`, `org_groups` (teams, projects and areas; a team can be linked to a department and lead), `employee_memberships` (secondary departments and groups with validity dates, ADR 0008), `custom_field_defs`, `custom_field_values`, `emergency_contacts`.
 Leave: `leave_types`, `leave_policies`, `leave_policy_assignments`, `holiday_calendars`, `holidays`, `leave_requests` (status machine), `leave_request_days` (materialized per-day rows incl. half days), `leave_ledger` (append-only: accrual/usage/adjustment/carryover/expiry, with `source_ref`).
 Time: `schedules` (+ `schedule_rules`), `time_events` (append-only: `clock_in|clock_out|break_start|break_end|correction`, `employee_id`, `occurred_at`, `recorded_at`, `source`, `actor_id`, `ref_event_id`, `reason`, `prev_hash`, `hash`), `time_correction_requests`, `time_exports` (TIM-006 background exports: outbox for the worker and record of what was issued; the stored file expires, the row is kept), `timesheet_closures`.
 Documents: `documents`, `document_versions`, `document_folders`, `document_audiences`, `document_acknowledgements`.
@@ -134,14 +134,22 @@ Clock actions append `time_events` with server time. A session is derived by fol
 
 ### 7.3 Offline clock events (PWA)
 
-An open time-tracking session can save clock actions in IndexedDB when the
-connection drops. The queue holds the device timestamp, event type and
-account identifiers. The server verifies that the queued account matches the
-current session. It records a new direct punch only within the configured
-clock window. Exact retries return the stored event, and unmatched punches
-outside the window go through the correction approval flow. Reconnect or
-retry from the same account to send the queue. Opening the application from
-scratch still requires a connection.
+After a successful online clock status check for the signed-in account,
+a service worker can open a public, localized clock screen when the installed
+app launches offline or when the user opens Home or Time. The worker precaches
+only the public clock screen and its assets, with credentials omitted.
+Authenticated pages and API responses never enter the worker cache.
+
+The local status contains the user ID, organization ID, clock state, and an
+expiry 24 hours after the last verified status check. Signing out or changing
+accounts clears the status. The clock uses the owner's pending actions to
+show the resulting state. The IndexedDB queue keeps the device timestamp,
+event type, and owner identifiers so pending actions survive closing the
+browser. Returning online opens Time and uses the ordinary replay path, which
+requires a valid server session for the queued account. Exact retries return
+the stored event. The server records new direct punches only within the
+configured clock window, and sends older punches through the correction approval
+flow.
 
 ### 7.4 Exports
 

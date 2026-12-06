@@ -3,6 +3,8 @@ import { getTestDatabase, type TestDatabase } from "@librehr/testing";
 import {
   DepartmentRepository,
   EmployeeRepository,
+  EmployeeMembershipRepository,
+  OrgGroupRepository,
   withTenant,
 } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
@@ -230,7 +232,7 @@ describe("org groups and employee memberships (ORG-007)", () => {
       ).status,
     ).toBe(403);
     expect(
-      (await call("admin", "POST", "/org/groups", { kind: "team", name: "A" }))
+      (await call("admin", "POST", "/org/groups", { kind: "unit", name: "A" }))
         .status,
     ).toBe(400);
     expect(
@@ -679,5 +681,117 @@ describe("org groups and employee memberships (ORG-007)", () => {
           })
         ).status,
       ).toBe(400);
+  });
+
+  it("uses the existing group and membership routes for teams without expanding lead visibility", async () => {
+    const group = {
+      kind: "team",
+      name: "Escalation",
+      departmentId: primaryDept,
+      leadEmployeeId: colleagueId,
+    };
+    expect((await call(null, "POST", "/org/groups", group)).status).toBe(401);
+    expect((await call("employee", "POST", "/org/groups", group)).status).toBe(
+      403,
+    );
+    expect(
+      (
+        await call("admin", "POST", "/org/groups", {
+          ...group,
+          departmentId: otherTenantDept,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call("admin", "POST", "/org/groups", {
+          ...group,
+          leadEmployeeId: otherTenantEmployeeId,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await call("admin", "POST", "/org/groups", { ...group, kind: "area" }))
+        .status,
+    ).toBe(422);
+    const created = await call("admin", "POST", "/org/groups", group);
+    expect(created.status).toBe(201);
+    const team = (await created.json()) as { id: string };
+    expect(team).toMatchObject(group);
+
+    const otherTeam = await withTenant(
+      db.sql,
+      { organizationId: otherOrg },
+      (tx) =>
+        new OrgGroupRepository().create(tx, {
+          kind: "team",
+          name: "Private team",
+        }),
+    );
+    const teams = await call("employee", "GET", "/org/groups?kind=team");
+    expect(await teams.json()).toEqual([
+      expect.objectContaining({ id: team.id }),
+    ]);
+    expect(
+      (
+        await call("admin", "PATCH", `/org/groups/${otherTeam.id}`, {
+          name: "Changed",
+        })
+      ).status,
+    ).toBe(404);
+
+    const memberships = `/employees/${selfId}/memberships`;
+    const assignment = await call("admin", "POST", memberships, {
+      groupId: team.id,
+      startDate: "2026-01-01",
+    });
+    expect(assignment.status).toBe(201);
+    expect(await assignment.json()).toMatchObject({
+      membership: {
+        groupId: team.id,
+        targetType: "team",
+        targetName: group.name,
+      },
+    });
+    expect(
+      (
+        await call("admin", "POST", memberships, {
+          groupId: otherTeam.id,
+          startDate: "2026-01-01",
+        })
+      ).status,
+    ).toBe(404);
+
+    const directory = await call(
+      "employee",
+      "GET",
+      `/employees?groupId=${team.id}&page=1&pageSize=20`,
+    );
+    expect(await directory.json()).toMatchObject({
+      items: [
+        {
+          id: selfId,
+          secondaryMemberships: expect.arrayContaining([
+            expect.objectContaining({ type: "team", id: team.id }),
+          ]),
+        },
+      ],
+    });
+    const leadScope = await withTenant(db.sql, { organizationId: org }, (tx) =>
+      new EmployeeMembershipRepository().listMembersLedBy(
+        tx,
+        colleagueId,
+        "2026-02-01",
+      ),
+    );
+    expect(leadScope).not.toContain(selfId);
+
+    const detached = await call("admin", "PATCH", `/org/groups/${team.id}`, {
+      departmentId: null,
+    });
+    expect(await detached.json()).toMatchObject({ departmentId: null });
+    expect(
+      (await call("admin", "POST", `/org/groups/${team.id}/archive`)).status,
+    ).toBe(200);
   });
 });

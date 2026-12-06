@@ -956,7 +956,7 @@ export class LibreHrApiClient {
   }
 
   // Reports & Insights (M5)
-  // ORG-007: an optional breakdown by department or group (projects, areas).
+  // ORG-007: an optional breakdown by department or group (teams, projects, areas).
   async getHeadcountReport(startDate: string, endDate: string, breakdown?: { groupBy: 'department' | 'group'; basis?: 'primary' | 'membership' }): Promise<HeadcountReportResponse> {
     const params = new URLSearchParams({ startDate, endDate, ...breakdown });
     return this.request<HeadcountReportResponse>(`/v1/reports/headcount?${params}`);

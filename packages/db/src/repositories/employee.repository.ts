@@ -1,5 +1,6 @@
 import type { PendingQuery, Row } from "postgres";
 import type { TenantTx } from "../with-tenant.js";
+import type { OrgGroupKind } from "./org-group.repository.js";
 import crypto from "node:crypto";
 import { openColumn, sealColumn } from "../crypto/encrypted-columns.js";
 import {
@@ -60,7 +61,7 @@ export interface EmployeeListItem {
 
 /** ORG-007: a secondary membership as the directory shows it. */
 export interface DirectoryMembershipRow {
-  type: "department" | "project" | "area";
+  type: "department" | OrgGroupKind;
   /** The department or group id. */
   id: string;
   name: string;
@@ -82,7 +83,7 @@ export interface EmployeeProfile extends EmployeeRow {
 export interface ListEmployeesFilters {
   search?: string | undefined;
   departmentId?: string | undefined;
-  /** ORG-007: members of this project or area on `asOf`. */
+  /** ORG-007: members of this group on `asOf`. */
   groupId?: string | undefined;
   /**
    * ORG-007: "any" also matches departmentId against secondary memberships
@@ -279,6 +280,17 @@ export class EmployeeRepository {
       hasNationalId: !!row.nationalIdEncrypted,
       hasIban: !!row.ibanEncrypted,
     };
+  }
+
+  /** DOC-005 needs every candidate to distinguish a match from ambiguity. */
+  async listPayslipMatchTargets(tx: TenantTx) {
+    return tx<
+      Pick<EmployeeListItem, "id" | "firstName" | "lastName" | "email">[]
+    >`
+      SELECT id, first_name AS "firstName", last_name AS "lastName", email
+      FROM employees
+      WHERE organization_id = ${tx.__tenantContext.organizationId}
+    `;
   }
 
   async list(

@@ -86,8 +86,12 @@ The maintainer approved the recommended answer to every question below on
     filter matches the primary or a membership active on the organization's
     business date; a group filter is added. Headcount reports stay
     primary-based; a membership breakdown is labelled as overlapping.
-12. **The `teams` table stays as is (D9).** Folding it into `org_groups` with
-    `kind = 'team'` is tracked in issue #201.
+12. **Teams use groups (D9 follow-up, #201).** Migration 0055 preserves each
+    legacy team's ID, name, department, lead and timestamps in `org_groups`
+    with `kind = 'team'` before retiring `teams`. A team can be attached to a
+    department and has dated `employee_memberships`. A team lead is a
+    reporting relationship. The secondary lead visibility setting continues
+    to apply to departments, projects and areas.
 13. **A primary department is required by the API (D10, option 2).** Creating
     or updating an employee without a department is a validation error from
     now on; existing employees without one are tolerated until edited. Setup,

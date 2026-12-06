@@ -1,4 +1,4 @@
-import type { Page, Request, Route } from "@playwright/test";
+import type { BrowserContext, Page, Request, Route } from "@playwright/test";
 
 /**
  * Shared helpers for specs that mock the API with `page.route`.
@@ -50,11 +50,11 @@ export type MockHandler = (route: MockRoute) => unknown;
  * CORS headers to every fulfilled response. Handlers only see real requests.
  */
 export async function mockRoute(
-  page: Page,
+  target: Page | BrowserContext,
   url: Parameters<Page["route"]>[0],
   handler: MockHandler,
 ): Promise<void> {
-  await page.route(url, async (route) => {
+  await target.route(url, async (route) => {
     const request = route.request();
     const cors = corsHeaders(request);
     if (request.method() === "OPTIONS") {
