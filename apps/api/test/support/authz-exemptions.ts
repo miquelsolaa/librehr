@@ -199,9 +199,4 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "DELETE /v1/auditors/invitations/:id",
     ],
   },
-  {
-    reason: "Headcount report and export (reports-headcount.int.test.ts).",
-    issue: BACKLOG,
-    routes: ["GET /v1/reports/headcount", "GET /v1/reports/headcount/export"],
-  },
 ];
