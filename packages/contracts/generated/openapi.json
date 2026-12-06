@@ -253,6 +253,20 @@
         ],
         "additionalProperties": false
       },
+      "LoginEmailChangeResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "success"
+        ]
+      },
       "EditionResponse": {
         "type": "object",
         "properties": {
@@ -9138,7 +9152,25 @@
         },
         "responses": {
           "202": {
-            "description": "Verification email and notice accepted for delivery"
+            "description": "Verification email and notice accepted for delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed JSON",
@@ -9561,7 +9593,25 @@
         },
         "responses": {
           "200": {
-            "description": "Login email changed"
+            "description": "Login email changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed JSON",
@@ -9676,7 +9726,7 @@
             }
           },
           "403": {
-            "description": "Personal access token or an account without a local password",
+            "description": "Personal access tokens are refused",
             "content": {
               "application/problem+json": {
                 "schema": {

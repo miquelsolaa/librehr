@@ -167,8 +167,9 @@ describe("POST /v1/me/email", () => {
 
   it("caps links per account in the database even when requests are accepted by the HTTP limiter", async () => {
     const user = await account();
-    await issue(user.session, "first-capped@example.invalid");
+    const first = await issue(user.session, "first-capped@example.invalid");
     await issue(user.session, "second-capped@example.invalid");
+    expect((await confirm(user.session, first)).status).toBe(404);
     await issue(user.session, "third-capped@example.invalid");
     const refused = await start(user.session, "fourth-capped@example.invalid");
     expect(refused.status).toBe(429);
@@ -221,6 +222,10 @@ describe("POST /v1/me/email/confirm", () => {
         ),
       ),
     );
+    const previousResetToken = crypto.randomBytes(32).toString("base64url");
+    await db.adminSql`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+      VALUES (${user.id}, ${hashBearerToken(previousResetToken)}, now() + interval '1 hour')`;
+
     const accepted = await confirm(user.session, token);
     expect(accepted.status).toBe(200);
     expect(accepted.headers.get("set-cookie")).toContain("Max-Age=0");
@@ -253,6 +258,14 @@ describe("POST /v1/me/email/confirm", () => {
         ).status,
       ).toBe(401);
     }
+    expect(
+      (
+        await post("/v1/auth/password-reset/confirm", {
+          token: previousResetToken,
+          password: "unexpected-reset-password",
+        })
+      ).status,
+    ).toBe(400);
     expect(await auth.verifyCredentials(user.email, password)).toBeNull();
     const signedIn = await auth.verifyCredentials(destination, password);
     expect(signedIn?.id).toBe(user.id);
@@ -426,6 +439,18 @@ describe("POST /v1/me/email/confirm", () => {
     expect(
       await db.adminSql`SELECT id FROM sessions WHERE user_id = ${user.id}`,
     ).toEqual([]);
+  });
+
+  it("refuses a normalized address already held by a legacy mixed-case login", async () => {
+    const user = await account();
+    const legacy = await account();
+    await db.adminSql`UPDATE users SET email = 'Legacy@Example.Invalid' WHERE id = ${legacy.id}`;
+
+    const token = await issue(user.session, "legacy@example.invalid");
+    expect((await confirm(user.session, token)).status).toBe(409);
+    expect(await addresses(user.id)).toEqual([
+      { email: user.email, emailVerified: true },
+    ]);
   });
 
   it("handles two accounts racing for the same address without revoking the loser", async () => {

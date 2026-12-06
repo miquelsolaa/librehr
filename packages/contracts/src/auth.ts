@@ -70,6 +70,13 @@ export type LoginEmailChangeConfirm = z.infer<
   typeof LoginEmailChangeConfirmSchema
 >;
 
+export const LoginEmailChangeResponseSchema = z.object({
+  success: z.literal(true),
+});
+export type LoginEmailChangeResponse = z.infer<
+  typeof LoginEmailChangeResponseSchema
+>;
+
 export const AuthUserSchema = z.object({
   id: z.guid(),
   email: z.string().email(),

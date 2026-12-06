@@ -114,7 +114,10 @@ BEGIN
     RETURN 'invalid';
   END IF;
 
-  IF EXISTS (SELECT 1 FROM public.users u WHERE u.email = v_new_email) THEN
+  -- Existing accounts can predate case-normalized sign-in. New addresses
+  -- are normalized at the API boundary, and concurrent normalized writes
+  -- still contend on the existing unique index.
+  IF EXISTS (SELECT 1 FROM public.users u WHERE lower(u.email) = v_new_email) THEN
     RETURN 'conflict';
   END IF;
   BEGIN

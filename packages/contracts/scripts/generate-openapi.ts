@@ -24,6 +24,7 @@ import {
   EmailVerificationRequestSchema,
   LoginEmailChangeConfirmSchema,
   LoginEmailChangeRequestSchema,
+  LoginEmailChangeResponseSchema,
   PasswordResetConfirmSchema,
   PasswordResetRequestSchema,
   SignInRequestSchema,
@@ -217,6 +218,7 @@ registry.register("SessionResponse", SessionResponseSchema);
 registry.register("MeResponse", MeResponseSchema);
 registry.register("LoginEmailChangeRequest", LoginEmailChangeRequestSchema);
 registry.register("LoginEmailChangeConfirm", LoginEmailChangeConfirmSchema);
+registry.register("LoginEmailChangeResponse", LoginEmailChangeResponseSchema);
 registry.register("EditionResponse", EditionResponseSchema);
 registry.register("OrganizationResponse", OrganizationResponseSchema);
 registry.register("UpdateOrganization", UpdateOrganizationSchema);
@@ -727,7 +729,7 @@ const loginEmailChangeResponses = {
     content: { "application/problem+json": { schema: ProblemDetailsSchema } },
   },
   403: {
-    description: "Personal access token or an account without a local password",
+    description: "Personal access tokens are refused",
     content: { "application/problem+json": { schema: ProblemDetailsSchema } },
   },
   422: {
@@ -756,7 +758,17 @@ registry.registerPath({
   },
   responses: {
     ...loginEmailChangeResponses,
-    202: { description: "Verification email and notice accepted for delivery" },
+    202: {
+      description: "Verification email and notice accepted for delivery",
+      content: {
+        "application/json": { schema: LoginEmailChangeResponseSchema },
+      },
+    },
+    403: {
+      description:
+        "Personal access token or an account without a local password",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
     409: {
       description: "The requested email is the current login email",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
@@ -784,7 +796,12 @@ registry.registerPath({
   },
   responses: {
     ...loginEmailChangeResponses,
-    200: { description: "Login email changed" },
+    200: {
+      description: "Login email changed",
+      content: {
+        "application/json": { schema: LoginEmailChangeResponseSchema },
+      },
+    },
     404: {
       description: "Unknown, expired, used, or cross-account confirmation link",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
@@ -3231,6 +3248,7 @@ import type {
   EmailVerificationRequest,
   LoginEmailChangeConfirm,
   LoginEmailChangeRequest,
+  LoginEmailChangeResponse,
   PasswordResetConfirm,
   PasswordResetRequest,
   SignInRequest,
@@ -3511,15 +3529,15 @@ export class LibreHrApiClient {
     });
   }
 
-  async requestLoginEmailChange(data: LoginEmailChangeRequest): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>('/v1/me/email', {
+  async requestLoginEmailChange(data: LoginEmailChangeRequest): Promise<LoginEmailChangeResponse> {
+    return this.request<LoginEmailChangeResponse>('/v1/me/email', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async confirmLoginEmailChange(data: LoginEmailChangeConfirm): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>('/v1/me/email/confirm', {
+  async confirmLoginEmailChange(data: LoginEmailChangeConfirm): Promise<LoginEmailChangeResponse> {
+    return this.request<LoginEmailChangeResponse>('/v1/me/email/confirm', {
       method: 'POST',
       body: JSON.stringify(data),
     });

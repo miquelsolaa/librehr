@@ -8,6 +8,7 @@ import type {
   EmailVerificationRequest,
   LoginEmailChangeConfirm,
   LoginEmailChangeRequest,
+  LoginEmailChangeResponse,
   PasswordResetConfirm,
   PasswordResetRequest,
   SignInRequest,
@@ -288,15 +289,15 @@ export class LibreHrApiClient {
     });
   }
 
-  async requestLoginEmailChange(data: LoginEmailChangeRequest): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>('/v1/me/email', {
+  async requestLoginEmailChange(data: LoginEmailChangeRequest): Promise<LoginEmailChangeResponse> {
+    return this.request<LoginEmailChangeResponse>('/v1/me/email', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async confirmLoginEmailChange(data: LoginEmailChangeConfirm): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>('/v1/me/email/confirm', {
+  async confirmLoginEmailChange(data: LoginEmailChangeConfirm): Promise<LoginEmailChangeResponse> {
+    return this.request<LoginEmailChangeResponse>('/v1/me/email/confirm', {
       method: 'POST',
       body: JSON.stringify(data),
     });
