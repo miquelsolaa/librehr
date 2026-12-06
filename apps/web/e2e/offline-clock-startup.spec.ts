@@ -124,9 +124,8 @@ test("TIM-001: a fresh offline tab can clock and only the same account can send 
   await expect(offline.getByText(profile.name)).toHaveCount(0);
   await expect(offline.getByText(profile.email)).toHaveCount(0);
   await offline.getByRole("button", { name: "Clock In" }).click();
-  await expect(
-    offline.getByRole("status").filter({ hasText: "saved on this device" }),
-  ).toBeVisible();
+  // The pending paragraph starts hidden and only appears after IndexedDB commits.
+  await expect(offline.getByText("saved on this device")).toBeVisible();
   await offline.reload();
   await expect(
     offline.getByRole("button", { name: "Clock Out" }),

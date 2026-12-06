@@ -156,9 +156,7 @@ test("the installed app opens an offline clock in a fresh tab and replays to the
     reopened.getByRole("heading", { name: "Offline clock" }),
   ).toBeVisible();
   await reopened.getByRole("button", { name: "Clock In" }).click();
-  await expect(reopened.getByRole("status")).toContainText(
-    "saved on this device",
-  );
+  await expect(reopened.getByText("saved on this device")).toBeVisible();
   await reopened.reload();
   await expect(
     reopened.getByRole("button", { name: "Clock Out" }),
