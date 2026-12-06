@@ -74,11 +74,14 @@ async function account({ localPassword = true, multipleOrgs = false } = {}) {
     });
   }
   const organizationId = orgIds[0]!;
+  const verified = localPassword
+    ? await auth.verifyCredentials(email, password)
+    : { id, email, name };
+  if (!verified)
+    throw new Error("Expected fixture credentials to authenticate");
   const session = await auth.createSession(
-    { id, email, name, organizationId },
-    {
-      authMethod: localPassword ? "password" : "sso",
-    },
+    { ...verified, organizationId },
+    { authMethod: localPassword ? "password" : "sso" },
   );
   if (!session) throw new Error("Expected an interactive session");
   return { id, email, name, organizationId, orgIds, session: session.token };
@@ -208,7 +211,10 @@ describe("POST /v1/me/email/confirm", () => {
       ...user.orgIds,
     ]);
 
-    const second = await auth.createSession(user);
+    const verified = await auth.verifyCredentials(user.email, password);
+    if (!verified)
+      throw new Error("Expected fixture credentials to authenticate");
+    const second = await auth.createSession(verified);
     if (!second) throw new Error("Expected another session");
     const repo = new TokenRepository();
     const pats = await Promise.all(

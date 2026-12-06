@@ -484,21 +484,27 @@ describe.skipIf(!hasBusinessEdition)("SSO sign-in callback (AUTH-004)", () => {
 
     beforeAll(async () => {
       const auth = new BetterAuthAdapter(db.appSql);
-      const session = await auth.createSession({
-        id: admin,
-        email: "admin@a.example.test",
-        name: "Admin",
-        organizationId: orgA,
-        twoFactorEnabled: false,
-      });
+      const session = await auth.createSession(
+        {
+          id: admin,
+          email: "admin@a.example.test",
+          name: "Admin",
+          organizationId: orgA,
+          twoFactorEnabled: false,
+        },
+        { authMethod: "sso" },
+      );
       adminToken = session!.token;
-      const sessionB = await auth.createSession({
-        id: adminB,
-        email: "admin@b.example.test",
-        name: "Admin B",
-        organizationId: orgB,
-        twoFactorEnabled: false,
-      });
+      const sessionB = await auth.createSession(
+        {
+          id: adminB,
+          email: "admin@b.example.test",
+          name: "Admin B",
+          organizationId: orgB,
+          twoFactorEnabled: false,
+        },
+        { authMethod: "sso" },
+      );
       adminBToken = sessionB!.token;
     });
 
