@@ -19,6 +19,7 @@ import { ForbiddenError } from "../errors/index.js";
 export const PAT_SCOPES = ["read", "write", "admin"] as const;
 
 const INTERACTIVE_ONLY = [
+  /^\/v1\/me\/email(\/|$)/,
   /^\/v1\/(auth|tokens|setup|sso)(\/|$)/,
   /^\/v1\/settings\/security(\/|$)/,
   // TIM-008: granting or extending auditor access is access control too.

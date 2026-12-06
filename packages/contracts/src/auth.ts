@@ -54,6 +54,29 @@ export type EmailVerificationConfirm = z.infer<
   typeof EmailVerificationConfirmSchema
 >;
 
+export const LoginEmailChangeRequestSchema = z.strictObject({
+  newEmail: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  currentPassword: z.string().min(1).max(1024),
+  locale: z.enum(["ca", "es", "en"]).optional(),
+});
+export type LoginEmailChangeRequest = z.infer<
+  typeof LoginEmailChangeRequestSchema
+>;
+
+export const LoginEmailChangeConfirmSchema = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+export type LoginEmailChangeConfirm = z.infer<
+  typeof LoginEmailChangeConfirmSchema
+>;
+
+export const LoginEmailChangeResponseSchema = z.object({
+  success: z.literal(true),
+});
+export type LoginEmailChangeResponse = z.infer<
+  typeof LoginEmailChangeResponseSchema
+>;
+
 export const AuthUserSchema = z.object({
   id: z.guid(),
   email: z.string().email(),

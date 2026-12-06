@@ -20,6 +20,8 @@ All legal and regulatory revisions affecting LibreHR are tracked here.
 ## [2026-11-26] - Email verification and auth link retention (`AUTH-001`)
 
 - **Email verification (`AUTH-001`):** Accounts confirm their email address with a single-use link (24 h by default) plus the account password, so whoever receives a link sent to a mistyped address cannot confirm it. Password reset links go only to confirmed addresses. Each confirmation writes an `auth.email_verified` audit entry with ids only.
+- **Login email changes (`AUTH-001`, #185)** require a session and the current password to request a link, then a session of the same account to confirm it. The old address receives a notice. Confirmation revokes sessions and personal access tokens and records `auth.email_changed` in each membership organization with IDs only.
+
 - **Retention (`ADM-005` pending):** Rows of `email_verification_tokens` (which hold the address a link was sent to) and `password_reset_tokens` are kept 30 days. Until ADM-005 ships, the API deletes older rows whenever a new link is requested. See `COMPLIANCE.md` section 5.
 
 ## [2026-11-26] - Retention categories and the time-records floor (`ADM-005`, #32)

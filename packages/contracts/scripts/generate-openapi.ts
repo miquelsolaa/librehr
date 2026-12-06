@@ -22,6 +22,9 @@ import {
 import {
   EmailVerificationConfirmSchema,
   EmailVerificationRequestSchema,
+  LoginEmailChangeConfirmSchema,
+  LoginEmailChangeRequestSchema,
+  LoginEmailChangeResponseSchema,
   PasswordResetConfirmSchema,
   PasswordResetRequestSchema,
   SignInRequestSchema,
@@ -213,6 +216,9 @@ registry.register("ProblemDetails", ProblemDetailsSchema);
 registry.register("SignInRequest", SignInRequestSchema);
 registry.register("SessionResponse", SessionResponseSchema);
 registry.register("MeResponse", MeResponseSchema);
+registry.register("LoginEmailChangeRequest", LoginEmailChangeRequestSchema);
+registry.register("LoginEmailChangeConfirm", LoginEmailChangeConfirmSchema);
+registry.register("LoginEmailChangeResponse", LoginEmailChangeResponseSchema);
 registry.register("EditionResponse", EditionResponseSchema);
 registry.register("OrganizationResponse", OrganizationResponseSchema);
 registry.register("UpdateOrganization", UpdateOrganizationSchema);
@@ -708,6 +714,100 @@ registry.registerPath({
     },
     401: {
       description: "Unauthorized",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+const loginEmailChangeResponses = {
+  400: {
+    description: "Malformed JSON",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+  401: {
+    description: "Interactive session required or password rejected",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+  403: {
+    description: "Personal access tokens are refused",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+  422: {
+    description: "Invalid request fields",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+  429: {
+    description: "Rate limit exceeded",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+} as const;
+
+registry.registerPath({
+  method: "post",
+  path: "/v1/me/email",
+  summary: "Request a change to the signed-in account's login email",
+  description:
+    "Requires an interactive session and the current password. The current login remains active until the new address is confirmed.",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": { schema: LoginEmailChangeRequestSchema },
+      },
+    },
+  },
+  responses: {
+    ...loginEmailChangeResponses,
+    202: {
+      description: "Verification email and notice accepted for delivery",
+      content: {
+        "application/json": { schema: LoginEmailChangeResponseSchema },
+      },
+    },
+    403: {
+      description:
+        "Personal access token or an account without a local password",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description: "The requested email is the current login email",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    503: {
+      description: "Email delivery is not configured",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/v1/me/email/confirm",
+  summary: "Confirm the login email with a single-use link",
+  description:
+    "Requires an interactive session for the requesting account. Revokes its sessions and personal access tokens on success.",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": { schema: LoginEmailChangeConfirmSchema },
+      },
+    },
+  },
+  responses: {
+    ...loginEmailChangeResponses,
+    200: {
+      description: "Login email changed",
+      content: {
+        "application/json": { schema: LoginEmailChangeResponseSchema },
+      },
+    },
+    404: {
+      description: "Unknown, expired, used, or cross-account confirmation link",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description: "The requested login email is in use",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -3146,6 +3246,9 @@ const clientTs = `/**
 import type {
   EmailVerificationConfirm,
   EmailVerificationRequest,
+  LoginEmailChangeConfirm,
+  LoginEmailChangeRequest,
+  LoginEmailChangeResponse,
   PasswordResetConfirm,
   PasswordResetRequest,
   SignInRequest,
@@ -3421,6 +3524,20 @@ export class LibreHrApiClient {
   // AUTH-001: works without a session, so the link opens on any device.
   async confirmEmailVerification(data: EmailVerificationConfirm): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>('/v1/auth/email-verification/confirm', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async requestLoginEmailChange(data: LoginEmailChangeRequest): Promise<LoginEmailChangeResponse> {
+    return this.request<LoginEmailChangeResponse>('/v1/me/email', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async confirmLoginEmailChange(data: LoginEmailChangeConfirm): Promise<LoginEmailChangeResponse> {
+    return this.request<LoginEmailChangeResponse>('/v1/me/email/confirm', {
       method: 'POST',
       body: JSON.stringify(data),
     });

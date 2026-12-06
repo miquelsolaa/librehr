@@ -28,12 +28,26 @@ export interface TwoFactorChallenge {
    * (AUTH-004). Absent after password sign-in.
    */
   authMethod?: AuthMethod | undefined;
+  /** Binds a password challenge to the login email verified at sign-in. */
+  loginEmailProof?: string | undefined;
+}
+
+/**
+ * A keyed fingerprint keeps email addresses out of the signed challenge
+ * payload, which the client can decode.
+ */
+export function loginEmailFingerprint(email: string, secret: string): string {
+  return crypto
+    .createHmac("sha256", secret)
+    .update("librehr.password-challenge.email\0")
+    .update(email)
+    .digest("base64url");
 }
 
 /**
  * Signs a short-lived token handed to the client between the first factor
  * (password or SSO) and the TOTP step (AUTH-003). HMAC-SHA256 over the
- * base64url payload; the token holds no secret, only ids and an expiry.
+ * base64url payload; it holds ids, an expiry and a proof for password challenges.
  */
 export function createChallengeToken(
   challenge: TwoFactorChallenge,
@@ -46,6 +60,9 @@ export function createChallengeToken(
       ? { organizationId: challenge.organizationId }
       : {}),
     ...(challenge.authMethod === "sso" ? { authMethod: "sso" } : {}),
+    ...(challenge.loginEmailProof
+      ? { loginEmailProof: challenge.loginEmailProof }
+      : {}),
     exp: now + CHALLENGE_TTL_MS,
   });
   const b64Payload = Buffer.from(payload).toString("base64url");
@@ -86,16 +103,15 @@ export function verifyChallengeToken(
       Buffer.from(b64Payload, "base64url").toString("utf-8"),
     );
     if (typeof payload !== "object" || payload === null) return null;
-    const { userId, organizationId, authMethod, exp } = payload as Record<
-      string,
-      unknown
-    >;
+    const { userId, organizationId, authMethod, loginEmailProof, exp } =
+      payload as Record<string, unknown>;
     if (typeof userId !== "string" || typeof exp !== "number") return null;
     if (now > exp) return null;
     return {
       userId,
       ...(typeof organizationId === "string" ? { organizationId } : {}),
       ...(authMethod === "sso" ? { authMethod: "sso" as const } : {}),
+      ...(typeof loginEmailProof === "string" ? { loginEmailProof } : {}),
     };
   } catch {
     return null;

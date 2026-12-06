@@ -66,6 +66,7 @@ import {
 import {
   challengeSecret,
   createChallengeToken,
+  loginEmailFingerprint,
   verifyChallengeToken,
 } from "../lib/two-factor-challenge.js";
 
@@ -351,7 +352,10 @@ export function createAuthRoutes(
           );
         }
         const challengeToken = createChallengeToken(
-          { userId: user.id },
+          {
+            userId: user.id,
+            loginEmailProof: loginEmailFingerprint(user.email, secret),
+          },
           secret,
         );
         return c.json({
@@ -582,18 +586,12 @@ export function createAuthRoutes(
       parsed.data.challengeToken,
       signingSecret,
     );
-    if (!challenge) {
-      return c.json(
-        createProblemDetails({
-          status: 401,
-          title: "Unauthorized",
-          detail: "Two-factor challenge token has expired or is invalid",
-          code: "EXPIRED_CHALLENGE",
-        }),
-        401,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+    const expiredChallenge = () =>
+      new UnauthorizedError({
+        code: "EXPIRED_CHALLENGE",
+        detail: "Two-factor challenge token has expired or is invalid",
+      });
+    if (!challenge || !signingSecret) throw expiredChallenge();
 
     const userRow = await userRepo.findById(sql, challenge.userId);
     if (!userRow || !userRow.twoFactorEnabled) {
@@ -607,6 +605,14 @@ export function createAuthRoutes(
         401,
         { "Content-Type": "application/problem+json" },
       );
+    }
+
+    if (
+      challenge.authMethod !== "sso" &&
+      challenge.loginEmailProof !==
+        loginEmailFingerprint(userRow.email, signingSecret)
+    ) {
+      throw expiredChallenge();
     }
 
     const result = await verifySecondFactor(userRow, parsed.data.code);

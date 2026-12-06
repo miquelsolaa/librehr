@@ -8,6 +8,8 @@ Fes servir l'adreça de LibreHR que t'ha facilitat l'organització. La navegaci�
 
 Obre l'enllaç d'invitació per unir-te a l'organització. Un cop tinguis el compte, entra amb el correu de feina i la contrasenya o fes servir l'inici de sessió únic si l'organització l'ofereix. Introdueix el codi de l'aplicació d'autenticació quan se't demani. Si has perdut l'accés, utilitza l'enllaç per restablir la contrasenya a la pantalla d'inici de sessió o contacta amb l'administrador.
 
+Obre el **Menú del compte** i tria **Canvia l'adreça d'inici de sessió**. Introdueix la nova adreça i la contrasenya actual. LibreHR envia l'enllaç de confirmació a la nova adreça i un avís a l'antiga. Fes servir l'enllaç en el termini d'una hora i amb la sessió del mateix compte iniciada. Si s'obre en un altre navegador, inicia sessió amb l'adreça actual i torna a obrir l'enllaç. Un cop confirmat el canvi, inicia sessió amb la nova adreça i crea tokens d'accés personal nous si et calen. L'adreça de contacte de recursos humans es gestiona per separat.
+
 ## Registrar la jornada
 
 1. Obre **Jornada** i selecciona **Fitxar Entrada** quan comencis a treballar.
