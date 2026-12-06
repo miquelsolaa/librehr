@@ -178,6 +178,15 @@ leave persisted data unchanged. The notification matrix checks recipient-only
 reads and updates, including the 404 response for a notification sent to
 another user and tenant isolation for the bulk read operation.
 
+## Working-time records
+
+The time-record matrix checks clock requests, current status, timesheets
+and the time bank through the restricted application role. It verifies
+that an offline punch associated with a different account or organization
+cannot add an event. Inspector and manager reads still follow their
+existing scopes, and an inspector without an employee record has no
+personal clock status.
+
 ## Document access
 
 The document access matrix covers folder listing, downloads, receipts, and
