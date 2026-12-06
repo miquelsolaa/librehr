@@ -200,24 +200,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
     ],
   },
   {
-    reason: "Onboarding checklists (checklists-scope, self-service-scope).",
-    issue: BACKLOG,
-    routes: [
-      "GET /v1/checklists/instances",
-      "POST /v1/checklists/instances",
-      "PATCH /v1/checklists/tasks/:id",
-    ],
-  },
-  {
-    reason: "Notifications of the signed-in user (self-service-scope).",
-    issue: BACKLOG,
-    routes: [
-      "GET /v1/notifications",
-      "PATCH /v1/notifications/:id/read",
-      "POST /v1/notifications/read-all",
-    ],
-  },
-  {
     reason:
       "Admin integrations, settings, audit and auditor access (pat-scopes, " +
       "webhooks, settings-security, audit, auditor-access suites).",

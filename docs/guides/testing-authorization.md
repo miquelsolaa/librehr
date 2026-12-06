@@ -159,6 +159,14 @@ cannot be read and that denied writes leave the other tenant unchanged.
 Endpoint-specific suites still cover details such as overlapping employment
 periods and decrypted fields in a data-subject export.
 
+## Checklists and notifications
+
+The checklist matrix tests direct-report and employee ownership, validates
+foreign employee and template handling, and checks that denied task updates
+leave persisted data unchanged. The notification matrix checks recipient-only
+reads and updates, including the 404 response for a notification sent to
+another user and tenant isolation for the bulk read operation.
+
 ## Configuration reads
 
 The role rules in [#295](https://github.com/miquelsolaa/librehr/issues/295)
