@@ -536,3 +536,21 @@ test.describe("Signed-out flows pass axe", () => {
     });
   }
 });
+
+test.describe("Localized directory accessibility", () => {
+  test.beforeEach(async ({ page }) => {
+    await signIn(page);
+    await mockApi(page);
+  });
+
+  for (const locale of ["ca", "es"]) {
+    test(`${locale} directory passes axe with loaded employees`, async ({
+      page,
+    }) => {
+      await page.goto(`/${locale}/people`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByText("Alex Example").first()).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  }
+});
