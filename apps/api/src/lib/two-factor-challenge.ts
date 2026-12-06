@@ -30,6 +30,7 @@ export interface TwoFactorChallenge {
   authMethod?: AuthMethod | undefined;
   /** Binds a password challenge to the login email verified at sign-in. */
   loginEmailProof?: string | undefined;
+  credentialProof?: string | undefined;
 }
 
 /**
@@ -41,6 +42,18 @@ export function loginEmailFingerprint(email: string, secret: string): string {
     .createHmac("sha256", secret)
     .update("librehr.password-challenge.email\0")
     .update(email)
+    .digest("base64url");
+}
+
+/** Binds a challenge to the password hash that passed the first factor. */
+export function credentialFingerprint(
+  passwordHash: string,
+  secret: string,
+): string {
+  return crypto
+    .createHmac("sha256", secret)
+    .update("librehr.password-challenge.credential\0")
+    .update(passwordHash)
     .digest("base64url");
 }
 
@@ -62,6 +75,9 @@ export function createChallengeToken(
     ...(challenge.authMethod === "sso" ? { authMethod: "sso" } : {}),
     ...(challenge.loginEmailProof
       ? { loginEmailProof: challenge.loginEmailProof }
+      : {}),
+    ...(challenge.credentialProof
+      ? { credentialProof: challenge.credentialProof }
       : {}),
     exp: now + CHALLENGE_TTL_MS,
   });
@@ -103,8 +119,14 @@ export function verifyChallengeToken(
       Buffer.from(b64Payload, "base64url").toString("utf-8"),
     );
     if (typeof payload !== "object" || payload === null) return null;
-    const { userId, organizationId, authMethod, loginEmailProof, exp } =
-      payload as Record<string, unknown>;
+    const {
+      userId,
+      organizationId,
+      authMethod,
+      loginEmailProof,
+      credentialProof,
+      exp,
+    } = payload as Record<string, unknown>;
     if (typeof userId !== "string" || typeof exp !== "number") return null;
     if (now > exp) return null;
     return {
@@ -112,6 +134,7 @@ export function verifyChallengeToken(
       ...(typeof organizationId === "string" ? { organizationId } : {}),
       ...(authMethod === "sso" ? { authMethod: "sso" as const } : {}),
       ...(typeof loginEmailProof === "string" ? { loginEmailProof } : {}),
+      ...(typeof credentialProof === "string" ? { credentialProof } : {}),
     };
   } catch {
     return null;

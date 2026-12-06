@@ -2,6 +2,19 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Pending password sign-in challenges
+
+A password sign-in waiting for a two-factor code must be restarted if its
+challenge was issued before this upgrade. The verification endpoint returns
+`401 EXPIRED_CHALLENGE`, the existing response for an expired challenge.
+Clients should return the user to password sign-in and obtain a fresh challenge.
+Existing sessions remain valid according to their normal lifetime and
+revocation rules. SSO challenges continue to use their existing format.
+
+Complete the API rollout across all replicas before relying on the new
+password-reset protection. A replica running older code can still accept an
+older pending challenge. The change needs no new configuration or migration.
+
 ## Standard Upgrade Workflow
 
 > [!WARNING]

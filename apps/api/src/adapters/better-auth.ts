@@ -69,6 +69,7 @@ export class BetterAuthAdapter implements AuthPort {
       email: user.email,
       name: user.name,
       twoFactorEnabled: user.two_factor_enabled,
+      passwordHash: user.password_hash ?? undefined,
     };
   }
 
@@ -91,8 +92,10 @@ export class BetterAuthAdapter implements AuthPort {
       INSERT INTO sessions (user_id, token, expires_at, organization_id, auth_method)
       SELECT u.id, ${hashBearerToken(token)}, ${expiresAt}, ${user.organizationId ?? null}, ${authMethod}
       FROM users u
-      WHERE u.id = ${user.id} AND (${authMethod} = 'sso' OR u.email = ${user.email})
-      FOR KEY SHARE OF u
+      WHERE u.id = ${user.id}
+        AND (${authMethod} = 'sso' OR (u.email = ${user.email}
+          AND u.password_hash = ${user.passwordHash ?? null}))
+      FOR SHARE OF u
     `;
     if (inserted.count !== 1) return null;
 
