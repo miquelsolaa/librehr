@@ -42,21 +42,26 @@ const stubAuth: AuthPort = {
   async revokeSession() {},
 };
 
-/** `METHOD /v1/route` for every handler (middleware registers as ALL). */
-function registeredRoutes(
+/** Preserve the order and duplicates Hono uses to match requests. */
+function routeTable(
   edition: Pick<AppDependencies, "license" | "extensions"> = {},
-): Set<string> {
-  const app = createApp({ sql: stubSql, authPort: stubAuth, ...edition });
-  // Fail loudly if Hono changes the shape of its route table.
-  expect(app.routes.length).toBeGreaterThan(0);
-  for (const r of app.routes) {
-    expect(typeof r.method).toBe("string");
-    expect(typeof r.path).toBe("string");
-  }
+) {
+  const { routes } = createApp({
+    sql: stubSql,
+    authPort: stubAuth,
+    ...edition,
+  });
+  return routes.map(({ method, path }) => ({ method, path }));
+}
+
+/** Unique versioned application routes for the authorization coverage check. */
+function registeredRoutes(table: ReturnType<typeof routeTable>): Set<string> {
   return new Set(
-    app.routes
-      .filter((r) => VERBS.has(r.method) && r.path.startsWith("/v1/"))
-      .map((r) => `${r.method} ${r.path}`),
+    table
+      .filter(
+        ({ method, path }) => VERBS.has(method) && path.startsWith("/v1/"),
+      )
+      .map(({ method, path }) => `${method} ${path}`),
   );
 }
 
@@ -107,10 +112,14 @@ const BACKLOG_CEILING = 83;
 
 // The Business build is checked with the edition fixture, without importing
 // ee/ here; a Community build (ee/ deleted) checks Community only.
-const editions: [string, Set<string>][] = [["community", registeredRoutes()]];
-if (hasBusinessEdition) {
-  editions.push(["business", registeredRoutes(businessEdition(["sso"]))]);
-}
+const community = routeTable();
+const business = hasBusinessEdition
+  ? routeTable(businessEdition(["sso"]))
+  : null;
+const editions: [string, Set<string>][] = [
+  ["community", registeredRoutes(community)],
+];
+if (business) editions.push(["business", registeredRoutes(business)]);
 const allRoutes = new Set(editions.flatMap(([, r]) => [...r]));
 const matrix = matrixRoutes();
 
@@ -127,6 +136,15 @@ const appliesTo = (group: ExemptionGroup, edition: string) =>
   group.edition === undefined || group.edition === edition;
 
 describe("route inventory", () => {
+  it("preserves the registration order when moving Community handlers (#218)", async () => {
+    const registrations = community.map(
+      ({ method, path }) => `${method} ${path}`,
+    );
+    await expect(registrations.join("\n") + "\n").toMatchFileSnapshot(
+      "fixtures/community-route-order.txt",
+    );
+  });
+
   it("finds the matrix suites", () => {
     expect(matrix.size).toBeGreaterThan(0);
     expect(allRoutes.has("GET /v1/me")).toBe(true);
