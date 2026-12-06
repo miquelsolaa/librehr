@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getTestDatabase, type TestDatabase } from "@librehr/testing";
+import {
+  getTestDatabase,
+  seedScopedOrg,
+  type TestDatabase,
+} from "@librehr/testing";
+import { withTenant } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
 import { recoverAccount } from "../src/lib/recover-account.js";
 import { verifyPassword } from "../src/lib/password.js";
@@ -49,6 +54,113 @@ describe("operator account recovery", () => {
       { token: string }[]
     >`SELECT token FROM sessions ORDER BY token`;
     expect(sessions.map((session) => session.token)).toEqual(["session-other"]);
+  });
+
+  it("revokes only the recovered user's tokens and pending reset links across organizations", async () => {
+    const a = await seedScopedOrg(db.sql, "recovery-a");
+    const b = await seedScopedOrg(db.sql, "recovery-b");
+    await db.sql`INSERT INTO memberships (organization_id, user_id, role)
+      VALUES (${b.orgId}, ${a.admin.id}, 'employee')`;
+    for (const [org, user, token] of [
+      [a.orgId, a.admin.id, "recovery-token-a"],
+      [b.orgId, a.admin.id, "recovery-token-b"],
+      [b.orgId, b.admin.id, "recovery-token-other"],
+    ]) {
+      await withTenant(
+        db.sql,
+        { organizationId: org! },
+        (tx) => tx`
+        INSERT INTO personal_access_tokens (user_id, name, token_hash, prefix, scopes)
+        VALUES (${user!}, 'Recovery fixture', ${token!}, 'lhr_test', '["read"]'::jsonb)`,
+      );
+    }
+    await db.sql`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+      VALUES (${a.admin.id}, 'reset-a', now() + interval '1 hour'),
+             (${b.admin.id}, 'reset-b', now() + interval '1 hour')`;
+    expect(
+      await recoverAccount(
+        await db.appSql(),
+        a.admin.email,
+        "recovered-password",
+      ),
+    ).toBe(true);
+    const tokens = await db.sql<{ token_hash: string }[]>`
+      SELECT token_hash FROM personal_access_tokens ORDER BY token_hash`;
+    expect(tokens.map((row) => row.token_hash)).toEqual([
+      "recovery-token-other",
+    ]);
+    const links = await db.sql<{ token_hash: string; used_at: Date | null }[]>`
+      SELECT token_hash, used_at FROM password_reset_tokens ORDER BY token_hash`;
+    expect(links[0]?.used_at).not.toBeNull();
+    expect(links[1]?.used_at).toBeNull();
+    const audit = await db.sql<
+      { organization_id: string; actor_id: string | null }[]
+    >`
+      SELECT organization_id, actor_id FROM audit_log
+      WHERE action = 'token.revoke'
+      ORDER BY organization_id`;
+    expect(audit).toHaveLength(2);
+    expect(audit.map((row) => row.organization_id).sort()).toEqual(
+      [a.orgId, b.orgId].sort(),
+    );
+    expect(audit.every((row) => row.actor_id === null)).toBe(true);
+  });
+
+  it("rolls back the password and all revocations when audit insertion fails", async () => {
+    const org = await seedScopedOrg(db.sql, "recovery-rollback");
+    await db.sql`UPDATE users SET password_hash = 'old-hash' WHERE id = ${org.admin.id}`;
+    await db.sql`INSERT INTO sessions (user_id, token, expires_at)
+      VALUES (${org.admin.id}, 'rollback-session', now() + interval '1 day')`;
+    await db.sql`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+      VALUES (${org.admin.id}, 'rollback-link', now() + interval '1 hour')`;
+    await withTenant(
+      db.sql,
+      { organizationId: org.orgId },
+      (tx) => tx`
+      INSERT INTO personal_access_tokens (user_id, name, token_hash, prefix, scopes)
+      VALUES (${org.admin.id}, 'Recovery fixture', 'rollback-token', 'lhr_test', '["read"]'::jsonb)`,
+    );
+    await db.sql.unsafe(`
+      CREATE FUNCTION public.test_recovery_audit_failure() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.action = 'token.revoke' THEN RAISE EXCEPTION 'fixture failure'; END IF;
+        RETURN NEW;
+      END $$`);
+    await db.sql.unsafe(`CREATE TRIGGER test_recovery_audit_failure
+      BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION public.test_recovery_audit_failure()`);
+    try {
+      await expect(
+        recoverAccount(
+          await db.appSql(),
+          org.admin.email,
+          "recovered-password",
+        ),
+      ).rejects.toThrow();
+      const [row] = await db.sql<
+        {
+          password_hash: string;
+          sessions: number;
+          tokens: number;
+          links: number;
+        }[]
+      >`
+        SELECT password_hash,
+          (SELECT count(*)::int FROM sessions WHERE user_id = ${org.admin.id}) AS sessions,
+          (SELECT count(*)::int FROM personal_access_tokens WHERE user_id = ${org.admin.id}) AS tokens,
+          (SELECT count(*)::int FROM password_reset_tokens WHERE user_id = ${org.admin.id} AND used_at IS NULL) AS links
+        FROM users WHERE id = ${org.admin.id}`;
+      expect(row).toEqual({
+        password_hash: "old-hash",
+        sessions: 1,
+        tokens: 1,
+        links: 1,
+      });
+    } finally {
+      await db.sql.unsafe(
+        "DROP TRIGGER test_recovery_audit_failure ON audit_log",
+      );
+      await db.sql.unsafe("DROP FUNCTION public.test_recovery_audit_failure()");
+    }
   });
 
   it("does not change anything for a missing account or invalid password", async () => {
