@@ -11,7 +11,7 @@ export type BreakdownBasis = "primary" | "membership";
 /** A link from an employee to a department or group on the report date. */
 export interface BreakdownLink {
   employeeId: string;
-  targetType: "department" | "project" | "area";
+  targetType: "department" | "project" | "area" | "team";
   targetId: string;
   targetName: string;
   /** True for the primary department (employees.department_id). */
@@ -21,7 +21,7 @@ export interface BreakdownLink {
 }
 
 export interface BreakdownRow {
-  type: "department" | "project" | "area";
+  type: "department" | "project" | "area" | "team";
   id: string;
   name: string;
   /** Distinct people. */

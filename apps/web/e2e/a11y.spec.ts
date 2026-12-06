@@ -451,7 +451,7 @@ const SIGNED_IN_SCREENS: PageCase[] = [
   },
   {
     path: "/en/settings/groups",
-    heading: "Projects and areas",
+    heading: "Teams, projects and areas",
     ready: visible((page) => page.getByRole("heading", { name: "Launch" })),
   },
   {

@@ -1,7 +1,7 @@
 import type { TenantTx } from "../with-tenant.js";
 
-/** ORG-007 (ADR 0008): projects and areas, stored in org_groups (0046). */
-export type OrgGroupKind = "project" | "area";
+/** ORG-003/007 (ADR 0008): teams, projects and areas. */
+export type OrgGroupKind = "project" | "area" | "team";
 
 export interface OrgGroupRow {
   id: string;
@@ -10,6 +10,7 @@ export interface OrgGroupRow {
   name: string;
   description: string | null;
   parentId: string | null;
+  departmentId: string | null;
   leadEmployeeId: string | null;
   /** Calendar dates (`YYYY-MM-DD`). */
   startsOn: string | null;
@@ -24,6 +25,7 @@ export interface CreateOrgGroupData {
   name: string;
   description?: string | null | undefined;
   parentId?: string | null | undefined;
+  departmentId?: string | null | undefined;
   leadEmployeeId?: string | null | undefined;
   startsOn?: string | null | undefined;
   endsOn?: string | null | undefined;
@@ -37,7 +39,8 @@ export type UpdateOrgGroupData = {
 
 const columns = (tx: TenantTx) => tx`
   id, organization_id as "organizationId", kind, name, description,
-  parent_id as "parentId", lead_employee_id as "leadEmployeeId",
+  parent_id as "parentId", department_id as "departmentId",
+  lead_employee_id as "leadEmployeeId",
   starts_on::text as "startsOn", ends_on::text as "endsOn",
   archived_at as "archivedAt", created_at as "createdAt",
   updated_at as "updatedAt"
@@ -76,11 +79,11 @@ export class OrgGroupRepository {
   async create(tx: TenantTx, data: CreateOrgGroupData): Promise<OrgGroupRow> {
     const rows = await tx<OrgGroupRow[]>`
       INSERT INTO org_groups (
-        kind, name, description, parent_id, lead_employee_id, starts_on, ends_on
+        kind, name, description, parent_id, department_id, lead_employee_id, starts_on, ends_on
       )
       VALUES (
         ${data.kind}, ${data.name}, ${data.description ?? null},
-        ${data.parentId ?? null}, ${data.leadEmployeeId ?? null},
+        ${data.parentId ?? null}, ${data.departmentId ?? null}, ${data.leadEmployeeId ?? null},
         ${data.startsOn ?? null}, ${data.endsOn ?? null}
       )
       RETURNING ${columns(tx)}
@@ -98,6 +101,8 @@ export class OrgGroupRepository {
     if (data.description !== undefined)
       updates["description"] = data.description;
     if (data.parentId !== undefined) updates["parent_id"] = data.parentId;
+    if (data.departmentId !== undefined)
+      updates["department_id"] = data.departmentId;
     if (data.leadEmployeeId !== undefined)
       updates["lead_employee_id"] = data.leadEmployeeId;
     if (data.startsOn !== undefined) updates["starts_on"] = data.startsOn;

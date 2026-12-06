@@ -126,32 +126,6 @@ export const employments = pgTable(
   ],
 );
 
-// Teams and team reporting relationships (ORG-003)
-export const teams = pgTable(
-  "teams",
-  {
-    id: primaryId(),
-    organizationId: organizationIdCol().references(() => organizations.id, {
-      onDelete: "cascade",
-    }),
-    departmentId: uuid("department_id").references(() => departments.id, {
-      onDelete: "cascade",
-    }),
-    name: text("name").notNull(),
-    leadEmployeeId: uuid("lead_employee_id").references(
-      (): AnyPgColumn => employees.id,
-      {
-        onDelete: "set null",
-      },
-    ),
-    ...timestamps,
-  },
-  (table) => [
-    index("teams_org_idx").on(table.organizationId),
-    index("teams_dept_idx").on(table.departmentId),
-  ],
-);
-
 // Custom fields definition table (ORG-005)
 export const customFieldDefinitions = pgTable(
   "custom_field_definitions",

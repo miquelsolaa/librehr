@@ -16,6 +16,12 @@ import { getApiClient } from "@/lib/api-client";
 import { LoadError } from "@/components/load-error";
 import type { Department, OrgGroup, TeamAbsence } from "@librehr/contracts";
 
+const GROUP_FILTER_LABELS = {
+  project: "calendarFilterProjects",
+  area: "calendarFilterAreas",
+  team: "calendarFilterTeams",
+} as const;
+
 export default function TeamCalendarPage() {
   const params = useParams();
   const locale = (params?.["locale"] as string | undefined) ?? "ca";
@@ -178,17 +184,10 @@ export default function TeamCalendarPage() {
               ))}
             </optgroup>
           )}
-          {(["project", "area"] as const).map((kind) => {
+          {(["project", "area", "team"] as const).map((kind) => {
             const ofKind = groups.filter((g) => g.kind === kind);
             return ofKind.length === 0 ? null : (
-              <optgroup
-                key={kind}
-                label={
-                  kind === "project"
-                    ? t("calendarFilterProjects")
-                    : t("calendarFilterAreas")
-                }
-              >
+              <optgroup key={kind} label={t(GROUP_FILTER_LABELS[kind])}>
                 {ofKind.map((g) => (
                   <option key={g.id} value={`group:${g.id}`}>
                     {g.name}

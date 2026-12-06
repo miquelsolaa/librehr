@@ -3,6 +3,12 @@ import { Search } from "lucide-react";
 import { Input } from "@librehr/ui";
 import type { Department, EmployeeStatus, OrgGroup } from "@librehr/contracts";
 
+const GROUP_LABELS = {
+  project: "projects",
+  area: "areas",
+  team: "teams",
+} as const;
+
 export interface DirectoryFilterValues {
   search: string;
   departmentId: string;
@@ -76,13 +82,10 @@ export function DirectoryFilters({
           aria-label={t("allGroups")}
         >
           <option value="">{t("allGroups")}</option>
-          {(["project", "area"] as const).map((kind) => {
+          {(["project", "area", "team"] as const).map((kind) => {
             const ofKind = groups.filter((g) => g.kind === kind);
             return ofKind.length === 0 ? null : (
-              <optgroup
-                key={kind}
-                label={kind === "project" ? t("projects") : t("areas")}
-              >
+              <optgroup key={kind} label={t(GROUP_LABELS[kind])}>
                 {ofKind.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name}

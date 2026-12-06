@@ -220,7 +220,7 @@ export class EmployeeMembershipRepository {
   /**
    * ORG-007 (ADR 0008 decision 8): employees a lead may see under the
    * organization's lead visibility setting, on a calendar date. A lead is the
-   * lead_employee_id of a department or a non-archived group; members are the
+   * lead_employee_id of a department, project or area; members are the
    * department's primary members plus anyone with a membership in it active
    * on the date. The lead and terminated employees are left out.
    */
@@ -256,7 +256,9 @@ export class EmployeeMembershipRepository {
               AND (m.end_date IS NULL OR m.end_date >= ${date}::date)
               AND (
                 d.lead_employee_id = ${leadEmployeeId}
+                -- Team leads are reporting relationships, not access grants.
                 OR (g.lead_employee_id = ${leadEmployeeId}
+                    AND g.kind IN ('project', 'area')
                     AND g.archived_at IS NULL)
               )
           )

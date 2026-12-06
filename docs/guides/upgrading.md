@@ -86,6 +86,22 @@ stack that was built from source:
   `localhost/librehr`); the version only tags your local images. For a Business edition build,
   set `LIBREHR_EDITION=business` in `.env`.
 
+## Legacy teams (migration 0055)
+
+Upgrade during a quiet window if you populated the legacy `teams` table
+directly. Migration 0055 locks that table and copies its rows to
+`org_groups` with `kind = 'team'`, preserving IDs, names, department and
+lead links, and timestamps. It verifies those fields before retiring the
+table. The old schema had no membership records to copy. Create dated team
+memberships in the employee profile after upgrading.
+
+Case-insensitive team-name collisions within an organization, group ID
+collisions, names rejected by the group constraints, and cross-organization
+department or lead links abort the transaction. The legacy table and its
+rows stay intact on failure. Review the migration error, resolve the legacy
+data with the organization owner, and rerun the upgrade. Keep the
+pre-upgrade backup if an older release needs the legacy table.
+
 ## Retention enforcement switches (migration 0053)
 
 Retention enforcement (ADM-005) can now delete old `audit_log` entries

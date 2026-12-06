@@ -22,7 +22,7 @@ export type TerminationReason = z.infer<typeof TerminationReasonSchema>;
 export const ListEmployeesQuerySchema = z.object({
   search: z.string().optional(),
   departmentId: z.guid().optional(),
-  /** ORG-007: members of a project or area on today's business date. */
+  /** ORG-007: members of a group on today's business date. */
   groupId: z.guid().optional(),
   /**
    * ORG-007: how departmentId matches. "any" (the default) is the primary

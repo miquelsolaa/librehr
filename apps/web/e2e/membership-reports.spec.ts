@@ -43,7 +43,7 @@ async function requestBreakdown(page: import("@playwright/test").Page) {
     .fill("2026-06-30");
   await page
     .getByRole("combobox", { name: "Breakdown" })
-    .selectOption({ label: "By project and area" });
+    .selectOption({ label: "By team, project or area" });
   await page.getByRole("button", { name: "Show headcount" }).click();
 }
 

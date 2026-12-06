@@ -1,11 +1,12 @@
 import { openColumn } from "../crypto/encrypted-columns.js";
 import type { TenantTx } from "../with-tenant.js";
+import type { OrgGroupKind } from "./org-group.repository.js";
 import { EFFECTIVE_EMPLOYMENT_END } from "./employment-periods.js";
 
 /** ORG-007: an employee's link to a department or group on a date. */
 export interface HeadcountBreakdownLinkRow {
   employeeId: string;
-  targetType: "department" | "project" | "area";
+  targetType: "department" | OrgGroupKind;
   targetId: string;
   targetName: string;
   /** True for the primary department (employees.department_id). */
