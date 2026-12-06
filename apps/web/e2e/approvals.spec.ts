@@ -326,9 +326,23 @@ test.describe("approvals page", () => {
     await page.goto("/en/approvals");
 
     const reject = page.getByRole("button", { name: /^Reject: Alex Example/ });
-    await reject.focus();
+    await expect(reject).toBeVisible();
+    for (
+      let tab = 0;
+      tab < 80 &&
+      !(await reject.evaluate((element) => element === document.activeElement));
+      tab++
+    ) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(reject).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog")).toBeVisible();
+    const results = await new AxeBuilder({ page })
+      .include('[role="dialog"]')
+      .withTags([...WCAG_TAGS, "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(reject).toBeFocused();
