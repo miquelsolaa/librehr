@@ -187,6 +187,13 @@ cannot add an event. Inspector and manager reads still follow their
 existing scopes, and an inspector without an employee record has no
 personal clock status.
 
+## Headcount reporting
+
+The headcount matrix checks both JSON and downloadable CSV. Each response
+contains only the administrator's organization, including when a request
+names another organization. The CSV audit row identifies the requesting
+administrator and organization.
+
 ## Document access
 
 The document access matrix covers folder listing, downloads, receipts, and
