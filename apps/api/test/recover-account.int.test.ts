@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   getTestDatabase,
   seedScopedOrg,
@@ -6,6 +6,7 @@ import {
 } from "@librehr/testing";
 import { withTenant } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
+import { createPasswordResetToken } from "../src/lib/password-reset.js";
 import { recoverAccount } from "../src/lib/recover-account.js";
 import { verifyPassword } from "../src/lib/password.js";
 
@@ -161,6 +162,131 @@ describe("operator account recovery", () => {
       );
       await db.sql.unsafe("DROP FUNCTION public.test_recovery_audit_failure()");
     }
+  });
+
+  it("revokes a reset link issued while recovery is waiting for the account lock", async () => {
+    const org = await seedScopedOrg(db.sql, "recovery-link-race");
+    let recovery: Promise<boolean> | undefined;
+    await db.sql.begin(async (tx) => {
+      const [self] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT id FROM users WHERE id = ${org.admin.id} FOR UPDATE`;
+      recovery = recoverAccount(
+        await db.appSql(),
+        org.admin.email,
+        "race-password",
+      );
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          if (!row?.n) throw new Error("recovery has not blocked");
+        },
+        { timeout: 5000, interval: 20 },
+      );
+      await tx`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+        VALUES (${org.admin.id}, 'race-reset-link', now() + interval '1 hour')`;
+    });
+    expect(await recovery).toBe(true);
+    const [link] = await db.sql<{ used_at: Date | null }[]>`
+      SELECT used_at FROM password_reset_tokens WHERE token_hash = 'race-reset-link'`;
+    expect(link?.used_at).not.toBeNull();
+  });
+
+  it("revokes a token issued while recovery waits for the initiating session", async () => {
+    const org = await seedScopedOrg(db.sql, "recovery-token-race");
+    await db.sql`INSERT INTO sessions (user_id, token, expires_at)
+      VALUES (${org.admin.id}, 'race-session', now() + interval '1 day')`;
+    let recovery: Promise<boolean> | undefined;
+    await db.sql.begin(async (tx) => {
+      const [self] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT id FROM users WHERE id = ${org.admin.id} FOR KEY SHARE`;
+      await tx`SELECT id FROM sessions WHERE token = 'race-session' FOR KEY SHARE`;
+      recovery = recoverAccount(
+        await db.appSql(),
+        org.admin.email,
+        "race-password",
+      );
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          if (!row?.n) throw new Error("recovery has not blocked");
+        },
+        { timeout: 5000, interval: 20 },
+      );
+      await tx`SELECT set_config('app.current_org', ${org.orgId}, true)`;
+      await tx`INSERT INTO personal_access_tokens (user_id, name, token_hash, prefix, scopes)
+        VALUES (${org.admin.id}, 'Recovery race', 'race-pat', 'lhr_test', '["read"]'::jsonb)`;
+    });
+    expect(await recovery).toBe(true);
+    const tokens =
+      await db.sql`SELECT id FROM personal_access_tokens WHERE token_hash = 'race-pat'`;
+    expect(tokens).toHaveLength(0);
+  });
+
+  it("refuses a reset-link request begun before an account recovery commits", async () => {
+    const org = await seedScopedOrg(db.sql, "recovery-link-waiter");
+    await db.sql`UPDATE users SET password_hash = 'old-hash', email_verified = true
+      WHERE id = ${org.admin.id}`;
+    let pending: ReturnType<typeof createPasswordResetToken> | undefined;
+    await db.sql.begin(async (tx) => {
+      const [self] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx`UPDATE users SET password_hash = 'new-hash' WHERE id = ${org.admin.id}`;
+      pending = createPasswordResetToken(await db.appSql(), org.admin.email);
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          if (!row?.n) throw new Error("reset-link request has not blocked");
+        },
+        { timeout: 5000, interval: 20 },
+      );
+    });
+    expect(await pending).toBeNull();
+    expect(
+      await db.sql`SELECT id FROM password_reset_tokens WHERE user_id = ${org.admin.id}`,
+    ).toHaveLength(0);
+  });
+
+  it("refuses token issuance waiting behind session revocation", async () => {
+    const org = await seedScopedOrg(db.sql, "recovery-token-waiter");
+    await db.sql`INSERT INTO sessions (user_id, token, expires_at)
+      VALUES (${org.admin.id}, 'waiting-session', now() + interval '1 day')`;
+    let pending: Promise<boolean> | undefined;
+    const app = await db.appSql();
+    await db.sql.begin(async (tx) => {
+      const [self] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx`UPDATE users SET password_hash = 'new-hash' WHERE id = ${org.admin.id}`;
+      await tx`DELETE FROM sessions WHERE token = 'waiting-session'`;
+      pending = app.begin(async (request) => {
+        await request`SELECT id FROM users WHERE id = ${org.admin.id} FOR KEY SHARE`;
+        const live = await request`
+          SELECT id FROM sessions WHERE user_id = ${org.admin.id}
+            AND token = 'waiting-session' AND expires_at > now() FOR KEY SHARE`;
+        return live.length > 0;
+      });
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          if (!row?.n) throw new Error("token issuance has not blocked");
+        },
+        { timeout: 5000, interval: 20 },
+      );
+    });
+    expect(await pending).toBe(false);
   });
 
   it("does not change anything for a missing account or invalid password", async () => {

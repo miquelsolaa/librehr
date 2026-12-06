@@ -39,10 +39,17 @@ export async function createPasswordResetToken(
     // accounts recover through the recover-account CLI.
     // FOR UPDATE serializes requests for one account (users row first, then
     // tokens: the same order as librehr_auth_reset_password).
+    const [observed] = await tx<{ id: string; password_hash: string }[]>`
+      SELECT id, password_hash FROM users
+      WHERE email = ${email} AND password_hash IS NOT NULL AND email_verified
+      LIMIT 1`;
+    if (!observed) return null;
+    // A request already in flight cannot issue a link after recovery changes
+    // the password while it waits for this account lock.
     const [account] = await tx<{ id: string }[]>`
       SELECT id FROM users
-      WHERE email = ${email} AND password_hash IS NOT NULL AND email_verified
-      LIMIT 1
+      WHERE id = ${observed.id} AND email = ${email}
+        AND password_hash = ${observed.password_hash} AND email_verified
       FOR UPDATE`;
     if (!account) return null;
     const [recent] = await tx<{ count: number }[]>`
