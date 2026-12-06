@@ -324,12 +324,17 @@ export function createInvitationRoutes(
 
         // 2. Create or find User
         const userRows = await tx<
-          { id: string; email: string; name: string }[]
+          {
+            id: string;
+            email: string;
+            name: string;
+            password_hash: string | null;
+          }[]
         >`
           INSERT INTO users (email, name, password_hash, email_verified)
           VALUES (${invite.email}, ${name}, ${passwordHash}, true)
           ON CONFLICT (email) DO NOTHING
-          RETURNING id, email, name
+          RETURNING id, email, name, password_hash
         `;
         let user = userRows[0];
         if (!user) {
@@ -449,7 +454,7 @@ export function createInvitationRoutes(
           organizationId: invite.organizationId,
         };
 
-        return authUser;
+        return { ...authUser, passwordHash: user.password_hash ?? undefined };
       },
     );
 

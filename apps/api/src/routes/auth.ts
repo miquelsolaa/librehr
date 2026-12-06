@@ -66,6 +66,7 @@ import {
 import {
   challengeSecret,
   createChallengeToken,
+  credentialFingerprint,
   loginEmailFingerprint,
   verifyChallengeToken,
 } from "../lib/two-factor-challenge.js";
@@ -355,6 +356,14 @@ export function createAuthRoutes(
           {
             userId: user.id,
             loginEmailProof: loginEmailFingerprint(user.email, secret),
+            ...(user.passwordHash
+              ? {
+                  credentialProof: credentialFingerprint(
+                    user.passwordHash,
+                    secret,
+                  ),
+                }
+              : {}),
           },
           secret,
         );
@@ -607,10 +616,16 @@ export function createAuthRoutes(
       );
     }
 
+    const [credential] = await sql<{ passwordHash: string | null }[]>`
+      SELECT password_hash AS "passwordHash" FROM users WHERE id = ${userRow.id}
+    `;
     if (
       challenge.authMethod !== "sso" &&
-      challenge.loginEmailProof !==
-        loginEmailFingerprint(userRow.email, signingSecret)
+      (challenge.loginEmailProof !==
+        loginEmailFingerprint(userRow.email, signingSecret) ||
+        !credential?.passwordHash ||
+        challenge.credentialProof !==
+          credentialFingerprint(credential.passwordHash, signingSecret))
     ) {
       throw expiredChallenge();
     }
@@ -630,6 +645,9 @@ export function createAuthRoutes(
         email: userRow.email,
         name: userRow.name,
         twoFactorEnabled: true,
+        ...(credential?.passwordHash
+          ? { passwordHash: credential.passwordHash }
+          : {}),
         ...(challenge.organizationId
           ? { organizationId: challenge.organizationId }
           : {}),
