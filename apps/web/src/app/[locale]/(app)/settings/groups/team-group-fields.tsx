@@ -129,6 +129,16 @@ export function TeamGroupFields({
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            // Search is live. Leave IME confirmation to the browser.
+            if (
+              event.key === "Enter" &&
+              !event.nativeEvent.isComposing &&
+              event.nativeEvent.keyCode !== 229
+            ) {
+              event.preventDefault();
+            }
+          }}
         />
       </label>
       <label className={LABEL_CLASS}>

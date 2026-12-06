@@ -1470,7 +1470,7 @@
     "confirmEnd": "Finalitza la pertinença",
     "addTitle": "Afegeix una pertinença",
     "editTitle": "Edita la pertinença a {name}",
-    "target": "Departament, projecte o àrea",
+    "target": "Departament, equip, projecte o àrea",
     "targetPlaceholder": "Tria'n un",
     "role": "Rol (opcional)",
     "allocation": "Dedicació % (opcional)",

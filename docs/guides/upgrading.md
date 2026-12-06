@@ -95,6 +95,10 @@ lead links, and timestamps. It verifies those fields before retiring the
 table. The old schema had no membership records to copy. Create dated team
 memberships in the employee profile after upgrading.
 
+Use matching API and web releases when upgrading or rolling back an
+installation with teams. Older web releases reject team membership rows in
+the directory.
+
 Case-insensitive team-name collisions within an organization, group ID
 collisions, names rejected by the group constraints, and cross-organization
 department or lead links abort the transaction. The legacy table and its

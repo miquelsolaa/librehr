@@ -1470,7 +1470,7 @@
     "confirmEnd": "End membership",
     "addTitle": "Add a membership",
     "editTitle": "Edit membership in {name}",
-    "target": "Department, project or area",
+    "target": "Department, team, project or area",
     "targetPlaceholder": "Choose one",
     "role": "Role (optional)",
     "allocation": "Allocation % (optional)",

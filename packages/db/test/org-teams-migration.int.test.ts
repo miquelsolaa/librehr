@@ -118,6 +118,44 @@ describe("legacy team upgrade (ORG-003)", () => {
     },
   );
 
+  it("rolls back a copied tenant when a later tenant has an invalid reference", async () => {
+    // The migration visits tenants in UUID order.
+    const earlier =
+      orgA < orgB
+        ? { id: orgA, department: departmentA }
+        : { id: orgB, department: departmentB };
+    const later = earlier.id === orgA ? orgB : orgA;
+    const valid = await seedTeam(
+      earlier.id,
+      "Response",
+      earlier.department,
+      null,
+    );
+    const invalid = await seedTeam(
+      later,
+      "Escalation",
+      earlier.department,
+      null,
+    );
+
+    try {
+      await expect(migrate()).rejects.toMatchObject({ code: "23503" });
+      expect(
+        await db.adminSql`SELECT id FROM teams ORDER BY organization_id`,
+      ).toEqual([{ id: valid }, { id: invalid }]);
+      expect(
+        await db.adminSql`SELECT id FROM org_groups WHERE id IN (${valid}, ${invalid})`,
+      ).toEqual([]);
+      expect(
+        await db.adminSql`SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'org_groups'
+            AND column_name = 'department_id'`,
+      ).toEqual([]);
+    } finally {
+      await db.adminSql`DELETE FROM teams WHERE id IN (${valid}, ${invalid})`;
+    }
+  });
+
   it("preserves all legacy fields and runtime isolation before dropping teams", async () => {
     const a = await seedTeam(orgA, "  Response  ", departmentA, leadA);
     const b = await seedTeam(orgB, "  Response  ", null, null);

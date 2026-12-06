@@ -137,7 +137,7 @@ test.describe("profile memberships", () => {
     await expect(section.getByText("No other memberships.")).toBeVisible();
 
     await section
-      .getByLabel("Department, project or area")
+      .getByLabel("Department, team, project or area")
       .selectOption(`group:${PROJECT_ID}`);
     await section.getByLabel("Allocation % (optional)").fill("60");
     await section.getByLabel("Start date").fill("2026-12-01");
@@ -175,7 +175,7 @@ test.describe("profile memberships", () => {
     await page.goto(`/en/people/${EMPLOYEE_ID}`);
     const section = page.getByRole("region", { name: "Other memberships" });
     await section
-      .getByLabel("Department, project or area")
+      .getByLabel("Department, team, project or area")
       .selectOption(`group:${PROJECT_ID}`);
     await section.getByLabel("Start date").fill("2026-12-01");
     await section.getByRole("button", { name: "Add membership" }).click();
@@ -322,7 +322,7 @@ test("offers a retry when projects and areas cannot be loaded", async ({
   );
 });
 
-test("creates a team with its department and lead after a failed save", async ({
+test("searches for a team lead without saving, then retries an explicit save", async ({
   page,
 }) => {
   let groups: unknown[] = [];
@@ -351,7 +351,37 @@ test("creates a team with its department and lead after a failed save", async ({
   await dialog.getByLabel("Type").selectOption("team");
   await dialog.getByLabel("Name", { exact: true }).fill("Escalation");
   await dialog.getByLabel("Department (optional)").selectOption(PRIMARY_ID);
-  await dialog.getByLabel("Team lead (optional)").selectOption(EMPLOYEE_ID);
+  const search = dialog.getByRole("searchbox", {
+    name: "Search for a team lead",
+  });
+  const result = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === "/v1/employees" &&
+      url.searchParams.get("search") === "Alex"
+    );
+  });
+  await search.fill("Alex");
+  await search.press("Enter");
+  await result;
+  expect(writes).toEqual([]);
+  await expect(search).toBeFocused();
+  expect(
+    await search.evaluate((input) =>
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          isComposing: true,
+        }),
+      ),
+    ),
+  ).toBe(true);
+
+  const lead = dialog.getByLabel("Team lead (optional)");
+  await lead.press("ArrowDown");
+  await expect(lead).toHaveValue(EMPLOYEE_ID);
   await expectNoAxeViolations(page);
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog.getByRole("alert")).toHaveText(
@@ -360,7 +390,7 @@ test("creates a team with its department and lead after a failed save", async ({
   await expect(dialog.getByLabel("Team lead (optional)")).toHaveValue(
     EMPLOYEE_ID,
   );
-  await dialog.getByRole("button", { name: "Save" }).click();
+  await dialog.getByRole("button", { name: "Save" }).press("Enter");
 
   await expect(page.getByRole("heading", { name: "Escalation" })).toBeVisible();
   expect(writes).toEqual([

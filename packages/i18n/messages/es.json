@@ -1470,7 +1470,7 @@
     "confirmEnd": "Finalizar pertenencia",
     "addTitle": "Añadir una pertenencia",
     "editTitle": "Editar la pertenencia a {name}",
-    "target": "Departamento, proyecto o área",
+    "target": "Departamento, equipo, proyecto o área",
     "targetPlaceholder": "Elige uno",
     "role": "Rol (opcional)",
     "allocation": "Dedicación % (opcional)",
