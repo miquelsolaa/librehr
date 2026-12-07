@@ -23,6 +23,12 @@ describe("time read authorization", () => {
 
   beforeAll(async () => {
     ctx = await bootTwoTenantApp();
+    for (const tenant of [ctx.a, ctx.b]) {
+      await ctx.db.sql`
+        INSERT INTO employments (organization_id, employee_id, job_title, start_date)
+        SELECT organization_id, id, 'Fixture employee', '2020-01-01'
+        FROM employees WHERE organization_id = ${tenant.orgId}`;
+    }
     const correction = async (orgId: string, employeeId: string) => {
       const [row] = await ctx.db.sql<{ id: string }[]>`
         INSERT INTO time_corrections
@@ -143,6 +149,52 @@ describe("time read authorization", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([]);
+  });
+
+  describeEndpoint(get, {
+    method: "GET",
+    route: "/v1/time/export/employees",
+    path: () =>
+      "/v1/time/export/employees?startDate=2030-01-01&endDate=2030-01-31",
+    allow: PERSONAS,
+    deny: [],
+    success: {
+      status: 200,
+      assert: (body, c, who) => {
+        const items = (body as { items: { id: string; name: string }[] }).items;
+        const ids = items.map((item) => item.id);
+        expect(ids).not.toContain(c.b.report.employeeId);
+        if (
+          [
+            c.a.admin.id,
+            c.a.manager.id,
+            c.a.report.id,
+            c.a.auditor.id,
+          ].includes(who.id)
+        ) {
+          expect(ids).toContain(c.a.report.employeeId);
+        } else {
+          expect(ids).not.toContain(c.a.report.employeeId);
+        }
+        if ([c.a.admin.id, c.a.peer.id, c.a.auditor.id].includes(who.id)) {
+          expect(ids).toContain(c.a.peer.employeeId);
+        } else {
+          expect(ids).not.toContain(c.a.peer.employeeId);
+        }
+        for (const item of items) {
+          expect(Object.keys(item).sort()).toEqual(["id", "name"]);
+        }
+      },
+    },
+    crossTenant: [
+      {
+        label: "ignores another organization id",
+        request: (c) => ({
+          path: `/v1/time/export/employees?startDate=2030-01-01&endDate=2030-01-31&organizationId=${c.b.orgId}`,
+        }),
+        expect: 200,
+      },
+    ],
   });
 
   describe("GET /v1/time/exports/:id", () => {
