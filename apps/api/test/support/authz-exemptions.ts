@@ -21,9 +21,6 @@ export interface ExemptionGroup {
   routes: readonly string[];
 }
 
-/** Backlog of authenticated routes still to bring under the matrix. */
-const BACKLOG = "https://github.com/miquelsolaa/librehr/issues/289";
-
 export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   {
     reason:
@@ -66,17 +63,5 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
     public: true,
     edition: "business",
     routes: ["POST /v1/sso/authorize", "GET /v1/sso/callback"],
-  },
-  {
-    reason:
-      "Session-bound account routes with no tenant resource in the path " +
-      "(me, edition, 2FA enrolment, email verification resend).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/auth/2fa/setup",
-      "POST /v1/auth/2fa/enable",
-      "POST /v1/auth/2fa/disable",
-      "POST /v1/auth/email-verification",
-    ],
   },
 ];
