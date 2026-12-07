@@ -108,7 +108,7 @@ function matrixRoutes(): Map<string, string> {
  * when the inventory landed: covering a route lowers it, and nothing may
  * raise it. New authenticated routes ship with a matrix instead.
  */
-const BACKLOG_CEILING = 46;
+const BACKLOG_CEILING = 38;
 
 // The Business build is checked with the edition fixture, without importing
 // ee/ here; a Community build (ee/ deleted) checks Community only.
