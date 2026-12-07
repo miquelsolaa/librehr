@@ -100,31 +100,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   },
   {
     reason:
-      "Organization structure: org, groups, locations, legal entities, org " +
-      "chart (location-entities, memberships, org-self-service suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/org/groups",
-      "PATCH /v1/org/groups/:id",
-      "POST /v1/org/groups/:id/archive",
-      "POST /v1/org/locations",
-      "POST /v1/org/legal-entities",
-    ],
-  },
-  {
-    reason:
-      "Secondary membership writes and invitations " +
-      "(memberships, auditor-access and app-role-auth suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/employees/:id/memberships",
-      "PATCH /v1/employees/:id/memberships/:membershipId",
-      "POST /v1/employees/:id/memberships/:membershipId/end",
-      "POST /v1/invitations",
-    ],
-  },
-  {
-    reason:
       "Leave requests, approvals, balances, policies, delegations and team " +
       "calendar (approvals, leave-*, calendar-scope suites).",
     issue: BACKLOG,
@@ -142,16 +117,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "Time tracking: clock, timesheet, corrections, closures, time bank, " +
       "exports (time*, approvals, time-export-* suites).",
     issue: BACKLOG,
-    routes: [
-      "POST /v1/time/corrections",
-      "POST /v1/time/corrections/:id/decide",
-      "GET /v1/time/closures",
-      "POST /v1/time/closures",
-      "POST /v1/time/closures/reopen",
-      "GET /v1/time/export",
-      "GET /v1/time/export/employees",
-      "POST /v1/time/exports",
-    ],
+    routes: ["GET /v1/time/export", "POST /v1/time/exports"],
   },
   {
     reason:
