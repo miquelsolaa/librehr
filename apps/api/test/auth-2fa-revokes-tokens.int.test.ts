@@ -160,6 +160,96 @@ describe("enabling 2FA revokes personal access tokens", () => {
     if (base) await base.close();
   });
 
+  it("isolates pending factors and other users' credentials, and refuses PATs on account security routes", async () => {
+    const userA = "c9100000-0000-0000-0000-000000000006";
+    const userB = "c9100000-0000-0000-0000-000000000007";
+    const hash = await hashPassword(password);
+    for (const [id, organizationId] of [
+      [userA, orgA],
+      [userB, orgB],
+    ] as const) {
+      await db.adminSql`INSERT INTO users (id, email, name, password_hash) VALUES (${id}, ${emailOf(id)}, 'Isolation fixture', ${hash})`;
+      await db.adminSql`INSERT INTO memberships (organization_id, user_id, role) VALUES (${organizationId}, ${id}, 'employee')`;
+    }
+    const sessionA = await signIn(userA);
+    const sessionB = await signIn(userB);
+    const otherSessionB = await signIn(userB);
+    const patB = await createPat(orgB, userB, "isolation-b");
+    const patA = await withTenant(
+      db.adminSql,
+      { organizationId: orgA, userId: userA },
+      (tx) =>
+        tokenRepo.createToken(tx, {
+          userId: userA,
+          name: "isolation-a",
+          scopes: ["admin"],
+        }),
+    );
+    for (const [path, body] of [
+      ["/v1/auth/2fa/setup", {}],
+      ["/v1/auth/2fa/enable", { code: "123456" }],
+      ["/v1/auth/2fa/disable", { code: "123456" }],
+      ["/v1/auth/email-verification", {}],
+    ] as const) {
+      const denied = await post(path, body, {
+        Authorization: `Bearer ${patA.plainToken}`,
+      });
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({
+        code: "TOKEN_SCOPE_INSUFFICIENT",
+      });
+    }
+
+    const setupA = await post("/v1/auth/2fa/setup", {}, withCookie(sessionA));
+    const setupB = await post("/v1/auth/2fa/setup", {}, withCookie(sessionB));
+    expect(setupA.status).toBe(200);
+    expect(setupB.status).toBe(200);
+    const a = (await setupA.json()) as {
+      secret: string;
+      recoveryCodes: string[];
+    };
+    const b = (await setupB.json()) as { secret: string };
+    const [before] = await db.adminSql<
+      { pending: string }[]
+    >`SELECT two_factor_pending_secret AS pending FROM users WHERE id = ${userB}`;
+    expect(before?.pending).toBeTruthy();
+    expect(
+      (
+        await post(
+          "/v1/auth/2fa/enable",
+          { code: generateTotpCode(a.secret) },
+          withCookie(sessionA),
+        )
+      ).status,
+    ).toBe(200);
+    expect((await meWithPat(patA.plainToken)).status).toBe(401);
+    expect((await meWithPat(patB.plainToken)).status).toBe(200);
+    expect((await meWithSession(sessionB)).status).toBe(200);
+    expect((await meWithSession(otherSessionB)).status).toBe(200);
+    const [after] = await db.adminSql<
+      { pending: string; enabled: boolean }[]
+    >`SELECT two_factor_pending_secret AS pending, two_factor_enabled AS enabled FROM users WHERE id = ${userB}`;
+    expect(after).toEqual({ pending: before?.pending, enabled: false });
+    expect(
+      (
+        await post(
+          "/v1/auth/2fa/disable",
+          { code: a.recoveryCodes[0] },
+          withCookie(sessionA),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await post(
+          "/v1/auth/2fa/enable",
+          { code: generateTotpCode(b.secret) },
+          withCookie(sessionB),
+        )
+      ).status,
+    ).toBe(200);
+  });
+
   it("revokes the user's tokens in every organization and audits each in its own", async () => {
     const inA = await createPat(orgA, owner, "ci-a");
     const inB = await createPat(orgB, owner, "ci-b");
