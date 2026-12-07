@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import type { Sql } from "postgres";
-import { IdentityRepository, hashBearerToken } from "@librehr/db";
+import {
+  IdentityRepository,
+  SsoRepository,
+  hashBearerToken,
+  withTenant,
+} from "@librehr/db";
 import type {
   AuthPort,
   AuthSession,
@@ -95,6 +100,11 @@ export class BetterAuthAdapter implements AuthPort {
       WHERE u.id = ${user.id}
         AND (${authMethod} = 'sso' OR (u.email = ${user.email}
           AND u.password_hash = ${user.passwordHash ?? null}))
+        AND (
+          (NOT COALESCE(u.two_factor_enabled, false) AND ${options.verifiedTwoFactorSecret ?? null}::text IS NULL)
+          OR (u.two_factor_enabled AND ${options.verifiedTwoFactorSecret ?? null}::text IS NOT NULL
+              AND u.two_factor_secret = ${options.verifiedTwoFactorSecret ?? null})
+        )
       FOR SHARE OF u
     `;
     if (inserted.count !== 1) return null;
@@ -140,6 +150,14 @@ export class BetterAuthAdapter implements AuthPort {
       authMethod,
       breakGlass: membership.breakGlass,
     };
+  }
+
+  async requiresSsoForOrganization(organizationId: string): Promise<boolean> {
+    if (!this.ssoEnforcement) return false;
+    return withTenant(this.sql, { organizationId }, async (tx) => {
+      const config = await new SsoRepository().getConfig(tx);
+      return config?.enabled === true && config.enforceSso === true;
+    });
   }
 
   async getSession(token: string): Promise<AuthSession | null> {

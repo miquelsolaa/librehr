@@ -15,6 +15,18 @@ Complete the API rollout across all replicas before relying on the new
 password-reset protection. A replica running older code can still accept an
 older pending challenge. The change needs no new configuration or migration.
 
+## Invitations and two-factor authentication
+
+Invitations accepted by existing accounts with two-factor authentication
+now show a confirmation and a sign-in link. The account must complete its
+usual second factor before a session opens. API clients should handle the
+`requiresSignIn: true` response from invitation acceptance.
+
+A concurrent second-factor change or encryption-key rewrap may refuse an
+in-progress sign-in. Retry with the current credentials and second factor.
+Complete rollout of all API and web replicas before relying on this protection,
+because older API replicas can still create sessions through the previous flow.
+
 ## Standard Upgrade Workflow
 
 > [!WARNING]

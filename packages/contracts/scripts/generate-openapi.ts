@@ -77,6 +77,7 @@ import {
   CreateInvitationRequestSchema,
   InvitationResponseSchema,
   AcceptInvitationRequestSchema,
+  AcceptInvitationResponseSchema,
   InvitationDetailsSchema,
 } from "../src/invitations.js";
 import {
@@ -1427,8 +1428,11 @@ registry.registerPath({
   },
   responses: {
     200: {
-      description: "Invitation accepted and session created",
-      content: { "application/json": { schema: SessionResponseSchema } },
+      description:
+        "Invitation accepted, with a session or a requirement to sign in",
+      content: {
+        "application/json": { schema: AcceptInvitationResponseSchema },
+      },
     },
     403: {
       description:
@@ -3308,6 +3312,7 @@ import type {
   InvitationResponse,
   InvitationDetails,
   AcceptInvitationRequest,
+  AcceptInvitationResponse,
 } from '../src/invitations.js';
 import type {
   Auditor,
@@ -3711,8 +3716,8 @@ export class LibreHrApiClient {
     return this.request<InvitationDetails>(\`/v1/invitations/\${token}\`);
   }
 
-  async acceptInvitation(data: AcceptInvitationRequest): Promise<SessionResponse> {
-    return this.request<SessionResponse>('/v1/invitations/accept', {
+  async acceptInvitation(data: AcceptInvitationRequest): Promise<AcceptInvitationResponse> {
+    return this.request<AcceptInvitationResponse>('/v1/invitations/accept', {
       method: 'POST',
       body: JSON.stringify(data),
     });

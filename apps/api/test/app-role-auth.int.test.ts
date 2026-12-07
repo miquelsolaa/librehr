@@ -1,13 +1,19 @@
 import crypto from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createRoleSeparatedDatabase,
   getTestDatabase,
   type RoleSeparatedDatabase,
   type TestDatabase,
 } from "@librehr/testing";
-import { TokenRepository, hashBearerToken, withTenant } from "@librehr/db";
+import {
+  TokenRepository,
+  UserRepository,
+  hashBearerToken,
+  withTenant,
+} from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
+import { generateTotpCode } from "@librehr/core";
 import { createApp } from "../src/app.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
 import { FakeOidcProvider } from "./support/fake-oidc-provider.js";
@@ -268,6 +274,160 @@ describe("API on the restricted runtime role", () => {
     expect(profile.organization.id).toBe(orgA);
 
     expect((await me("lhr_not-a-real-token")).status).toBe(401);
+  });
+
+  it("refuses a session if 2FA is enabled after password verification", async () => {
+    const id = crypto.randomUUID();
+    const address = `mfa-race-${id}@example.invalid`;
+    await db.adminSql`INSERT INTO users (id, email, name, password_hash)
+      VALUES (${id}, ${address}, 'Race', ${await hashPassword(password)})`;
+    await withTenant(
+      db.adminSql,
+      { organizationId: orgA },
+      (tx) =>
+        tx`INSERT INTO memberships (organization_id, user_id, role)
+        VALUES (${orgA}, ${id}, 'employee')`,
+    );
+    const adapter = new BetterAuthAdapter(db.appSql);
+    const verified = await adapter.verifyCredentials(address, password);
+    expect(verified).not.toBeNull();
+    let passwordSession: ReturnType<typeof adapter.createSession> | undefined;
+    let ssoSession: ReturnType<typeof adapter.createSession> | undefined;
+    await db.adminSql.begin(async (tx) => {
+      const [self] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT id FROM users WHERE id = ${id} FOR UPDATE`;
+      passwordSession = adapter.createSession(verified!);
+      ssoSession = adapter.createSession(
+        { id, email: address, name: "Race", organizationId: orgA },
+        { authMethod: "sso" },
+      );
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.adminSql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          if ((row?.count ?? 0) < 2)
+            throw new Error("session requests have not blocked");
+        },
+        { timeout: 5000, interval: 20 },
+      );
+      await tx`UPDATE users SET two_factor_enabled = true,
+        two_factor_secret = 'JBSWY3DPEHPK3PXP' WHERE id = ${id}`;
+    });
+    expect(await passwordSession).toBeNull();
+    expect(await ssoSession).toBeNull();
+  });
+
+  it("refuses a session if the verified 2FA factor is replaced", async () => {
+    const id = crypto.randomUUID();
+    const address = `mfa-replaced-${id}@example.invalid`;
+    const oldSecret = "JBSWY3DPEHPK3PXP";
+    await db.adminSql`INSERT INTO users (id, email, name, password_hash, two_factor_enabled, two_factor_secret)
+      VALUES (${id}, ${address}, 'Race', ${await hashPassword(password)}, true, ${oldSecret})`;
+    await withTenant(
+      db.adminSql,
+      { organizationId: orgA },
+      (tx) =>
+        tx`INSERT INTO memberships (organization_id, user_id, role)
+        VALUES (${orgA}, ${id}, 'employee')`,
+    );
+    const adapter = new BetterAuthAdapter(db.appSql);
+    const verified = await adapter.verifyCredentials(address, password);
+    expect(verified).not.toBeNull();
+    let pending: ReturnType<typeof adapter.createSession> | undefined;
+    await db.adminSql.begin(async (tx) => {
+      const [self] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT id FROM users WHERE id = ${id} FOR UPDATE`;
+      pending = adapter.createSession(verified!, {
+        verifiedTwoFactorSecret: oldSecret,
+      });
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.adminSql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          if ((row?.count ?? 0) < 1)
+            throw new Error("session request has not blocked");
+        },
+        { timeout: 5000, interval: 20 },
+      );
+      await tx`UPDATE users SET two_factor_secret = 'KRUGS4ZANFZSAYJA' WHERE id = ${id}`;
+    });
+    expect(await pending).toBeNull();
+  });
+
+  it("does not consume a TOTP step for a replaced factor", async () => {
+    const id = crypto.randomUUID();
+    const address = `totp-replaced-${id}@example.invalid`;
+    await db.adminSql`INSERT INTO users (id, email, name, password_hash, two_factor_enabled, two_factor_secret)
+      VALUES (${id}, ${address}, 'Race',
+        ${await hashPassword(password)}, true, 'KRUGS4ZANFZSAYJA')`;
+    const users = new UserRepository();
+    expect(
+      await users.consumeTotpStep(db.appSql, id, 100, "JBSWY3DPEHPK3PXP"),
+    ).toBe(false);
+    const [row] = await db.adminSql<{ step: number | null }[]>`
+      SELECT two_factor_last_step AS step FROM users WHERE id = ${id}`;
+    expect(row?.step).toBeNull();
+  });
+
+  it("accepts an existing 2FA account invitation without issuing a session", async () => {
+    const id = crypto.randomUUID();
+    const address = `mfa-invite-${id}@example.invalid`;
+    const token = crypto.randomBytes(32).toString("hex");
+    await db.adminSql`INSERT INTO users (id, email, name, password_hash, two_factor_enabled, two_factor_secret)
+      VALUES (${id}, ${address}, 'Existing', ${await hashPassword(password)}, true, 'JBSWY3DPEHPK3PXP')`;
+    await withTenant(
+      db.adminSql,
+      { organizationId: orgA },
+      (tx) =>
+        tx`INSERT INTO invitations (email, role, token, expires_at)
+        VALUES (${address}, 'employee', ${hashBearerToken(token)}, now() + interval '1 day')`,
+    );
+    const accepted = await json("/v1/invitations/accept", {
+      token,
+      name: "Existing",
+      password,
+    });
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toEqual({ requiresSignIn: true });
+    expect(accepted.headers.get("set-cookie")).toBeNull();
+    const memberships = await db.adminSql`
+      SELECT id FROM memberships WHERE user_id = ${id} AND organization_id = ${orgA}`;
+    expect(memberships).toHaveLength(1);
+    expect(
+      (
+        await json("/v1/invitations/accept", {
+          token,
+          name: "Existing",
+          password,
+        })
+      ).status,
+    ).toBe(400);
+    const challenge = await json("/v1/auth/sign-in", {
+      email: address,
+      password,
+    });
+    expect(challenge.status).toBe(200);
+    const challengeBody = (await challenge.json()) as {
+      requiresTwoFactor: boolean;
+      challengeToken: string;
+    };
+    expect(challengeBody.requiresTwoFactor).toBe(true);
+    expect(challenge.headers.get("set-cookie")).toBeNull();
+    const verified = await json("/v1/auth/2fa/verify", {
+      challengeToken: challengeBody.challengeToken,
+      code: generateTotpCode("JBSWY3DPEHPK3PXP"),
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.headers.get("set-cookie")).toContain("librehr_session=");
+    expect(await verified.json()).toMatchObject({
+      user: { id, organizationId: orgA },
+    });
   });
 
   it("reads and accepts an invitation before any tenant context exists", async () => {

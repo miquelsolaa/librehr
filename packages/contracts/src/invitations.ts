@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SessionResponseSchema } from "./auth.js";
 import { AccessUntilSchema } from "./auditor-access.js";
 
 /**
@@ -84,3 +85,12 @@ export const InvitationDetailsSchema = z.object({
   expiresAt: z.string().datetime(),
 });
 export type InvitationDetails = z.infer<typeof InvitationDetailsSchema>;
+
+/** An invitation can require a separate sign-in after it is accepted. */
+export const AcceptInvitationResponseSchema = z.union([
+  SessionResponseSchema,
+  z.object({ requiresSignIn: z.literal(true) }),
+]);
+export type AcceptInvitationResponse = z.infer<
+  typeof AcceptInvitationResponseSchema
+>;

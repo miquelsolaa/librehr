@@ -68,6 +68,7 @@ import type {
   InvitationResponse,
   InvitationDetails,
   AcceptInvitationRequest,
+  AcceptInvitationResponse,
 } from '../src/invitations.js';
 import type {
   Auditor,
@@ -471,8 +472,8 @@ export class LibreHrApiClient {
     return this.request<InvitationDetails>(`/v1/invitations/${token}`);
   }
 
-  async acceptInvitation(data: AcceptInvitationRequest): Promise<SessionResponse> {
-    return this.request<SessionResponse>('/v1/invitations/accept', {
+  async acceptInvitation(data: AcceptInvitationRequest): Promise<AcceptInvitationResponse> {
+    return this.request<AcceptInvitationResponse>('/v1/invitations/accept', {
       method: 'POST',
       body: JSON.stringify(data),
     });

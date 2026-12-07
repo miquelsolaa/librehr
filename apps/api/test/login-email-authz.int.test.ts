@@ -315,7 +315,7 @@ describe("POST /v1/me/email/confirm", () => {
         VALUES (${user.organizationId}, ${user.id}, ${issuer}, ${subject})`;
       },
     );
-    await db.adminSql`UPDATE users SET two_factor_enabled = true WHERE id = ${user.id}`;
+    await db.adminSql`UPDATE users SET two_factor_enabled = true, two_factor_secret = 'JBSWY3DPEHPK3PXP' WHERE id = ${user.id}`;
     const enforced = new BetterAuthAdapter(db.appSql, { ssoEnforcement: true });
     expect((await enforced.getSession(user.session))?.user.role).toBe("admin");
 
@@ -346,7 +346,12 @@ describe("POST /v1/me/email/confirm", () => {
     expect(subjectForPassword?.twoFactorEnabled).toBe(true);
     if (!subjectForPassword)
       throw new Error("Expected the updated login to authenticate");
-    const breakGlass = await enforced.createSession(subjectForPassword);
+    const [factor] = await db.adminSql<{ secret: string }[]>`
+      SELECT two_factor_secret AS secret FROM users WHERE id = ${user.id}`;
+    if (!factor?.secret) throw new Error("Missing verified factor fixture");
+    const breakGlass = await enforced.createSession(subjectForPassword, {
+      verifiedTwoFactorSecret: factor.secret,
+    });
     expect(breakGlass).toMatchObject({
       authMethod: "password",
       breakGlass: true,

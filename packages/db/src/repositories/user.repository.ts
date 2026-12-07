@@ -15,6 +15,8 @@ export interface UserRow {
   twoFactorEnabled: boolean;
   /** Decrypted TOTP secret (AUTH-003); stored envelope-encrypted. */
   twoFactorSecret?: string | null | undefined;
+  /** Stored representation used to bind session issuance to the verified factor. */
+  twoFactorStoredSecret?: string | null | undefined;
   /**
    * True when the stored secret predates encryption (plaintext). Callers
    * re-encrypt it with `reencryptTwoFactorSecret` after the next successful
@@ -24,7 +26,10 @@ export interface UserRow {
   twoFactorRecoveryCodes?: string[] | null | undefined;
 }
 
-type RawUserRow = Omit<UserRow, "twoFactorSecretIsPlaintext">;
+type RawUserRow = Omit<
+  UserRow,
+  "twoFactorSecretIsPlaintext" | "twoFactorStoredSecret"
+>;
 
 /**
  * Envelope payloads are JSON objects; a Base32 TOTP secret never starts with
@@ -45,15 +50,25 @@ function twoFactorSecretRef(userId: string): EncryptedColumnRef {
 function decodeRow(row: RawUserRow | undefined): UserRow | null {
   if (!row) return null;
   const stored = row.twoFactorSecret;
-  if (!stored) return { ...row, twoFactorSecretIsPlaintext: false };
+  if (!stored)
+    return {
+      ...row,
+      twoFactorStoredSecret: stored,
+      twoFactorSecretIsPlaintext: false,
+    };
   if (isEncryptedSecret(stored)) {
     return {
       ...row,
       twoFactorSecret: openColumn(stored, twoFactorSecretRef(row.id)),
+      twoFactorStoredSecret: stored,
       twoFactorSecretIsPlaintext: false,
     };
   }
-  return { ...row, twoFactorSecretIsPlaintext: true };
+  return {
+    ...row,
+    twoFactorStoredSecret: stored,
+    twoFactorSecretIsPlaintext: true,
+  };
 }
 
 export class UserRepository {
@@ -237,11 +252,13 @@ export class UserRepository {
     tx: TenantTx | Sql,
     userId: string,
     step: number,
+    expectedStoredSecret: string,
   ): Promise<boolean> {
     const rows = await tx<{ id: string }[]>`
       UPDATE users
       SET two_factor_last_step = ${step}, updated_at = now()
       WHERE id = ${userId}
+        AND two_factor_secret = ${expectedStoredSecret}
         AND two_factor_enabled = true
         AND (two_factor_last_step IS NULL OR two_factor_last_step < ${step})
       RETURNING id
