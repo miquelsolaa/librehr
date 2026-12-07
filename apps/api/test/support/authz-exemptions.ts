@@ -129,12 +129,9 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "calendar (approvals, leave-*, calendar-scope suites).",
     issue: BACKLOG,
     routes: [
-      "GET /v1/leave/requests",
       "POST /v1/leave/requests",
       "POST /v1/leave/requests/:id/decide",
-      "GET /v1/leave/balance",
       "POST /v1/leave/adjust",
-      "GET /v1/leave/policies",
       "POST /v1/leave/policies",
       "PATCH /v1/leave/policies/:id",
       "GET /v1/leave/delegations",
@@ -165,29 +162,14 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
     ],
   },
   {
-    reason: "Shift assignments and swaps (shifts-scope, shifts suites).",
-    issue: BACKLOG,
-    routes: [
-      "GET /v1/shifts/assignments",
-      "POST /v1/shifts/assignments",
-      "GET /v1/shifts/swaps",
-      "PATCH /v1/shifts/swaps/:id",
-    ],
-  },
-  {
     reason:
       "Admin integrations, settings, audit and auditor access (pat-scopes, " +
       "webhooks, settings-security, audit, auditor-access suites).",
     issue: BACKLOG,
     routes: [
-      "GET /v1/tokens",
       "POST /v1/tokens",
-      "GET /v1/webhooks",
       "POST /v1/webhooks",
       "POST /v1/webhooks/:id/test",
-      "GET /v1/settings/security",
-      "PATCH /v1/settings/security",
-      "GET /v1/audit",
       "GET /v1/auditors",
       "PATCH /v1/auditors/:userId/access",
       "DELETE /v1/auditors/invitations/:id",
