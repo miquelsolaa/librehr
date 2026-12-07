@@ -29,6 +29,19 @@ export default function ResetPasswordPage() {
   const [confirm, setConfirm] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const restoreFocus = React.useRef(false);
+  const submitButton = React.useRef<HTMLButtonElement>(null);
+  const outcomeLink = React.useRef<HTMLAnchorElement>(null);
+
+  React.useEffect(() => {
+    if (
+      restoreFocus.current &&
+      document.activeElement === document.body &&
+      (state === "done" || state === "invalid")
+    ) {
+      outcomeLink.current?.focus();
+    }
+  }, [state]);
 
   React.useEffect(() => {
     const fragment = new URLSearchParams(window.location.hash.slice(1));
@@ -57,6 +70,7 @@ export default function ResetPasswordPage() {
       return;
     }
     setIsLoading(true);
+    restoreFocus.current = document.activeElement === submitButton.current;
     try {
       await getApiClient().confirmPasswordReset({ token, password });
       setState("done");
@@ -102,7 +116,11 @@ export default function ResetPasswordPage() {
       <AuthPanel title={tAuth("resetTitle")}>
         <AuthNotice tone="error">{tAuth("resetInvalidLink")}</AuthNotice>
         <p className="text-sm">
-          <Link href={`/${locale}/forgot-password`} className={linkClass}>
+          <Link
+            ref={outcomeLink}
+            href={`/${locale}/forgot-password`}
+            className={linkClass}
+          >
             {tAuth("requestNewLink")}
           </Link>
         </p>
@@ -115,7 +133,11 @@ export default function ResetPasswordPage() {
       <AuthPanel title={tAuth("resetTitle")}>
         <AuthNotice tone="success">{tAuth("resetDone")}</AuthNotice>
         <p className="text-sm">
-          <Link href={`/${locale}/sign-in`} className={linkClass}>
+          <Link
+            ref={outcomeLink}
+            href={`/${locale}/sign-in`}
+            className={linkClass}
+          >
             {tAuth("backToSignIn")}
           </Link>
         </p>
@@ -182,7 +204,12 @@ export default function ResetPasswordPage() {
             />
           </div>
         </div>
-        <Button type="submit" className="w-full" isLoading={isLoading}>
+        <Button
+          ref={submitButton}
+          type="submit"
+          className="w-full"
+          isLoading={isLoading}
+        >
           {tAuth("resetSubmit")}
         </Button>
       </form>
