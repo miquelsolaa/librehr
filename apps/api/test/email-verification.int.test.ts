@@ -313,6 +313,34 @@ describe("email verification (AUTH-001)", () => {
       expect(await verified(solo)).toBe(true);
     });
 
+    it("resending for one account leaves another account's link, session, and verification state untouched", async () => {
+      const userA = "c9450000-0000-0000-0000-000000000008";
+      const userB = "c9450000-0000-0000-0000-000000000009";
+      const hash = await hashPassword(password);
+      for (const [id, organizationId] of [
+        [userA, orgA],
+        [userB, orgB],
+      ] as const) {
+        await db.adminSql`INSERT INTO users (id, email, name, password_hash) VALUES (${id}, ${emailOf(id)}, 'Verification fixture', ${hash})`;
+        await db.adminSql`INSERT INTO memberships (organization_id, user_id, role) VALUES (${organizationId}, ${id}, 'employee')`;
+      }
+      const sessionA = await signIn(emailOf(userA));
+      const sessionB = await signIn(emailOf(userB));
+      const tokenB = await freshToken(sessionB, emailOf(userB));
+      const tokenA1 = await freshToken(sessionA, emailOf(userA));
+      const tokenA2 = await freshToken(sessionA, emailOf(userA));
+      expect(await verified(userB)).toBe(false);
+      expect((await me(sessionB)).user.id).toBe(userB);
+      expect(await codeOf(await confirm(tokenA1))).toBe(
+        "VERIFICATION_TOKEN_INVALID",
+      );
+      expect((await confirm(tokenA2)).status).toBe(200);
+      expect(await verified(userB)).toBe(false);
+      expect((await confirm(tokenB)).status).toBe(200);
+      expect(await verified(userB)).toBe(true);
+      expect((await me(sessionB)).user.id).toBe(userB);
+    });
+
     it("limits links per user, and the database cap holds across IPs", async () => {
       const session = await signIn(emailOf(limited));
       const before = sent.length;
