@@ -300,6 +300,9 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
   // 5. POST /leave/requests - Submit a leave request
   router.post("/leave/requests", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    if (!permissionScope(roleContext(user), "leave.request.create")) {
+      throw new ForbiddenError({ detail: "You cannot create leave requests" });
+    }
     const body = await c.req.json().catch(() => null);
     const parsed = CreateLeaveRequestSchema.safeParse(body);
 
@@ -555,6 +558,18 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
             code: "COVERAGE_NOT_CONFIGURED",
           }),
           409,
+          { "Content-Type": "application/problem+json" },
+        );
+      }
+      if (result.error === "TARGET_EMPLOYEE_NOT_FOUND") {
+        return c.json(
+          createProblemDetails({
+            status: 404,
+            title: "Not Found",
+            detail: "Employee not found",
+            code: "TARGET_EMPLOYEE_NOT_FOUND",
+          }),
+          404,
           { "Content-Type": "application/problem+json" },
         );
       }
