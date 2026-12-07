@@ -79,21 +79,4 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "POST /v1/auth/email-verification",
     ],
   },
-  {
-    reason: "SSO configuration (RLS-backed sso.int.test.ts).",
-    issue: BACKLOG,
-    routes: ["GET /v1/sso/config"],
-  },
-  {
-    reason: "Community SSO disable fallback (RLS-backed sso.int.test.ts).",
-    issue: BACKLOG,
-    edition: "community",
-    routes: ["POST /v1/sso/config/disable"],
-  },
-  {
-    reason: "Business SSO configuration (RLS-backed sso.int.test.ts).",
-    issue: BACKLOG,
-    edition: "business",
-    routes: ["POST /v1/sso/config"],
-  },
 ];
