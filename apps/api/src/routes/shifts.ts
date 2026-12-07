@@ -225,6 +225,12 @@ export function createShiftRoutes(sql: Sql) {
           data.assignments.map((a) => a.employeeId),
           (id) => employeeRepo.findById(tx, id),
         );
+        await requireShiftTemplatesInTenant(
+          tx,
+          data.assignments.flatMap((assignment) =>
+            assignment.shiftTemplateId ? [assignment.shiftTemplateId] : [],
+          ),
+        );
         return shiftRepo.assignShifts(
           tx,
           data.assignments.map((a) => ({
