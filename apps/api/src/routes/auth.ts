@@ -256,7 +256,13 @@ export function createAuthRoutes(
     const step = secret ? matchTotpStep(secret, code) : null;
     const valid =
       step !== null
-        ? await userRepo.consumeTotpStep(sql, userRow.id, step)
+        ? !!userRow.twoFactorStoredSecret &&
+          (await userRepo.consumeTotpStep(
+            sql,
+            userRow.id,
+            step,
+            userRow.twoFactorStoredSecret,
+          ))
         : await userRepo.burnRecoveryCode(
             sql,
             userRow.id,
@@ -270,6 +276,21 @@ export function createAuthRoutes(
       await userRepo.reencryptTwoFactorSecret(sql, userRow.id, secret);
     }
     return "ok";
+  };
+
+  // Re-read after verification so legacy plaintext migration is included, and
+  // bind session creation to the factor that actually accepted the code.
+  const verifiedFactorSecret = async (verified: UserRow): Promise<string> => {
+    const current = await userRepo.findById(sql, verified.id);
+    if (
+      !current?.twoFactorEnabled ||
+      !current.twoFactorStoredSecret ||
+      !verified.twoFactorSecret ||
+      current.twoFactorSecret !== verified.twoFactorSecret
+    ) {
+      throw invalidCode();
+    }
+    return current.twoFactorStoredSecret;
   };
 
   const secondFactorLocked = (c: Context, lockedMs: number) =>
@@ -326,6 +347,7 @@ export function createAuthRoutes(
     }
 
     // Check if user has 2FA enabled
+    let verifiedTwoFactorSecret: string | undefined;
     const userRow = await userRepo.findById(sql, user.id);
     if (userRow?.twoFactorEnabled) {
       if (parsed.data.twoFactorCode) {
@@ -337,6 +359,7 @@ export function createAuthRoutes(
           return secondFactorLocked(c, result.lockedMs);
         }
         if (result === "invalid") throw invalidCode();
+        verifiedTwoFactorSecret = await verifiedFactorSecret(userRow);
       } else {
         // Return 2FA challenge response
         const secret = signingSecret;
@@ -376,7 +399,10 @@ export function createAuthRoutes(
 
     // Throws SsoRequiredError (403 SSO_REQUIRED) when every membership
     // requires single sign-on (AUTH-004); the password already verified.
-    const session = await authPort.createSession(user);
+    const session = await authPort.createSession(
+      { ...user, twoFactorEnabled: userRow?.twoFactorEnabled ?? false },
+      { verifiedTwoFactorSecret },
+    );
     if (!session) throw noActiveMembership();
     await auditBreakGlass(session);
     return issueSession(c, session);
@@ -636,6 +662,8 @@ export function createAuthRoutes(
     }
     if (result === "invalid") throw invalidCode();
 
+    const verifiedTwoFactorSecret = await verifiedFactorSecret(userRow);
+
     // After SSO the challenge names the configuration's organization, so
     // the session stays there; after a password, the same deterministic
     // default membership as password sign-in.
@@ -652,7 +680,10 @@ export function createAuthRoutes(
           ? { organizationId: challenge.organizationId }
           : {}),
       },
-      { authMethod: challenge.authMethod ?? "password" },
+      {
+        authMethod: challenge.authMethod ?? "password",
+        verifiedTwoFactorSecret,
+      },
     );
     if (!session) {
       return c.json(

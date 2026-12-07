@@ -16888,53 +16888,71 @@
         },
         "responses": {
           "200": {
-            "description": "Invitation accepted and session created",
+            "description": "Invitation accepted, with a session or a requirement to sign in",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "user": {
+                  "anyOf": [
+                    {
                       "type": "object",
                       "properties": {
-                        "id": {
+                        "user": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "email": {
+                              "type": "string",
+                              "format": "email"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string"
+                            },
+                            "organizationId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "twoFactorEnabled": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "email",
+                            "name",
+                            "role",
+                            "organizationId"
+                          ]
+                        },
+                        "expiresAt": {
                           "type": "string",
-                          "format": "uuid"
-                        },
-                        "email": {
-                          "type": "string",
-                          "format": "email"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "role": {
-                          "type": "string"
-                        },
-                        "organizationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "twoFactorEnabled": {
-                          "type": "boolean"
+                          "format": "date-time"
                         }
                       },
                       "required": [
-                        "id",
-                        "email",
-                        "name",
-                        "role",
-                        "organizationId"
+                        "user",
+                        "expiresAt"
                       ]
                     },
-                    "expiresAt": {
-                      "type": "string",
-                      "format": "date-time"
+                    {
+                      "type": "object",
+                      "properties": {
+                        "requiresSignIn": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "requiresSignIn"
+                      ]
                     }
-                  },
-                  "required": [
-                    "user",
-                    "expiresAt"
                   ]
                 }
               }

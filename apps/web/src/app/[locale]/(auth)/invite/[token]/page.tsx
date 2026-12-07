@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Mail, Check, AlertCircle } from "lucide-react";
 import { Button, Input } from "@librehr/ui";
@@ -43,6 +44,7 @@ export default function AcceptInvitePage() {
   const [name, setName] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [accepted, setAccepted] = React.useState(false);
 
   React.useEffect(() => {
     if (!token) return;
@@ -70,12 +72,16 @@ export default function AcceptInvitePage() {
     setSubmitting(true);
     setError("");
     try {
-      await apiClient.acceptInvitation({
+      const result = await apiClient.acceptInvitation({
         token,
         name,
         password,
       });
 
+      if ("requiresSignIn" in result && result.requiresSignIn) {
+        setAccepted(true);
+        return;
+      }
       router.push(`/${locale}/home`);
     } catch (err) {
       // AUTH-004: accepted, but the organization signs in with SSO only.
@@ -97,6 +103,21 @@ export default function AcceptInvitePage() {
       setSubmitting(false);
     }
   };
+
+  if (accepted) {
+    return (
+      <div role="status" className="mx-auto max-w-md space-y-4 py-12">
+        <h1 className="text-2xl font-semibold">{t("acceptedTitle")}</h1>
+        <p>{t("acceptedSignIn")}</p>
+        <Link
+          href={`/${locale}/sign-in`}
+          className="inline-block rounded-input text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          {t("signIn")}
+        </Link>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

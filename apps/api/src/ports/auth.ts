@@ -31,6 +31,8 @@ export interface CreateSessionOptions {
    * the second factor and audit the sign-in, may open one.
    */
   allowBreakGlass?: boolean | undefined;
+  /** Stored factor representation checked after second-factor verification. */
+  verifiedTwoFactorSecret?: string | undefined;
 }
 
 /**
@@ -59,6 +61,8 @@ export interface AuthPort {
     user: SessionSubject,
     options?: CreateSessionOptions,
   ): Promise<AuthSession | null>;
+  /** Whether password sessions in an organization require SSO. */
+  requiresSsoForOrganization?(organizationId: string): Promise<boolean>;
   getSession(token: string): Promise<AuthSession | null>;
   revokeSession(token: string): Promise<void>;
 }

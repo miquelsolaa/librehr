@@ -19,6 +19,7 @@ import {
 import {
   AppError,
   SsoBreakGlassRequiredError,
+  SsoRequiredError,
   UnauthorizedError,
 } from "../errors/index.js";
 import { parseJsonBody } from "../lib/validate.js";
@@ -329,12 +330,13 @@ export function createInvitationRoutes(
             email: string;
             name: string;
             password_hash: string | null;
+            two_factor_enabled: boolean;
           }[]
         >`
           INSERT INTO users (email, name, password_hash, email_verified)
           VALUES (${invite.email}, ${name}, ${passwordHash}, true)
           ON CONFLICT (email) DO NOTHING
-          RETURNING id, email, name, password_hash
+          RETURNING id, email, name, password_hash, two_factor_enabled
         `;
         let user = userRows[0];
         if (!user) {
@@ -344,9 +346,10 @@ export function createInvitationRoutes(
               email: string;
               name: string;
               password_hash: string | null;
+              two_factor_enabled: boolean;
             }[]
           >`
-            SELECT id, email, name, password_hash FROM users WHERE email = ${invite.email} FOR UPDATE
+            SELECT id, email, name, password_hash, two_factor_enabled FROM users WHERE email = ${invite.email} FOR UPDATE
           `;
           const account = rows[0];
           if (
@@ -454,7 +457,11 @@ export function createInvitationRoutes(
           organizationId: invite.organizationId,
         };
 
-        return { ...authUser, passwordHash: user.password_hash ?? undefined };
+        return {
+          ...authUser,
+          passwordHash: user.password_hash ?? undefined,
+          twoFactorEnabled: user.two_factor_enabled,
+        };
       },
     );
 
@@ -470,6 +477,17 @@ export function createInvitationRoutes(
         { "Content-Type": "application/problem+json" },
       );
     }
+    // Existing accounts must complete their second factor on the sign-in flow.
+    const requireSignIn = async () => {
+      if (
+        await authPort.requiresSsoForOrganization?.(authUser.organizationId)
+      ) {
+        throw new SsoRequiredError();
+      }
+      return c.json({ requiresSignIn: true });
+    };
+    if (authUser.twoFactorEnabled) return requireSignIn();
+
     // AUTH-004: in an organization that requires SSO, the acceptance above
     // has committed and createSession throws SsoRequiredError (403
     // SSO_REQUIRED); the client continues with single sign-on. That includes
@@ -479,6 +497,9 @@ export function createInvitationRoutes(
       allowBreakGlass: false,
     });
     if (!session) {
+      const [current] = await sql<{ enabled: boolean }[]>`
+        SELECT two_factor_enabled AS enabled FROM users WHERE id = ${authUser.id}`;
+      if (current?.enabled) return requireSignIn();
       throw new UnauthorizedError({
         code: "INVALID_INVITATION",
         detail: "This invitation is invalid, expired, or already used.",
