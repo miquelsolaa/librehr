@@ -42,6 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Leave request authorization (`LEA-004`, `ADM-001`):** the API refuses leave creation by read-only auditors, including when they have an employee profile. Requests targeting an employee outside the active organization return 404.
+
 - **Operator account recovery (AUTH-001):** recovery now invalidates outstanding password-reset links and revokes the recovered account's personal access tokens in every organization, atomically with the password update and session revocation. Each revoked token gets an organization-scoped audit entry.
 - **Password reset invalidates pending sign-ins (AUTH-001):** password sign-ins and two-factor challenges now bind session creation to the password verified at the first step. A reset that wins the account lock prevents an earlier password verification from creating a session. Pending password challenges issued before the upgrade receive `401 EXPIRED_CHALLENGE`; users restart sign-in. Existing sessions and SSO challenges remain compatible. See the [upgrade guide](docs/guides/upgrading.md#pending-password-sign-in-challenges).
 

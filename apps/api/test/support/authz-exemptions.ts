@@ -98,18 +98,4 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
     edition: "business",
     routes: ["POST /v1/sso/config"],
   },
-  {
-    reason:
-      "Leave requests, approvals, balances, policies, delegations and team " +
-      "calendar (approvals, leave-*, calendar-scope suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/leave/requests",
-      "POST /v1/leave/requests/:id/decide",
-      "POST /v1/leave/adjust",
-      "POST /v1/leave/policies",
-      "PATCH /v1/leave/policies/:id",
-      "DELETE /v1/leave/blackouts/:id",
-    ],
-  },
 ];
