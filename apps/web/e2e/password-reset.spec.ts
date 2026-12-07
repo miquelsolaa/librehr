@@ -31,11 +31,18 @@ test.describe("password reset (AUTH-001)", () => {
     await expectNoAxeViolations(page);
 
     await page.getByLabel("Email address").fill("someone@example.invalid");
-    await page.getByRole("button", { name: "Send reset link" }).click();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Send reset link" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
 
     await expect(page.getByRole("status")).toContainText(
       "a reset link is on its way",
     );
+    await expect(
+      page.getByRole("link", { name: "Back to sign in" }),
+    ).toBeFocused();
     expect(submitted).toEqual({
       email: "someone@example.invalid",
       locale: "en",
@@ -65,16 +72,23 @@ test.describe("password reset (AUTH-001)", () => {
     await page
       .getByLabel("Repeat the new password")
       .fill("new-sample-password");
-    await page.getByRole("button", { name: "Save new password" }).click();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Save new password" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
 
     await expect(page.getByRole("status")).toContainText(
       "Your password has been changed",
     );
+    await expect(
+      page.getByRole("link", { name: "Back to sign in" }),
+    ).toBeFocused();
     expect(submitted).toEqual({
       token: TOKEN,
       password: "new-sample-password",
     });
-    await page.getByRole("link", { name: "Back to sign in" }).click();
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/en\/sign-in$/);
   });
 
@@ -92,7 +106,11 @@ test.describe("password reset (AUTH-001)", () => {
     await page.goto(`/en/reset-password#token=${TOKEN}`);
     await page.locator("#new-password").fill("new-sample-password");
     await page.getByLabel("Repeat the new password").fill("different-password");
-    await page.getByRole("button", { name: "Save new password" }).click();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Save new password" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
 
     await expect(
       page
@@ -127,7 +145,11 @@ test.describe("password reset (AUTH-001)", () => {
     await page
       .getByLabel("Repeat the new password")
       .fill("new-sample-password");
-    await page.getByRole("button", { name: "Save new password" }).click();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Save new password" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
 
     await expect(
       page
@@ -135,7 +157,10 @@ test.describe("password reset (AUTH-001)", () => {
         .filter({ hasText: "invalid, already used or expired" }),
     ).toBeVisible();
     await expectNoAxeViolations(page);
-    await page.getByRole("link", { name: "Ask for a new link" }).click();
+    await expect(
+      page.getByRole("link", { name: "Ask for a new link" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/en\/forgot-password$/);
   });
 
