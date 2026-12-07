@@ -134,11 +134,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "POST /v1/leave/adjust",
       "POST /v1/leave/policies",
       "PATCH /v1/leave/policies/:id",
-      "GET /v1/leave/delegations",
       "DELETE /v1/leave/blackouts/:id",
-      "GET /v1/approvals/pending",
-      "GET /v1/calendar/team-absences",
-      "GET /v1/calendar/feed.ics",
     ],
   },
   {
@@ -147,7 +143,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "exports (time*, approvals, time-export-* suites).",
     issue: BACKLOG,
     routes: [
-      "GET /v1/time/corrections",
       "POST /v1/time/corrections",
       "POST /v1/time/corrections/:id/decide",
       "GET /v1/time/closures",
@@ -155,10 +150,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "POST /v1/time/closures/reopen",
       "GET /v1/time/export",
       "GET /v1/time/export/employees",
-      "GET /v1/time/exports",
       "POST /v1/time/exports",
-      "GET /v1/time/exports/:id",
-      "GET /v1/time/exports/:id/download",
     ],
   },
   {
