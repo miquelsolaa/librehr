@@ -98,22 +98,4 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
     edition: "business",
     routes: ["POST /v1/sso/config"],
   },
-  {
-    reason:
-      "Time tracking: clock, timesheet, corrections, closures, time bank, " +
-      "exports (time*, approvals, time-export-* suites).",
-    issue: BACKLOG,
-    routes: ["GET /v1/time/export", "POST /v1/time/exports"],
-  },
-  {
-    reason:
-      "Admin integrations, settings, audit and auditor access (pat-scopes, " +
-      "webhooks, settings-security, audit, auditor-access suites).",
-    issue: BACKLOG,
-    routes: [
-      "GET /v1/auditors",
-      "PATCH /v1/auditors/:userId/access",
-      "DELETE /v1/auditors/invitations/:id",
-    ],
-  },
 ];
