@@ -749,16 +749,17 @@ The command uses the API container's configured `DATABASE_URL`. It requires a
 TTY, asks for the exact account email and confirmation, and reads the new
 password twice without echoing it. Do not put the password in a command, an
 environment variable, a ticket, or a log. The password must have at least
-eight characters. The update and revocation of **all sessions for that user**,
-including sessions in other organizations, occur in one transaction. Personal
-access tokens and two-factor settings are unchanged; separately review or
-revoke tokens as needed. This operator action does not create an in-app audit
-entry, so record its authorization in your operator procedures without storing
+eight characters. The password update and revocation of all sessions, personal
+access tokens in every organization, and outstanding password-reset links occur
+in one transaction. Each revoked token produces a `token.revoke` audit entry
+in its organization with no named actor. Two-factor settings remain unchanged.
+Record the recovery authorization in your operator procedures without storing
 the password. Resetting a password does not remove plaintext credentials from
 old backups; secure and expire those backups under your retention policy.
 
-This tool requires a database role permitted to update users and delete
-sessions.
+This tool uses the application database role and its existing
+`librehr_revoke_user_tokens` function, which enforces tenant row-level
+security for each token deletion.
 
 ### Checking an install with `pnpm doctor`
 
