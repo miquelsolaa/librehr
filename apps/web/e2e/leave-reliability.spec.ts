@@ -193,6 +193,86 @@ test("a cancellation failure is visible and retains the request", async ({
   await expect(page.getByText("Vacation", { exact: true })).toBeVisible();
 });
 
+test("an employee can cancel a leave request using the keyboard", async ({
+  page,
+}) => {
+  let cancelled = false;
+  let cancellationCount = 0;
+  await mockRoute(page, "**/v1/leave/requests", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "request-1",
+          leaveTypeName: "Vacation",
+          startDate: "2026-12-01",
+          endDate: "2026-12-02",
+          workingDays: 2,
+          status: cancelled ? "cancelled" : "pending",
+        },
+      ],
+    }),
+  );
+  await mockRoute(page, "**/v1/leave/requests/request-1/cancel", (route) => {
+    expect(route.request().method()).toBe("POST");
+    cancellationCount++;
+    cancelled = true;
+    return route.fulfill({ json: {} });
+  });
+
+  await page.goto("/en/time-off");
+  const trigger = page.getByRole("button", { name: "Cancel Request" });
+  await expect(trigger).toBeVisible();
+  const statusContrast = await new AxeBuilder({ page })
+    .include('section[aria-labelledby="leave-requests"] span.rounded-full')
+    .withRules(["color-contrast"])
+    .analyze();
+  expect(statusContrast.violations).toEqual([]);
+  for (
+    let tab = 0;
+    tab < 80 &&
+    !(await trigger.evaluate((element) => element === document.activeElement));
+    tab++
+  ) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Vacation");
+  await expect
+    .poll(() =>
+      dialog.evaluate((element) =>
+        element
+          .getAnimations()
+          .every((animation) => animation.playState === "finished"),
+      ),
+    )
+    .toBe(true);
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  expect(cancellationCount).toBe(0);
+
+  await page.keyboard.press("Enter");
+  const confirm = dialog.getByRole("button", { name: "Cancel Request" });
+  await expect(confirm).toBeVisible();
+  for (
+    let tab = 0;
+    tab < 10 &&
+    !(await confirm.evaluate((element) => element === document.activeElement));
+    tab++
+  ) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
+  expect(cancellationCount).toBe(1);
+});
+
 test("leave submission explains a missing coverage policy and preserves dates", async ({
   page,
 }) => {

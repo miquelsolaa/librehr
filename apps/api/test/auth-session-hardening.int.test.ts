@@ -1,12 +1,17 @@
 import crypto from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createRoleSeparatedDatabase,
   getTestDatabase,
   type RoleSeparatedDatabase,
   type TestDatabase,
 } from "@librehr/testing";
-import { TokenRepository, hashBearerToken, withTenant } from "@librehr/db";
+import {
+  IdentityRepository,
+  TokenRepository,
+  hashBearerToken,
+  withTenant,
+} from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
 import {
   generateTotpCode,
@@ -500,6 +505,73 @@ describe("auth and session hardening", () => {
         "auth.2fa.disable",
       ]);
       expect(JSON.stringify(entries)).not.toContain(secret);
+    });
+
+    it("does not disable a replacement factor after verifying the old one", async () => {
+      const id = "c9000000-0000-0000-0000-000000000010";
+      const oldSecret = generateTotpSecret();
+      const replacement = generateTotpSecret();
+      const session = crypto.randomBytes(32).toString("hex");
+      await db.adminSql`INSERT INTO users (id, email, name, two_factor_enabled, two_factor_secret)
+        VALUES (${id}, 'race-factor@example.invalid', 'Test User', true, ${oldSecret})`;
+      await withTenant(db.adminSql, { organizationId: org }, async (tx) => {
+        await tx`INSERT INTO memberships (organization_id, user_id, role)
+          VALUES (${org}, ${id}, 'employee')`;
+      });
+      await db.adminSql`INSERT INTO sessions (user_id, token, expires_at, organization_id)
+        VALUES (${id}, ${hashBearerToken(session)}, now() + interval '1 hour', ${org})`;
+      // The guard runs after code verification and immediately before the
+      // disable UPDATE. Replace the factor there to model another completed
+      // disable/setup/enable cycle without timing-dependent sleeps.
+      const guard = vi
+        .spyOn(IdentityRepository.prototype, "isLastBreakGlassAdmin")
+        .mockImplementationOnce(async () => {
+          await db.adminSql`UPDATE users SET two_factor_enabled = true,
+            two_factor_secret = ${replacement} WHERE id = ${id}`;
+          return false;
+        });
+      try {
+        const res = await post(
+          "/v1/auth/2fa/disable",
+          { code: generateTotpCode(oldSecret) },
+          withCookie(session),
+        );
+        expect(res.status).toBe(401);
+        expect(await storedSecret(id)).toBe(replacement);
+        const [row] = await db.adminSql<{ enabled: boolean }[]>`
+          SELECT two_factor_enabled AS enabled FROM users WHERE id = ${id}`;
+        expect(row?.enabled).toBe(true);
+        const entries = await withTenant(
+          db.adminSql,
+          { organizationId: org },
+          (tx) => tx`SELECT id FROM audit_log
+            WHERE actor_id = ${id} AND action = 'auth.2fa.disable'`,
+        );
+        expect(entries).toHaveLength(0);
+      } finally {
+        guard.mockRestore();
+      }
+    });
+
+    it("disables a legacy plaintext factor after verification encrypts it", async () => {
+      const id = "c9000000-0000-0000-0000-000000000011";
+      const secret = generateTotpSecret();
+      const session = crypto.randomBytes(32).toString("hex");
+      await db.adminSql`INSERT INTO users (id, email, name, two_factor_enabled, two_factor_secret)
+        VALUES (${id}, 'legacy-disable@example.invalid', 'Test User', true, ${secret})`;
+      await withTenant(db.adminSql, { organizationId: org }, async (tx) => {
+        await tx`INSERT INTO memberships (organization_id, user_id, role)
+          VALUES (${org}, ${id}, 'employee')`;
+      });
+      await db.adminSql`INSERT INTO sessions (user_id, token, expires_at, organization_id)
+        VALUES (${id}, ${hashBearerToken(session)}, now() + interval '1 hour', ${org})`;
+      const res = await post(
+        "/v1/auth/2fa/disable",
+        { code: generateTotpCode(secret) },
+        withCookie(session),
+      );
+      expect(res.status).toBe(200);
+      expect(await storedSecret(id)).toBeNull();
     });
 
     it("re-encrypts a legacy plaintext secret after a successful verification", async () => {
