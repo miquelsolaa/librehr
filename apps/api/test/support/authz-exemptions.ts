@@ -100,18 +100,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   },
   {
     reason:
-      "Secondary membership writes and invitations " +
-      "(memberships, auditor-access and app-role-auth suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/employees/:id/memberships",
-      "PATCH /v1/employees/:id/memberships/:membershipId",
-      "POST /v1/employees/:id/memberships/:membershipId/end",
-      "POST /v1/invitations",
-    ],
-  },
-  {
-    reason:
       "Leave requests, approvals, balances, policies, delegations and team " +
       "calendar (approvals, leave-*, calendar-scope suites).",
     issue: BACKLOG,
