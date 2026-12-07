@@ -41,6 +41,8 @@ Define light and dark values. Never reference palette steps in feature code; use
 
 Neutrals are tinted toward the pine anchor (hue ~160-170), never pure white or blue-grey. Feature code uses these semantic tokens only; raw Tailwind palette steps (`text-emerald-600`, `bg-indigo-50`) are rejected by `packages/config/test/tailwind-tokens.test.ts`. `--brand-accent` (ochre) is a highlight for one thing per view (for example the morning shift), never body text.
 
+The light warning token is `32 92% 30%`; its pending status text is checked against its tinted surface in the leave cancellation accessibility test.
+
 Leave-type colors come from a fixed, color-blind-safe categorical palette (8 hues) and are always paired with an icon/label.
 
 ### 2.3 Typography
