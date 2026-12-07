@@ -142,16 +142,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "Time tracking: clock, timesheet, corrections, closures, time bank, " +
       "exports (time*, approvals, time-export-* suites).",
     issue: BACKLOG,
-    routes: [
-      "POST /v1/time/corrections",
-      "POST /v1/time/corrections/:id/decide",
-      "GET /v1/time/closures",
-      "POST /v1/time/closures",
-      "POST /v1/time/closures/reopen",
-      "GET /v1/time/export",
-      "GET /v1/time/export/employees",
-      "POST /v1/time/exports",
-    ],
+    routes: ["GET /v1/time/export", "POST /v1/time/exports"],
   },
   {
     reason:
