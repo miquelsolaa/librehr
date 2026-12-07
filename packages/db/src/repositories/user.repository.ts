@@ -228,8 +228,12 @@ export class UserRepository {
     `;
   }
 
-  async disableTwoFactor(tx: TenantTx | Sql, userId: string): Promise<void> {
-    await tx`
+  async disableTwoFactor(
+    tx: TenantTx | Sql,
+    userId: string,
+    expectedStoredSecret: string,
+  ): Promise<boolean> {
+    const rows = await tx<{ id: string }[]>`
       UPDATE users
       SET
         two_factor_enabled = false,
@@ -239,8 +243,11 @@ export class UserRepository {
         two_factor_pending_recovery_codes = NULL,
         two_factor_pending_expires_at = NULL,
         updated_at = now()
-      WHERE id = ${userId}
+      WHERE id = ${userId} AND two_factor_enabled = true
+        AND two_factor_secret = ${expectedStoredSecret}
+      RETURNING id
     `;
+    return rows.length > 0;
   }
 
   /**

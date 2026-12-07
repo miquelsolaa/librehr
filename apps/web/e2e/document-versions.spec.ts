@@ -144,3 +144,44 @@ test("employees can download the current file and do not see history actions", a
     page.getByRole("button", { name: "Versions of Contract" }),
   ).toHaveCount(0);
 });
+
+test("document history and download are operable with a keyboard", async ({
+  page,
+}) => {
+  await seedProfile(page, { role: "admin" });
+  await mockVersions(page);
+  await page.goto("/en/documents");
+  const trigger = page.getByRole("button", { name: "Versions of Contract" });
+  await expect(trigger).toBeVisible();
+  for (
+    let i = 0;
+    i < 80 && !(await trigger.evaluate((el) => el === document.activeElement));
+    i++
+  ) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Version history" });
+  await expect(dialog.getByText("contract-v1.pdf")).toBeVisible();
+  const download = dialog.getByRole("button", { name: "Download version 1" });
+  for (
+    let i = 0;
+    i < 20 && !(await download.evaluate((el) => el === document.activeElement));
+    i++
+  ) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(download).toBeFocused();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.keyboard.press("Enter"),
+  ]);
+  expect(file.suggestedFilename()).toBe("contract-v1.pdf");
+  const axe = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
