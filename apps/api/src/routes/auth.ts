@@ -854,6 +854,9 @@ export function createAuthRoutes(
       return secondFactorLocked(c, result.lockedMs);
     }
     if (result === "invalid") throw invalidCode();
+    // Verification may have migrated a legacy plaintext secret. Bind the
+    // later update to the same factor, including that migration.
+    const verifiedSecret = await verifiedFactorSecret(userRow);
 
     // AUTH-004: the last break-glass admin of an organization that requires
     // SSO keeps TOTP, or nobody there could sign in with a password if the
@@ -873,7 +876,9 @@ export function createAuthRoutes(
         ) {
           throw new SsoBreakGlassRequiredError();
         }
-        await userRepo.disableTwoFactor(tx, user.id);
+        if (!(await userRepo.disableTwoFactor(tx, user.id, verifiedSecret))) {
+          throw invalidCode();
+        }
         await auditRepo.log(tx, {
           actorId: user.id,
           action: "auth.2fa.disable",
