@@ -15,6 +15,8 @@ import {
 function configSuite(edition: "community" | "business") {
   describe(`${edition} SSO configuration authorization`, () => {
     let ctx: TwoTenantContext;
+    let foreignBefore: unknown;
+    let foreignAuditBefore: unknown;
     const get = () => ctx;
     const deny = ["manager", "report", "peer", "auditor"] as const;
     beforeAll(async () => {
@@ -24,7 +26,11 @@ function configSuite(edition: "community" | "business") {
       await ctx.db.sql`INSERT INTO sso_configurations
         (organization_id, provider, client_id, client_secret, issuer_url, enabled, enforce_sso, allowed_domains)
         VALUES (${ctx.a.orgId}, 'generic_oidc', 'fixture-a', 'fixture-secret-a', 'https://a.example.invalid', false, false, ${ctx.db.sql.json(["a.example.invalid"])}),
-               (${ctx.b.orgId}, 'generic_oidc', 'fixture-b', 'fixture-secret-b', 'https://b.example.invalid', false, false, ${ctx.db.sql.json(["b.example.invalid"])})`;
+               (${ctx.b.orgId}, 'generic_oidc', 'fixture-b', 'fixture-secret-b', 'https://b.example.invalid', true, true, ${ctx.db.sql.json(["b.example.invalid"])})`;
+      foreignBefore = await ctx.db
+        .sql`SELECT * FROM sso_configurations WHERE organization_id = ${ctx.b.orgId}`;
+      foreignAuditBefore = await ctx.db
+        .sql`SELECT id FROM audit_log WHERE organization_id = ${ctx.b.orgId} ORDER BY id`;
     });
     afterAll(async () => {
       if (ctx) await ctx.db.close();
@@ -49,10 +55,14 @@ function configSuite(edition: "community" | "business") {
           request: () => ({}),
           expect: 200,
           verify: async (c) => {
-            const [row] = await c.db.sql<
-              { client_id: string }[]
-            >`SELECT client_id FROM sso_configurations WHERE organization_id = ${c.b.orgId}`;
-            expect(row?.client_id).toBe("fixture-b");
+            expect(
+              await c.db
+                .sql`SELECT * FROM sso_configurations WHERE organization_id = ${c.b.orgId}`,
+            ).toEqual(foreignBefore);
+            expect(
+              await c.db
+                .sql`SELECT id FROM audit_log WHERE organization_id = ${c.b.orgId} ORDER BY id`,
+            ).toEqual(foreignAuditBefore);
           },
         },
       ],
@@ -65,12 +75,18 @@ function configSuite(edition: "community" | "business") {
       expect(res.status).toBe(200);
       expect(text).not.toContain("fixture-secret-a");
       expect(text).not.toContain("fixture-secret-b");
+      expect(text).not.toContain("fixture-b");
+      expect(text).not.toContain("b.example.invalid");
     });
     it("refuses an administrator PAT and leaves both configurations and audit unchanged", async () => {
       const token = `lhr_${randomBytes(32).toString("hex")}`;
       await ctx.db
         .sql`INSERT INTO personal_access_tokens (organization_id, user_id, name, token_hash, prefix, scopes)
         VALUES (${ctx.a.orgId}, ${ctx.a.admin.id}, 'fixture', ${hashBearerToken(token)}, 'lhr_test', '["admin"]'::jsonb)`;
+      const me = await ctx.app.request("/v1/me", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(me.status).toBe(200);
       const before = await ctx.db
         .sql`SELECT organization_id, client_id, enabled FROM sso_configurations ORDER BY organization_id`;
       const audit = await ctx.db.sql`SELECT id FROM audit_log ORDER BY id`;
@@ -95,7 +111,10 @@ function configSuite(edition: "community" | "business") {
             ? { body: "{}" }
             : {}),
         });
-        expect([401, 403]).toContain(res.status);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({
+          code: "TOKEN_SCOPE_INSUFFICIENT",
+        });
       }
       expect(
         await ctx.db
@@ -121,10 +140,14 @@ function configSuite(edition: "community" | "business") {
             }),
             expect: 200,
             verify: async (c) => {
-              const [row] = await c.db.sql<
-                { client_id: string; enabled: boolean }[]
-              >`SELECT client_id, enabled FROM sso_configurations WHERE organization_id = ${c.b.orgId}`;
-              expect(row).toEqual({ client_id: "fixture-b", enabled: false });
+              expect(
+                await c.db
+                  .sql`SELECT * FROM sso_configurations WHERE organization_id = ${c.b.orgId}`,
+              ).toEqual(foreignBefore);
+              expect(
+                await c.db
+                  .sql`SELECT id FROM audit_log WHERE organization_id = ${c.b.orgId} ORDER BY id`,
+              ).toEqual(foreignAuditBefore);
             },
           },
         ],
@@ -161,13 +184,14 @@ function configSuite(edition: "community" | "business") {
             }),
             expect: 200,
             verify: async (c) => {
-              const [row] = await c.db.sql<
-                { client_id: string; client_secret: string }[]
-              >`SELECT client_id, client_secret FROM sso_configurations WHERE organization_id = ${c.b.orgId}`;
-              expect(row).toEqual({
-                client_id: "fixture-b",
-                client_secret: "fixture-secret-b",
-              });
+              expect(
+                await c.db
+                  .sql`SELECT * FROM sso_configurations WHERE organization_id = ${c.b.orgId}`,
+              ).toEqual(foreignBefore);
+              expect(
+                await c.db
+                  .sql`SELECT id FROM audit_log WHERE organization_id = ${c.b.orgId} ORDER BY id`,
+              ).toEqual(foreignAuditBefore);
             },
           },
         ],
