@@ -100,19 +100,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   },
   {
     reason:
-      "Organization structure: org, groups, locations, legal entities, org " +
-      "chart (location-entities, memberships, org-self-service suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/org/groups",
-      "PATCH /v1/org/groups/:id",
-      "POST /v1/org/groups/:id/archive",
-      "POST /v1/org/locations",
-      "POST /v1/org/legal-entities",
-    ],
-  },
-  {
-    reason:
       "Secondary membership writes and invitations " +
       "(memberships, auditor-access and app-role-auth suites).",
     issue: BACKLOG,
