@@ -73,8 +73,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "(me, edition, 2FA enrolment, email verification resend).",
     issue: BACKLOG,
     routes: [
-      "GET /v1/me",
-      "GET /v1/edition",
       "POST /v1/auth/2fa/setup",
       "POST /v1/auth/2fa/enable",
       "POST /v1/auth/2fa/disable",
