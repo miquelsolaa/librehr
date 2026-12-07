@@ -25,9 +25,23 @@ export default function ForgotPasswordPage() {
   const [isLoading, setIsLoading] = React.useState(false);
   const [sent, setSent] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const signInLink = React.useRef<HTMLAnchorElement>(null);
+  const submitButton = React.useRef<HTMLButtonElement>(null);
+  const restoreFocus = React.useRef(false);
+
+  React.useEffect(() => {
+    if (
+      sent &&
+      restoreFocus.current &&
+      document.activeElement === document.body
+    ) {
+      signInLink.current?.focus();
+    }
+  }, [sent]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    restoreFocus.current = document.activeElement === submitButton.current;
     setIsLoading(true);
     setErrorMessage(null);
     try {
@@ -79,13 +93,19 @@ export default function ForgotPasswordPage() {
               />
             </div>
           </div>
-          <Button type="submit" className="w-full" isLoading={isLoading}>
+          <Button
+            ref={submitButton}
+            type="submit"
+            className="w-full"
+            isLoading={isLoading}
+          >
             {tAuth("forgotSubmit")}
           </Button>
         </form>
       )}
       <p className="text-sm">
         <Link
+          ref={signInLink}
           href={`/${locale}/sign-in`}
           className="font-medium text-primary hover:underline"
         >
