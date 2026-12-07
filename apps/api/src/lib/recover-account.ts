@@ -22,6 +22,17 @@ export async function recoverAccount(
     const account = rows[0];
     if (!account) return false;
     await tx`DELETE FROM sessions WHERE user_id = ${account.id}`;
+    await tx`UPDATE password_reset_tokens SET used_at = now()
+      WHERE user_id = ${account.id} AND used_at IS NULL`;
+    const revoked = await tx<{ id: string; organization_id: string }[]>`
+      SELECT id, organization_id FROM librehr_revoke_user_tokens(${account.id}::uuid)`;
+    for (const token of revoked) {
+      await tx`SELECT set_config('app.current_org', ${token.organization_id}, true)`;
+      await tx`INSERT INTO audit_log
+        (organization_id, actor_id, action, resource_type, resource_id)
+        VALUES (${token.organization_id}, NULL, 'token.revoke',
+          'personal_access_token', ${token.id})`;
+    }
     return true;
   });
 }

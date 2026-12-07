@@ -55,7 +55,7 @@ async function main(): Promise<void> {
   });
   const email = (await terminal.question("Account email: ")).trim();
   const confirmation = await terminal.question(
-    `Reset password and revoke all sessions for ${email}? Type YES: `,
+    `Reset password and revoke sessions, access tokens and reset links for ${email}? Type YES: `,
   );
   terminal.close();
   if (confirmation !== "YES") throw new Error("Cancelled");
@@ -66,7 +66,9 @@ async function main(): Promise<void> {
   try {
     if (!(await recoverAccount(sql, email, password)))
       throw new Error("Account not found");
-    process.stdout.write("Password reset and sessions revoked.\n");
+    process.stdout.write(
+      "Password reset. Sessions, access tokens and reset links revoked.\n",
+    );
   } finally {
     await sql.end();
   }
