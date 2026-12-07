@@ -125,9 +125,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "webhooks, settings-security, audit, auditor-access suites).",
     issue: BACKLOG,
     routes: [
-      "POST /v1/tokens",
-      "POST /v1/webhooks",
-      "POST /v1/webhooks/:id/test",
       "GET /v1/auditors",
       "PATCH /v1/auditors/:userId/access",
       "DELETE /v1/auditors/invitations/:id",
