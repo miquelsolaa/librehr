@@ -100,31 +100,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   },
   {
     reason:
-      "Organization structure: org, groups, locations, legal entities, org " +
-      "chart (location-entities, memberships, org-self-service suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/org/groups",
-      "PATCH /v1/org/groups/:id",
-      "POST /v1/org/groups/:id/archive",
-      "POST /v1/org/locations",
-      "POST /v1/org/legal-entities",
-    ],
-  },
-  {
-    reason:
-      "Secondary membership writes and invitations " +
-      "(memberships, auditor-access and app-role-auth suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/employees/:id/memberships",
-      "PATCH /v1/employees/:id/memberships/:membershipId",
-      "POST /v1/employees/:id/memberships/:membershipId/end",
-      "POST /v1/invitations",
-    ],
-  },
-  {
-    reason:
       "Leave requests, approvals, balances, policies, delegations and team " +
       "calendar (approvals, leave-*, calendar-scope suites).",
     issue: BACKLOG,
@@ -135,17 +110,6 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "POST /v1/leave/policies",
       "PATCH /v1/leave/policies/:id",
       "DELETE /v1/leave/blackouts/:id",
-    ],
-  },
-  {
-    reason:
-      "Admin integrations, settings, audit and auditor access (pat-scopes, " +
-      "webhooks, settings-security, audit, auditor-access suites).",
-    issue: BACKLOG,
-    routes: [
-      "POST /v1/tokens",
-      "POST /v1/webhooks",
-      "POST /v1/webhooks/:id/test",
     ],
   },
 ];
