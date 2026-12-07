@@ -21,9 +21,6 @@ export interface ExemptionGroup {
   routes: readonly string[];
 }
 
-/** Backlog of authenticated routes still to bring under the matrix. */
-const BACKLOG = "https://github.com/miquelsolaa/librehr/issues/289";
-
 export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
   {
     reason:
@@ -66,29 +63,5 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
     public: true,
     edition: "business",
     routes: ["POST /v1/sso/authorize", "GET /v1/sso/callback"],
-  },
-  {
-    reason:
-      "Session-bound account routes with no tenant resource in the path " +
-      "(me, edition, 2FA enrolment, email verification resend).",
-    issue: BACKLOG,
-    routes: ["GET /v1/me", "GET /v1/edition"],
-  },
-  {
-    reason: "SSO configuration (RLS-backed sso.int.test.ts).",
-    issue: BACKLOG,
-    routes: ["GET /v1/sso/config"],
-  },
-  {
-    reason: "Community SSO disable fallback (RLS-backed sso.int.test.ts).",
-    issue: BACKLOG,
-    edition: "community",
-    routes: ["POST /v1/sso/config/disable"],
-  },
-  {
-    reason: "Business SSO configuration (RLS-backed sso.int.test.ts).",
-    issue: BACKLOG,
-    edition: "business",
-    routes: ["POST /v1/sso/config"],
   },
 ];
