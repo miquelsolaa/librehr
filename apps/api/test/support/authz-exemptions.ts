@@ -72,14 +72,7 @@ export const AUTHZ_EXEMPTIONS: readonly ExemptionGroup[] = [
       "Session-bound account routes with no tenant resource in the path " +
       "(me, edition, 2FA enrolment, email verification resend).",
     issue: BACKLOG,
-    routes: [
-      "GET /v1/me",
-      "GET /v1/edition",
-      "POST /v1/auth/2fa/setup",
-      "POST /v1/auth/2fa/enable",
-      "POST /v1/auth/2fa/disable",
-      "POST /v1/auth/email-verification",
-    ],
+    routes: ["GET /v1/me", "GET /v1/edition"],
   },
   {
     reason: "SSO configuration (RLS-backed sso.int.test.ts).",
