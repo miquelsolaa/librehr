@@ -265,9 +265,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
           <Topbar
             brand={
-              // The sidebar carries the brand on desktop.
+              // The sidebar carries the brand on desktop. The name is kept
+              // while the organization name loads, so the link is never unnamed.
               <a
                 href={`/${locale}/home`}
+                aria-label={orgName || "LibreHR"}
                 className="flex min-w-0 items-center gap-2 rounded-input focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring md:hidden"
               >
                 <LibreHRMark
