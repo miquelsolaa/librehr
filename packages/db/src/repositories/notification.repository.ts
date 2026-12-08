@@ -95,6 +95,25 @@ export class NotificationRepository {
     return rows[0] ?? null;
   }
 
+  /**
+   * Every notification addressed to the user, oldest first. Used by the DSR
+   * export (ADM-004), which must not stop at the 30 shown in the bell.
+   */
+  async listAllForUser(
+    tx: TenantTx,
+    userId: string,
+  ): Promise<NotificationRow[]> {
+    return tx<NotificationRow[]>`
+      SELECT id, organization_id as "organizationId", user_id as "userId",
+             title, body, category, link, read,
+             created_at as "createdAt", updated_at as "updatedAt"
+      FROM notifications
+      WHERE user_id = ${userId}
+        AND organization_id = ${tx.__tenantContext.organizationId}
+      ORDER BY created_at ASC, id ASC
+    `;
+  }
+
   async getForUser(
     tx: TenantTx,
     userId: string,

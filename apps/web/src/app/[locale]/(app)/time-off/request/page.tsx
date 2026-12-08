@@ -8,7 +8,12 @@ import { AlertTriangle, ChevronLeft, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
-import type { LeaveType, BlackoutPeriod } from "@librehr/contracts";
+import {
+  LEAVE_NOTES_MAX_LENGTH,
+  type LeaveType,
+  type BlackoutPeriod,
+} from "@librehr/contracts";
+import { LeaveNotesField } from "@/components/leave-notes-field";
 
 export default function RequestLeavePage() {
   const router = useRouter();
@@ -28,6 +33,8 @@ export default function RequestLeavePage() {
   const [halfDayEnd, setHalfDayEnd] = React.useState(false);
   const [notes, setNotes] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  // PRIV-8 (D-17): the server refuses longer notes; the form blocks them first.
+  const notesTooLong = notes.length > LEAVE_NOTES_MAX_LENGTH;
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -76,6 +83,7 @@ export default function RequestLeavePage() {
       setError(t("validationDates"));
       return;
     }
+    if (notesTooLong) return;
 
     setSubmitting(true);
     try {
@@ -273,28 +281,21 @@ export default function RequestLeavePage() {
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="leave-notes"
-              className="block text-sm font-medium text-foreground mb-1.5"
-            >
-              {t("notes")}
-            </label>
-            <textarea
-              id="leave-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
-              className="w-full rounded-md border border-border bg-background p-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
-              placeholder={t("notesPlaceholder")}
-            />
-          </div>
+          <LeaveNotesField
+            value={notes}
+            onChange={setNotes}
+            tooLong={notesTooLong}
+          />
 
           <div className="flex justify-end gap-3 pt-4 border-t border-border">
             <Button asChild variant="outline">
               <Link href={`/${locale}/time-off`}>{tCommon("cancel")}</Link>
             </Button>
-            <Button type="submit" variant="default" disabled={submitting}>
+            <Button
+              type="submit"
+              variant="default"
+              disabled={submitting || notesTooLong}
+            >
               {submitting ? t("submitting") : t("submitRequest")}
             </Button>
           </div>

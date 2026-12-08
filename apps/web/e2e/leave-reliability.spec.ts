@@ -310,6 +310,50 @@ test("leave submission explains a missing coverage policy and preserves dates", 
   await expect(dates.nth(0)).toHaveValue("2030-11-04");
 });
 
+test("leave notes above 500 characters block submission and show a counter", async ({
+  page,
+}) => {
+  let submissions = 0;
+  await mockRoute(page, "**/v1/leave/types", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          name: "Vacation",
+          isPaid: true,
+          halfDaysAllowed: true,
+        },
+      ],
+    }),
+  );
+  await mockRoute(page, "**/v1/leave/requests", async (route) => {
+    if (route.request().method() === "POST") submissions += 1;
+    return route.fulfill({ status: 201, json: { id: "req-1" } });
+  });
+  await page.goto("/en/time-off/request");
+  const dates = page.locator('input[type="date"]');
+  await dates.nth(0).fill("2030-11-04");
+  await dates.nth(1).fill("2030-11-04");
+  const notes = page.locator("#leave-notes");
+  const submit = page.getByRole("button", { name: "Submit Request" });
+
+  await expect(page.locator("#leave-notes-hint")).toContainText(
+    "Do not write medical details",
+  );
+  await notes.fill("a".repeat(501));
+  await expect(page.locator("#leave-notes-hint")).toContainText("501 / 500");
+  await expect(submit).toBeDisabled();
+  await expect(page.locator("main").getByRole("alert")).toContainText(
+    "at most 500 characters",
+  );
+  expect(submissions).toBe(0);
+
+  await notes.fill("a".repeat(500));
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect.poll(() => submissions).toBe(1);
+});
+
 test("the balance history shows the balance after every entry", async ({
   page,
 }) => {
