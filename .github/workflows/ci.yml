@@ -300,6 +300,9 @@ jobs:
             echo "APP_URL=https://${SMOKE_DOMAIN}"
             echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
             echo "SMTP_HOST=localhost"
+            # No clamd runs in CI. The production guard (D-6) refuses unscanned
+            # uploads unless they are acknowledged; this throwaway stack says so.
+            echo "MALWARE_SCAN_UNSCANNED_ACK=true"
           } > "${SMOKE_ENV_FILE}"
           for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD LIBREHR_WORKER_PASSWORD; do
             value="$(openssl rand -hex 32)"

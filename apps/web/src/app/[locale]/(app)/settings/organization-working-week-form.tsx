@@ -138,12 +138,12 @@ export function OrganizationWorkingWeekForm() {
         </p>
       )}
       {status === "invalid" && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-danger">
           {t("workingWeekInvalid")}
         </p>
       )}
       {status === "error" && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-danger">
           {t("workingWeekError")}
         </p>
       )}

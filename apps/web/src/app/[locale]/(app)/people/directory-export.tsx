@@ -72,7 +72,7 @@ export function DirectoryExportButton({
         {exporting ? t("exporting") : t("exportCsv")}
       </button>
       {failed && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-danger">
           {t("exportError")}
         </p>
       )}
