@@ -16,6 +16,7 @@ import {
   DirectoryFilters,
   type DirectoryFilterValues,
 } from "./directory-filters";
+import { DirectoryExportButton } from "./directory-export";
 import { DirectoryResults } from "./directory-results";
 import { InviteEmployeeDialog } from "./invite-employee-dialog";
 import {
@@ -182,6 +183,7 @@ export function PeopleDirectory({ initial }: { initial: InitialDirectory }) {
               </Link>
             </div>
 
+            {!profileMismatch && <DirectoryExportButton filters={filters} />}
             {!profileMismatch && (
               <InviteEmployeeDialog departments={departments} />
             )}

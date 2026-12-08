@@ -29,6 +29,7 @@ import { createMeRoutes } from "./routes/me.js";
 import { createLoginEmailRoutes } from "./routes/login-email.js";
 import { createOrgRoutes } from "./routes/org.js";
 import { createEmployeeRoutes } from "./routes/employees.js";
+import { createEmployeeExportRoutes } from "./routes/employee-export.js";
 import { createEmployeeBadgeRoutes } from "./routes/employee-badge.js";
 import { createEmploymentHistoryRoutes } from "./routes/employment-history.js";
 import { createDepartmentRoutes } from "./routes/departments.js";
@@ -359,6 +360,15 @@ export function createApp(deps: AppDependencies) {
     }),
   );
   app.route("/v1", createOrgRoutes(deps.sql));
+  // EMP-001 export before the employee routes: /employees/export must win
+  // over /employees/:id.
+  app.route(
+    "/v1",
+    createEmployeeExportRoutes(deps.sql, {
+      ...limited,
+      rateLimit: limits.reportExport,
+    }),
+  );
   app.route(
     "/v1",
     createEmployeeRoutes(deps.sql, { trustProxy: deps.trustProxy }),

@@ -52,6 +52,8 @@ POST /v1/me/email/confirm
 POST /v1/me/email/confirm
 GET /v1/org
 GET /v1/org
+GET /v1/employees/export
+GET /v1/employees/export
 GET /v1/employees
 GET /v1/employees
 POST /v1/employees

@@ -906,6 +906,28 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/v1/employees/export",
+  summary:
+    "Download the employee directory as CSV with the same filters as GET /v1/employees (EMP-001). Organization- and reports-scoped readers only; audited as employee.directory_export",
+  request: { query: ListEmployeesQuerySchema },
+  responses: {
+    200: {
+      description: "Directory CSV (directory fields only)",
+      content: { "text/csv": { schema: z.string() } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden for this role",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/v1/employees/{id}",
   summary: "Get employee profile by ID",
   responses: {
