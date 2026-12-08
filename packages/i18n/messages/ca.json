@@ -394,6 +394,16 @@
       "invitations": "Invitacions"
     }
   },
+  "auditExport": {
+    "title": "Registre d'auditoria",
+    "description": "Descarrega el registre d'auditoria de l'organització en CSV amb els mateixos filtres que la consulta.",
+    "linkTitle": "Registre d'auditoria",
+    "linkDescription": "Descarrega el registre d'auditoria en CSV.",
+    "download": "Descarrega el registre d'auditoria (CSV)",
+    "downloading": "Descarregant...",
+    "downloadError": "No s'ha pogut descarregar el registre d'auditoria. Torna-ho a provar.",
+    "forbidden": "Només els administradors i els auditors poden descarregar el registre d'auditoria."
+  },
   "settings": {
     "coverageLabel": "Presència mínima (%)",
     "coverageUnconfigured": "Cobertura sense configurar",

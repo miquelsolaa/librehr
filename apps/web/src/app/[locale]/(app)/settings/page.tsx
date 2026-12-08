@@ -17,6 +17,7 @@ import {
   CalendarClock,
   FolderKanban,
   Archive,
+  ScrollText,
 } from "lucide-react";
 import { Badge } from "@librehr/ui";
 
@@ -32,6 +33,7 @@ export default function SettingsPage() {
   const tAuditors = useTranslations("auditorAccess");
   const tPolicies = useTranslations("leavePolicies");
   const tGroups = useTranslations("orgGroups");
+  const tAuditExport = useTranslations("auditExport");
 
   const tRetention = useTranslations("retention");
 
@@ -95,6 +97,12 @@ export default function SettingsPage() {
       description: tAuditors("linkDescription"),
       href: `/${locale}/settings/auditors`,
       icon: <ClipboardCheck className="h-5 w-5 text-primary" />,
+    },
+    {
+      title: tAuditExport("linkTitle"),
+      description: tAuditExport("linkDescription"),
+      href: `/${locale}/settings/audit`,
+      icon: <ScrollText className="h-5 w-5 text-primary" />,
     },
     {
       title: t("ssoCardTitle"),

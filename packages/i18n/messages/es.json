@@ -394,6 +394,16 @@
       "invitations": "Invitaciones"
     }
   },
+  "auditExport": {
+    "title": "Registro de auditoría",
+    "description": "Descarga el registro de auditoría de la organización en CSV con los mismos filtros que la consulta.",
+    "linkTitle": "Registro de auditoría",
+    "linkDescription": "Descarga el registro de auditoría en CSV.",
+    "download": "Descargar registro de auditoría (CSV)",
+    "downloading": "Descargando...",
+    "downloadError": "No se pudo descargar el registro de auditoría. Inténtalo de nuevo.",
+    "forbidden": "Solo los administradores y los auditores pueden descargar el registro de auditoría."
+  },
   "settings": {
     "coverageLabel": "Presencia mínima (%)",
     "coverageUnconfigured": "Cobertura sin configurar",

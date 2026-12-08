@@ -394,6 +394,16 @@
       "invitations": "Invitations"
     }
   },
+  "auditExport": {
+    "title": "Audit log",
+    "description": "Download the organization's audit log as CSV with the same filters as the log view.",
+    "linkTitle": "Audit log",
+    "linkDescription": "Download the audit log as CSV.",
+    "download": "Download audit log (CSV)",
+    "downloading": "Downloading...",
+    "downloadError": "The audit log could not be downloaded. Try again.",
+    "forbidden": "Only administrators and auditors can download the audit log."
+  },
   "settings": {
     "coverageLabel": "Minimum presence (%)",
     "coverageUnconfigured": "Coverage not configured",
