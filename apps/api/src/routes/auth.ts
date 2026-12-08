@@ -945,6 +945,27 @@ export function createAuthRoutes(
       (t): t is string => typeof t === "string" && !t.startsWith("lhr_"),
     );
     for (const token of new Set(tokens)) {
+      // PRIV-10 (D-15): a sign-out is audited in the session's organization
+      // before the session ends. A failed write keeps the session, so the
+      // request can be retried and nothing goes unrecorded.
+      const session = await authPort.getSession(token);
+      if (session) {
+        await withTenant(
+          sql,
+          {
+            organizationId: session.user.organizationId,
+            userId: session.user.id,
+          },
+          (tx) =>
+            auditRepo.log(tx, {
+              actorId: session.user.id,
+              action: "auth.sign_out",
+              resourceType: "user",
+              resourceId: session.user.id,
+              metadata: {},
+            }),
+        );
+      }
       await authPort.revokeSession(token);
     }
 

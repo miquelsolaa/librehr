@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { Sql } from "postgres";
 import {
+  AuditRepository,
   IdentityRepository,
   SsoRepository,
   hashBearerToken,
@@ -37,6 +38,7 @@ export interface BetterAuthAdapterOptions {
 export class BetterAuthAdapter implements AuthPort {
   private sql: Sql;
   private identity = new IdentityRepository();
+  private audit = new AuditRepository();
   private ssoEnforcement: boolean;
 
   constructor(sql: Sql, options: BetterAuthAdapterOptions = {}) {
@@ -132,6 +134,27 @@ export class BetterAuthAdapter implements AuthPort {
         throw new SsoRequiredError();
       }
       return null;
+    }
+
+    // PRIV-10 (D-15): every sign-in is audited in the organization it opened
+    // in, with ids and the method only. If the entry cannot be written the
+    // session is revoked, as for break-glass sign-ins (AUTH-004).
+    try {
+      await withTenant(
+        this.sql,
+        { organizationId: membership.organizationId, userId: user.id },
+        (tx) =>
+          this.audit.log(tx, {
+            actorId: user.id,
+            action: "auth.sign_in",
+            resourceType: "user",
+            resourceId: user.id,
+            metadata: { authMethod },
+          }),
+      );
+    } catch (err) {
+      await this.revokeSession(token);
+      throw err;
     }
 
     return {
