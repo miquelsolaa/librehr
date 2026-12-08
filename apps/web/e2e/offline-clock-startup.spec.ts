@@ -282,8 +282,9 @@ test("TIM-001: a delayed identity response cannot restore an older clock status"
   await page.goto("/en/time");
   const main = page.getByRole("main");
   await expect(main.getByRole("button", { name: "Clock In" })).toBeVisible();
-  // The account banner also checks /me. Hold both initial responses.
-  await expect.poll(() => waiting).toBe(2);
+  // The shell and the account banner both check /me. Hold every initial
+  // response; the number of checks is not fixed, so wait for at least two.
+  await expect.poll(() => waiting).toBeGreaterThanOrEqual(2);
 
   hold = false;
   await main.getByRole("button", { name: "Clock In" }).click();

@@ -1,20 +1,10 @@
 ﻿import { expect, test } from "@playwright/test";
+import { seedProfile } from "./support/mock-api";
 
 test("mobile navigation offers all destinations in a keyboard-operable menu", async ({
   page,
 }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      "librehr_auth_session",
-      JSON.stringify({
-        userId: "sample",
-        organizationId: "sample",
-        email: "sample@example.invalid",
-        role: "admin",
-        token: "sample",
-      }),
-    ),
-  );
+  await seedProfile(page, { role: "admin" });
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/en/time-off/calendar");
   const nav = page.getByRole("navigation", { name: /mobile navigation/i });
