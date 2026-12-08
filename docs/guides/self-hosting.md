@@ -463,6 +463,8 @@ What happens to a file:
 
 The scan only applies to new uploads; files stored before it was turned on are not rescanned.
 
+Production refuses to start with `MALWARE_SCANNER=none` unless you also set `MALWARE_SCAN_UNSCANNED_ACK=true` in the environment file, which says that uploads are accepted unscanned. The compose file passes it to the API. Use it only when no clamd runs, and turn on `clamav` as soon as one does.
+
 ### Document uploads
 
 Uploads are base64 inside JSON. Before a file is decoded, the API checks the base64 is well formed (standard alphabet, padded, no whitespace; otherwise `400 INVALID_BASE64`) and computes the decoded size from the string length, so a file over 15 MiB is refused (`400 FILE_VALIDATION_ERROR`) without being decoded. After decoding, the API reads the file's first bytes (and, for DOCX, the ZIP directory) to find its real type. A type outside the allowlist (PDF, PNG, JPEG, WebP, DOCX), or content that does not match the declared type (for example a renamed `.txt` sent as `application/pdf`), is refused with `415 Unsupported Media Type` and the code `UNSUPPORTED_MEDIA_TYPE`. Nothing is stored for a refused file. The stored type is always the detected one; aliases such as `image/jpg` are accepted and stored as `image/jpeg`.

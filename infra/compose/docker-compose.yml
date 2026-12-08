@@ -96,6 +96,8 @@ services:
       # DOC-004 malware scan: `none` or `clamav` with your clamd
       # (docs/guides/self-hosting.md#malware-scan).
       MALWARE_SCANNER: ${MALWARE_SCANNER:-none}
+      # Required with `none` in production: the operator accepts unscanned uploads.
+      MALWARE_SCAN_UNSCANNED_ACK: ${MALWARE_SCAN_UNSCANNED_ACK:-false}
       CLAMAV_HOST: ${CLAMAV_HOST:-}
       CLAMAV_PORT: ${CLAMAV_PORT:-}
       CLAMAV_TIMEOUT_MS: ${CLAMAV_TIMEOUT_MS:-}
