@@ -23,6 +23,7 @@ export * from "./lifecycle.js";
 export * from "./reports.js";
 export * from "./reports-summary.js";
 export * from "./tokens.js";
+export * from "./sessions.js";
 export * from "./custom-fields.js";
 export * from "./emergency-contacts.js";
 export * from "./org-chart.js";

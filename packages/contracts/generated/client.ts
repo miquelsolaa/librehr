@@ -174,6 +174,7 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
+import type { ListSessionsResponse } from '../src/sessions.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -1024,6 +1025,17 @@ export class LibreHrApiClient {
 
   async revokeToken(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(`/v1/tokens/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Sessions (AUTH-002)
+  async listSessions(): Promise<ListSessionsResponse> {
+    return this.request<ListSessionsResponse>('/v1/auth/sessions');
+  }
+
+  async revokeSession(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/v1/auth/sessions/${id}`, {
       method: 'DELETE',
     });
   }

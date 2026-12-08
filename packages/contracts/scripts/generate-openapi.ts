@@ -187,6 +187,7 @@ import {
   CreatePersonalAccessTokenSchema,
   TokenCreatedResponseSchema,
 } from "../src/tokens.js";
+import { ListSessionsResponseSchema } from "../src/sessions.js";
 import {
   CustomFieldDefinitionSchema,
   CreateCustomFieldDefinitionSchema,
@@ -3013,6 +3014,57 @@ registry.registerPath({
   },
 });
 
+// Sessions (AUTH-002): session-only, a personal access token gets 403.
+registry.registerPath({
+  method: "get",
+  path: "/v1/auth/sessions",
+  summary: "List the signed-in user's active sessions (AUTH-002)",
+  responses: {
+    200: {
+      description: "Active sessions, newest first",
+      content: {
+        "application/json": { schema: ListSessionsResponseSchema },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "A personal access token cannot manage sessions",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/v1/auth/sessions/{id}",
+  summary:
+    "Revoke one of the user's own sessions by id (AUTH-002, audit-logged). Revoking the current session signs the user out.",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Session revoked",
+      content: {
+        "application/json": { schema: z.object({ success: z.boolean() }) },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "A personal access token cannot manage sessions",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No session of this user with this id",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Org Chart (ORG-004)
 registry.registerPath({
   method: "get",
@@ -3494,6 +3546,7 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
+import type { ListSessionsResponse } from '../src/sessions.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -4344,6 +4397,17 @@ export class LibreHrApiClient {
 
   async revokeToken(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(\`/v1/tokens/\${id}\`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Sessions (AUTH-002)
+  async listSessions(): Promise<ListSessionsResponse> {
+    return this.request<ListSessionsResponse>('/v1/auth/sessions');
+  }
+
+  async revokeSession(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(\`/v1/auth/sessions/\${id}\`, {
       method: 'DELETE',
     });
   }

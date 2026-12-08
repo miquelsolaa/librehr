@@ -40,6 +40,12 @@ POST /v1/auth/2fa/disable
 POST /v1/auth/2fa/disable
 POST /v1/auth/2fa/disable
 POST /v1/auth/sign-out
+GET /v1/auth/sessions
+GET /v1/auth/sessions
+GET /v1/auth/sessions
+DELETE /v1/auth/sessions/:id
+DELETE /v1/auth/sessions/:id
+DELETE /v1/auth/sessions/:id
 GET /v1/me
 GET /v1/me
 POST /v1/me/email

@@ -25,6 +25,7 @@ import { patScopeMiddleware } from "./middleware/pat-scopes.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createAuthRoutes } from "./routes/auth.js";
+import { createSessionRoutes } from "./routes/sessions.js";
 import { createMeRoutes } from "./routes/me.js";
 import { createLoginEmailRoutes } from "./routes/login-email.js";
 import { createOrgRoutes } from "./routes/org.js";
@@ -347,6 +348,15 @@ export function createApp(deps: AppDependencies) {
       appUrl: config.appUrl,
       passwordReset: deps.passwordReset,
       emailVerification: deps.emailVerification,
+    }),
+  );
+  // AUTH-002: the user's own sessions (list, revoke by id).
+  app.route(
+    "/v1/auth",
+    createSessionRoutes(deps.sql, {
+      rateLimitStore,
+      nodeEnv: deps.nodeEnv,
+      trustProxy: deps.trustProxy,
     }),
   );
   app.route("/v1", createMeRoutes(deps.sql));

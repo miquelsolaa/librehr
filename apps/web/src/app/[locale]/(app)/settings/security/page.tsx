@@ -28,6 +28,7 @@ import { SSO_BREAK_GLASS_REQUIRED_CODE } from "@librehr/contracts";
 import type { SecondaryLeadVisibility } from "@librehr/contracts";
 import { getApiClient } from "@/lib/api-client";
 import { getStoredSession } from "@/lib/auth";
+import { ActiveSessions } from "@/components/active-sessions";
 
 type DisableErrorKey =
   | "twoFactorDisableInvalidCode"
@@ -428,6 +429,8 @@ export default function SecuritySettingsPage() {
           </div>
         )}
       </div>
+
+      <ActiveSessions locale={locale} />
 
       <Dialog
         open={isDisableOpen}
