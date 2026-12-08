@@ -345,6 +345,8 @@
     "hours": "Horas del {day}",
     "breakMinutes": "Pausa del {day} (minutos)",
     "days": "Para días no laborables, indica 0 horas y 0 minutos.",
+    "useWorkingWeek": "Usar la plantilla de semana laboral",
+    "templateHint": "Las horas parten de la plantilla de semana laboral de la organización. Revísalas para esta persona antes de asignarlas.",
     "submit": "Asignar horario",
     "saving": "Guardando…",
     "saved": "Horario asignado",
@@ -396,12 +398,14 @@
   },
   "auditExport": {
     "title": "Registro de auditoría",
-    "description": "Descarga el registro de auditoría de la organización en CSV con los mismos filtros que la consulta.",
+    "description": "Descarga el registro de auditoría de la organización en CSV. Opcionalmente, limítalo a un tipo de recurso o a un recurso.",
     "linkTitle": "Registro de auditoría",
     "linkDescription": "Descarga el registro de auditoría en CSV.",
     "download": "Descargar registro de auditoría (CSV)",
     "downloading": "Descargando...",
     "downloadError": "No se pudo descargar el registro de auditoría. Inténtalo de nuevo.",
+    "resourceType": "Tipo de recurso (opcional)",
+    "resourceId": "ID del recurso (opcional)",
     "forbidden": "Solo los administradores y los auditores pueden descargar el registro de auditoría."
   },
   "settings": {

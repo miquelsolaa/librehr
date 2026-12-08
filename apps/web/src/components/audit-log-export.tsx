@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { Button } from "@librehr/ui";
+import { Button, Input } from "@librehr/ui";
 import { ROLE_PERMISSIONS } from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
 import { getStoredSession } from "@/lib/auth";
@@ -15,6 +15,8 @@ export function AuditLogExport() {
   const [canExport, setCanExport] = React.useState<boolean | null>(null);
   const [exporting, setExporting] = React.useState(false);
   const [exportError, setExportError] = React.useState(false);
+  const [resourceType, setResourceType] = React.useState("");
+  const [resourceId, setResourceId] = React.useState("");
 
   React.useEffect(() => {
     const session = getStoredSession();
@@ -30,7 +32,12 @@ export function AuditLogExport() {
     setExporting(true);
     setExportError(false);
     try {
-      const csv = await apiClient.exportAuditLogCsv({ limit: EXPORT_LIMIT });
+      // Blank filters are left out, so an empty field exports the whole log.
+      const csv = await apiClient.exportAuditLogCsv({
+        limit: EXPORT_LIMIT,
+        ...(resourceType.trim() ? { resourceType: resourceType.trim() } : {}),
+        ...(resourceId.trim() ? { resourceId: resourceId.trim() } : {}),
+      });
       const url = URL.createObjectURL(
         new Blob([csv], { type: "text/csv;charset=utf-8" }),
       );
@@ -54,6 +61,30 @@ export function AuditLogExport() {
 
   return (
     <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <label htmlFor="audit-resource-type" className="text-sm font-medium">
+            {t("resourceType")}
+          </label>
+          <Input
+            id="audit-resource-type"
+            maxLength={100}
+            value={resourceType}
+            onChange={(e) => setResourceType(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="audit-resource-id" className="text-sm font-medium">
+            {t("resourceId")}
+          </label>
+          <Input
+            id="audit-resource-id"
+            maxLength={200}
+            value={resourceId}
+            onChange={(e) => setResourceId(e.target.value)}
+          />
+        </div>
+      </div>
       <Button
         type="button"
         variant="outline"

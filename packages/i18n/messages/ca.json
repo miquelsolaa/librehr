@@ -345,6 +345,8 @@
     "hours": "Hores de {day}",
     "breakMinutes": "Pausa de {day} (minuts)",
     "days": "Per als dies no laborables, indica 0 hores i 0 minuts.",
+    "useWorkingWeek": "Utilitza la plantilla de setmana laborable",
+    "templateHint": "Les hores parteixen de la plantilla de setmana laborable de l'organització. Revisa-les per a aquesta persona abans d'assignar-les.",
     "submit": "Assigna l’horari",
     "saving": "Desant…",
     "saved": "Horari assignat",
@@ -396,12 +398,14 @@
   },
   "auditExport": {
     "title": "Registre d'auditoria",
-    "description": "Descarrega el registre d'auditoria de l'organització en CSV amb els mateixos filtres que la consulta.",
+    "description": "Descarrega el registre d'auditoria de l'organització en CSV. Opcionalment, limita-l'a un tipus de recurs o a un recurs.",
     "linkTitle": "Registre d'auditoria",
     "linkDescription": "Descarrega el registre d'auditoria en CSV.",
     "download": "Descarrega el registre d'auditoria (CSV)",
     "downloading": "Descarregant...",
     "downloadError": "No s'ha pogut descarregar el registre d'auditoria. Torna-ho a provar.",
+    "resourceType": "Tipus de recurs (opcional)",
+    "resourceId": "ID del recurs (opcional)",
     "forbidden": "Només els administradors i els auditors poden descarregar el registre d'auditoria."
   },
   "settings": {

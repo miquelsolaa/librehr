@@ -171,6 +171,34 @@ test.describe("ADM-002 audit log export (admin)", () => {
   });
 });
 
+test.describe("ADM-002 audit log filters", () => {
+  test("the export carries the filled resource filters and leaves out blank ones", async ({
+    page,
+  }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+
+    await page.getByLabel("Resource type (optional)").fill(" employee ");
+    const requestPromise = page.waitForRequest(/\/v1\/audit\/export/);
+    await page.getByRole("button", { name: DOWNLOAD_BUTTON }).click();
+    const request = await requestPromise;
+
+    const params = new URL(request.url()).searchParams;
+    expect(params.get("resourceType")).toBe("employee");
+    expect(params.has("resourceId")).toBe(false);
+    expect(params.get("limit")).toBe("100");
+  });
+
+  test("the filter fields pass axe", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+    await expect(page.getByLabel("Resource ID (optional)")).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+});
+
 test.describe("ADM-002 audit log export (non-admin)", () => {
   test("an employee sees no download control", async ({ page }) => {
     await signIn(page, "employee");

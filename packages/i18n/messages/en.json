@@ -345,6 +345,8 @@
     "hours": "{day} hours",
     "breakMinutes": "{day} break (minutes)",
     "days": "For non-working days, enter 0 hours and 0 minutes.",
+    "useWorkingWeek": "Use working-week template",
+    "templateHint": "Hours start from the organization's working-week template. Check them for this employee before assigning.",
     "submit": "Assign schedule",
     "saving": "Saving…",
     "saved": "Schedule assigned",
@@ -396,12 +398,14 @@
   },
   "auditExport": {
     "title": "Audit log",
-    "description": "Download the organization's audit log as CSV with the same filters as the log view.",
+    "description": "Download the organization's audit log as CSV. Optionally narrow it to one resource type or resource.",
     "linkTitle": "Audit log",
     "linkDescription": "Download the audit log as CSV.",
     "download": "Download audit log (CSV)",
     "downloading": "Downloading...",
     "downloadError": "The audit log could not be downloaded. Try again.",
+    "resourceType": "Resource type (optional)",
+    "resourceId": "Resource ID (optional)",
     "forbidden": "Only administrators and auditors can download the audit log."
   },
   "settings": {
