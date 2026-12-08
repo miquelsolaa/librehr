@@ -95,10 +95,9 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    development only: the API refuses to start in production with webhooks to
    private addresses enabled or with a licence public key set.
 
-   In production `ENVELOPE_MASTER_KEY` must be base64 of exactly 32 bytes
-   (`openssl rand -base64 32`). An install that already encrypted data under a
-   key of another shape sets `ENVELOPE_LEGACY_DERIVED_KEY=true` to keep
-   reading it, then rotates (see [upgrading.md](upgrading.md)).
+   `ENVELOPE_MASTER_KEY` and every `ENVELOPE_PREVIOUS_KEYS` entry must be base64
+   of exactly 32 bytes (`openssl rand -base64 32`). Passphrases are refused
+   (see [upgrading.md](upgrading.md)).
 
    The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
    or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets, the

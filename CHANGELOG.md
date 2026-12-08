@@ -84,6 +84,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Webhook signing secrets sealed at rest (`SEC-5`, D-7):** webhook secrets are envelope-encrypted like TOTP secrets. Existing plaintext rows still work until `crypto-rewrap` seals them.
 - **Session and token tables behind identity functions (`TEN-1`, D-10):** `librehr_app` has no direct privileges on `sessions`, `password_reset_tokens` or `email_verification_tokens`. Access goes through `librehr_auth_*` functions (migrations 0057 and 0058). Direct writes to `users` remain an accepted limitation.
+- **Encryption keys (CodeQL alert 11):** every envelope key, including previous keys, must be base64 of exactly 32 bytes. A passphrase is refused instead of being stretched with SHA-256, and the `ENVELOPE_LEGACY_DERIVED_KEY` setting is removed. Development databases encrypted under a passphrase or the old public key must be reset (`pnpm db:reset`). See [upgrading](docs/guides/upgrading.md#encryption-keys-must-be-32-bytes-in-production-envelope_master_key). Council decision D-25.
 - **Configuration access (#295):** schedules, shift templates and shift patterns require clock access. Document and checklist templates follow their management permissions. Custom field definitions follow the role's field visibility.
 
 - **Read-only auditor access (TIM-008):** requesting a time correction (TIM-003) or a shift swap (TIM-005, #295) requires the permission to clock time. An auditor's legacy employee profile grants neither action.
