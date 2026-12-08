@@ -2688,7 +2688,8 @@
             "default": false
           },
           "notes": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500
           }
         },
         "required": [
@@ -19500,7 +19501,8 @@
                     "default": false
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 500
                   }
                 },
                 "required": [

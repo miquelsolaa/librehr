@@ -227,6 +227,13 @@ export const LeaveRequestSchema = z.object({
 });
 export type LeaveRequest = z.infer<typeof LeaveRequestSchema>;
 
+/**
+ * PRIV-8 (D-17): a leave note is a short reason for the approver. Medical
+ * details do not belong in it (COMPLIANCE.md section 2), so the length is
+ * capped at the boundary. Counted in UTF-16 code units, as `.length` does.
+ */
+export const LEAVE_NOTES_MAX_LENGTH = 500;
+
 export const CreateLeaveRequestSchema = z.object({
   employeeId: z.guid().optional(), // HR can specify on behalf (LEA-010)
   leaveTypeId: z.guid(),
@@ -236,7 +243,7 @@ export const CreateLeaveRequestSchema = z.object({
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format must be YYYY-MM-DD"),
   halfDayStart: z.boolean().default(false),
   halfDayEnd: z.boolean().default(false),
-  notes: z.string().optional(),
+  notes: z.string().max(LEAVE_NOTES_MAX_LENGTH).optional(),
 });
 export type CreateLeaveRequest = z.infer<typeof CreateLeaveRequestSchema>;
 
