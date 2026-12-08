@@ -157,10 +157,10 @@ describe("sessions are reached only through functions (TEN-1)", () => {
       // A PUBLIC execute grant appears as "=X/" in the ACL text.
       expect(proacl).not.toMatch(/(^|[{,])=X\//);
     }
-    const [{ ok }] = await db.adminSql<{ ok: boolean }[]>`
+    const [row] = await db.adminSql<{ ok: boolean }[]>`
       SELECT has_function_privilege('librehr_app',
         'public.librehr_auth_list_user_sessions(uuid,text)', 'EXECUTE') AS ok`;
-    expect(ok).toBe(true);
+    expect(row?.ok).toBe(true);
   });
 
   it("refuses direct access to the reset and verification token tables", async () => {
