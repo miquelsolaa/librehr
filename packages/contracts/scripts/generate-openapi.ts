@@ -66,6 +66,7 @@ import {
   UpdateOrgGroupRequestSchema,
   OrgGroupKindSchema,
 } from "../src/org-groups.js";
+import { ListAuditLogQuerySchema } from "../src/audit.js";
 import {
   EmployeeMembershipSchema,
   CreateEmployeeMembershipRequestSchema,
@@ -2801,6 +2802,28 @@ registry.registerPath({
     },
   },
 });
+registry.registerPath({
+  method: "get",
+  path: "/v1/audit/export",
+  summary:
+    "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
+  request: { query: ListAuditLogQuerySchema },
+  responses: {
+    200: {
+      description: "Audit log CSV",
+      content: { "text/csv": { schema: z.string() } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: requires audit.read (admin or auditor)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 registry.registerPath({
   method: "get",
   path: "/v1/reports/headcount/export",

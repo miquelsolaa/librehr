@@ -403,7 +403,13 @@ export function createApp(deps: AppDependencies) {
       emailVerification: deps.emailVerification,
     }),
   );
-  app.route("/v1", createAuditRoutes(deps.sql));
+  app.route(
+    "/v1",
+    createAuditRoutes(deps.sql, {
+      ...limited,
+      exportRateLimit: limits.reportExport,
+    }),
+  );
   app.route("/v1", createLeaveRoutes(deps.sql, deps.mailPort));
   app.route("/v1", createLeavePolicyRoutes(deps.sql));
   app.route("/v1", createApprovalRoutes(deps.sql));
