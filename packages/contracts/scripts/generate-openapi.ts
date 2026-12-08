@@ -80,6 +80,7 @@ import {
   AcceptInvitationRequestSchema,
   AcceptInvitationResponseSchema,
   InvitationDetailsSchema,
+  ResendInvitationResponseSchema,
 } from "../src/invitations.js";
 import {
   AuditorListResponseSchema,
@@ -1460,6 +1461,52 @@ registry.registerPath({
     429: {
       description:
         "RATE_LIMIT_EXCEEDED: more than 30 lookups from this client address in a minute (AUTH-001); Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+// AUTH-005: rotates the link of a pending invitation and sends it again.
+registry.registerPath({
+  method: "post",
+  path: "/v1/invitations/{id}/resend",
+  summary:
+    "Resend a pending invitation: new link, 7-day expiry, email sent again (AUTH-005, audit-logged)",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Link rotated and email sent; the old link stops working",
+      content: {
+        "application/json": { schema: ResendInvitationResponseSchema },
+      },
+    },
+    403: {
+      description:
+        "Not an admin, or an admin or auditor invitation sent with a personal access token (TOKEN_SCOPE_INSUFFICIENT)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No invitation with this id in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description:
+        "INVITATION_NOT_PENDING: the invitation was accepted, cancelled, expired or its auditor access has ended; nothing changes",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: too many resends by this admin, or of this invitation, in an hour",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    502: {
+      description:
+        "INVITATION_EMAIL_FAILED: the new link was not delivered; send the invitation again",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    503: {
+      description:
+        "MAIL_NOT_CONFIGURED: invitation emails are off (APP_URL or SMTP); nothing changes",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -3441,6 +3488,7 @@ import type {
   InvitationDetails,
   AcceptInvitationRequest,
   AcceptInvitationResponse,
+  ResendInvitationResponse,
 } from '../src/invitations.js';
 import type {
   Auditor,
@@ -3838,6 +3886,12 @@ export class LibreHrApiClient {
     return this.request<InvitationResponse>('/v1/invitations', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async resendInvitation(id: string): Promise<ResendInvitationResponse> {
+    return this.request<ResendInvitationResponse>(\`/v1/invitations/\${id}/resend\`, {
+      method: 'POST',
     });
   }
 

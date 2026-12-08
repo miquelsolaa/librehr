@@ -1458,7 +1458,14 @@
     "cancelInvitation": "Cancel·lar la invitació",
     "cancelInvitationTitle": "Cancel·lar aquesta invitació?",
     "cancelInvitationDescription": "L’enllaç d’invitació per a {email} deixa de funcionar. Queda registrat.",
-    "invitationCancelled": "Invitació cancel·lada."
+    "invitationCancelled": "Invitació cancel·lada.",
+    "resendInvitation": "Torna a enviar la invitació",
+    "resendInvitationTitle": "Tornar a enviar aquesta invitació?",
+    "resendInvitationDescription": "L'enllaç del correu anterior per a {email} deixa de funcionar. El nou enllaç és vàlid durant 7 dies. Queda registrat.",
+    "invitationResent": "Invitació enviada de nou.",
+    "resendInvitationError": "No s'ha pogut tornar a enviar la invitació. Torna-ho a provar.",
+    "resendNotPending": "Aquesta invitació ja no es pot tornar a enviar. Actualitza la llista.",
+    "resendRateLimited": "Massa reenviaments. Espera una estona i torna-ho a provar."
   },
   "leavePolicies": {
     "title": "Polítiques d'absències",

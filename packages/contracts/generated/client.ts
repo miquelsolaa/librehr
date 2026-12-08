@@ -69,6 +69,7 @@ import type {
   InvitationDetails,
   AcceptInvitationRequest,
   AcceptInvitationResponse,
+  ResendInvitationResponse,
 } from '../src/invitations.js';
 import type {
   Auditor,
@@ -466,6 +467,12 @@ export class LibreHrApiClient {
     return this.request<InvitationResponse>('/v1/invitations', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async resendInvitation(id: string): Promise<ResendInvitationResponse> {
+    return this.request<ResendInvitationResponse>(`/v1/invitations/${id}/resend`, {
+      method: 'POST',
     });
   }
 

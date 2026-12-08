@@ -36,13 +36,29 @@ export interface AcceptedInvitation {
   createdAt: Date;
 }
 
+/** AUTH-005: an invitation link lives 7 days, from creation or from a resend. */
+export const INVITATION_TTL_DAYS = 7;
+
+/** The invitation a resend targets, locked until the transaction ends. */
+export interface ResendTarget {
+  id: string;
+  email: string;
+  role: string;
+  /**
+   * Unaccepted, unexpired, and inside its auditor access window (TIM-008):
+   * the same test markAccepted applies. A cancelled invitation has an expiry
+   * of now, so it is not pending and cannot be resent.
+   */
+  pending: boolean;
+}
+
 export class InvitationRepository {
   async create(
     tx: TenantTx,
     data: CreateInvitationData,
   ): Promise<InvitationRow> {
     const token = crypto.randomBytes(32).toString("hex");
-    const days = data.expiresInDays ?? 7; // 7 days per AUTH-005
+    const days = data.expiresInDays ?? INVITATION_TTL_DAYS; // AUTH-005
     const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
     const rows = await tx<Omit<InvitationRow, "token">[]>`
@@ -66,6 +82,47 @@ export class InvitationRepository {
 
     // The raw token exists only here, for the email; the row keeps the hash.
     return { ...rows[0]!, token };
+  }
+
+  /**
+   * Locks one invitation of the tenant for a resend (AUTH-005). Null when it
+   * does not exist in this organization.
+   */
+  async lockForResend(tx: TenantTx, id: string): Promise<ResendTarget | null> {
+    const rows = await tx<ResendTarget[]>`
+      SELECT id, email, role,
+             (accepted_at IS NULL AND expires_at > now()
+              AND (access_expires_at IS NULL OR access_expires_at > now())
+             ) AS pending
+      FROM invitations
+      WHERE id = ${id}
+        AND organization_id = ${tx.__tenantContext.organizationId}
+      FOR UPDATE
+    `;
+    return rows[0] ?? null;
+  }
+
+  /**
+   * Replaces the link of a pending invitation (AUTH-005): the previous token
+   * stops matching at once and the expiry restarts from now. Only the hash is
+   * stored; the raw token is returned for the email.
+   */
+  async rotateToken(
+    tx: TenantTx,
+    id: string,
+  ): Promise<{ token: string; expiresAt: Date }> {
+    const token = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(
+      Date.now() + INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000,
+    );
+    await tx`
+      UPDATE invitations
+      SET token = ${hashBearerToken(token)}, expires_at = ${expiresAt},
+          updated_at = now()
+      WHERE id = ${id}
+        AND organization_id = ${tx.__tenantContext.organizationId}
+    `;
+    return { token, expiresAt };
   }
 
   // Token lookups happen before a tenant context exists: see

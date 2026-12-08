@@ -6,6 +6,7 @@ import {
   CreateInvitationRequestSchema,
   AcceptInvitationRequestSchema,
   AUDITOR_ACCESS_ERROR_CODES,
+  INVITATION_NOT_PENDING_CODE,
 } from "@librehr/contracts";
 import {
   withTenant,
@@ -18,11 +19,13 @@ import {
 } from "@librehr/db";
 import {
   AppError,
+  ConflictError,
+  NotFoundError,
   SsoBreakGlassRequiredError,
   SsoRequiredError,
   UnauthorizedError,
 } from "../errors/index.js";
-import { parseJsonBody } from "../lib/validate.js";
+import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireInteractiveSession } from "../middleware/pat-scopes.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
@@ -201,6 +204,120 @@ export function createInvitationRoutes(
       201,
     );
   });
+
+  // AUTH-005: a pending invitation gets a new link, so the old one stops
+  // working at once, and a fresh 7-day expiry. The email goes out again with
+  // the existing invitation template. Auditor and admin invitations grant
+  // access, so like their creation they need an interactive session.
+  router.post(
+    "/invitations/:id/resend",
+    requireAuth,
+    limit.resendUser,
+    limit.resend,
+    async (c) => {
+      const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+
+      const allowed = can(
+        {
+          userId: user.id,
+          organizationId: user.organizationId,
+          role: user.role,
+        },
+        "employee.write",
+      );
+      if (!allowed) {
+        const problem = createProblemDetails({
+          status: 403,
+          title: "Forbidden",
+          detail: "You do not have permission to invite employees",
+          code: "FORBIDDEN",
+        });
+        return c.json(problem, 403, {
+          "Content-Type": "application/problem+json",
+        });
+      }
+
+      const { id } = parseParams(c, IdParamSchema, {
+        detail: "Invitation not found",
+      });
+
+      // Checked before the link is replaced: a link that cannot be mailed
+      // must not stop working in its place.
+      if (!mailPort || !appUrl) {
+        throw new AppError({
+          status: 503,
+          title: "Service Unavailable",
+          code: "MAIL_NOT_CONFIGURED",
+          detail:
+            "Invitation emails are off: APP_URL or SMTP is not configured",
+        });
+      }
+      const sender = mailPort;
+      const baseUrl = appUrl;
+
+      const rotated = await withTenant(
+        sql,
+        { organizationId: user.organizationId, userId: user.id },
+        async (tx) => {
+          const target = await invitationRepo.lockForResend(tx, id);
+          if (!target) {
+            throw new NotFoundError({ detail: "Invitation not found" });
+          }
+          if (INTERACTIVE_ONLY_INVITE_ROLES.has(target.role)) {
+            requireInteractiveSession(c);
+          }
+          if (!target.pending) {
+            throw new ConflictError({
+              code: INVITATION_NOT_PENDING_CODE,
+              detail: "This invitation can no longer be sent again",
+            });
+          }
+
+          const next = await invitationRepo.rotateToken(tx, id);
+          // No PII: the invitation id identifies the invitee.
+          await auditRepo.log(tx, {
+            actorId: user.id,
+            action: "invitation.resend",
+            resourceType: "invitation",
+            resourceId: id,
+            metadata: { role: target.role },
+          });
+          return { ...next, email: target.email };
+        },
+      );
+
+      const [org] = await sql<{ name: string; defaultLocale: string }[]>`
+        SELECT name, default_locale AS "defaultLocale"
+        FROM organizations WHERE id = ${user.organizationId}`;
+      const message = invitationEmail(
+        baseUrl,
+        org?.defaultLocale,
+        org?.name,
+        rotated.token,
+      );
+      try {
+        await sender.sendMail({ to: rotated.email, ...message });
+      } catch (err: unknown) {
+        // Only the error class: SMTP messages often quote the recipient.
+        logger.error(
+          { errName: err instanceof Error ? err.name : "unknown" },
+          "invitation resend email failed",
+        );
+        throw new AppError({
+          status: 502,
+          title: "Bad Gateway",
+          code: "INVITATION_EMAIL_FAILED",
+          detail:
+            "The invitation email could not be sent. The earlier link no longer works; send the invitation again.",
+        });
+      }
+
+      return c.json({
+        id,
+        expiresAt: rotated.expiresAt.toISOString(),
+      });
+    },
+  );
 
   router.get("/invitations/:token", limit.lookup, async (c) => {
     const token = c.req.param("token");

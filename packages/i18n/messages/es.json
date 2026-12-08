@@ -1458,7 +1458,14 @@
     "cancelInvitation": "Cancelar invitación",
     "cancelInvitationTitle": "¿Cancelar esta invitación?",
     "cancelInvitationDescription": "El enlace de invitación para {email} deja de funcionar. Queda registrado.",
-    "invitationCancelled": "Invitación cancelada."
+    "invitationCancelled": "Invitación cancelada.",
+    "resendInvitation": "Reenviar invitación",
+    "resendInvitationTitle": "¿Volver a enviar esta invitación?",
+    "resendInvitationDescription": "El enlace del correo anterior para {email} deja de funcionar. El nuevo enlace es válido durante 7 días. Queda registrado.",
+    "invitationResent": "Invitación reenviada.",
+    "resendInvitationError": "No se ha podido reenviar la invitación. Inténtalo de nuevo.",
+    "resendNotPending": "Esta invitación ya no se puede reenviar. Actualiza la lista.",
+    "resendRateLimited": "Demasiados reenvíos. Espera un rato y vuelve a intentarlo."
   },
   "leavePolicies": {
     "title": "Políticas de ausencias",

@@ -129,6 +129,10 @@ POST /v1/org/locations
 POST /v1/invitations
 POST /v1/invitations
 POST /v1/invitations
+POST /v1/invitations/:id/resend
+POST /v1/invitations/:id/resend
+POST /v1/invitations/:id/resend
+POST /v1/invitations/:id/resend
 GET /v1/invitations/:token
 GET /v1/invitations/:token
 POST /v1/invitations/accept
