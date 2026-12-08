@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Node.js >= 22.0.0
-- pnpm >= 9.0.0 (via `corepack enable`)
+- Corepack enabled; the repository pins pnpm in the root `package.json`
 - Docker & Docker Compose (optional, for local Postgres and Mailpit; the dev compose also starts MinIO, used only when you set `STORAGE_DRIVER=s3`)
 
 ## Getting Started
@@ -14,20 +14,28 @@
    pnpm install
    ```
 
-2. **Start developer infra (Postgres, Mailpit, and an unused MinIO):**
+2. **Copy the development environment:**
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   These defaults are for local development only.
+
+3. **Start developer infra (Postgres, Mailpit, and MinIO for optional S3 storage):**
 
    ```bash
    pnpm infra:up
    ```
 
-3. **Migrate and seed database:**
+4. **Migrate and seed database:**
 
    ```bash
    pnpm db:migrate
    pnpm db:seed
    ```
 
-4. **Start all dev servers:**
+5. **Start all dev servers:**
    ```bash
    pnpm dev
    ```
@@ -44,7 +52,9 @@ Before committing any changes, run:
 pnpm verify
 ```
 
-This runs typecheck, lint, unit tests, integration tests, i18n key consistency checks, and production builds across all packages.
+This checks environment example consistency, types, lint, unit and integration tests, i18n key consistency, and production builds across the workspace. Playwright is separate (`pnpm test:e2e` or `pnpm test:e2e:real`). Integration tests need Docker or a configured test database.
+
+The fictional development seed uses `admin@librehr.local`, `manager@librehr.local`, and `employee@librehr.local` with the development-only password `Password123!`. Never use these credentials in production.
 
 Authorization and tenant-isolation tests follow
 [Testing authorization](testing-authorization.md). A new `/v1` route needs

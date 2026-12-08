@@ -6,9 +6,9 @@ Usa la dirección de LibreHR que te ha facilitado tu organización. La navegaci�
 
 ## Iniciar sesión
 
-Abre el enlace de invitación para unirte a la organización. Una vez creada la cuenta, entra con tu correo de trabajo y contraseña o usa el inicio de sesión único si tu organización lo ofrece. Introduce el código de tu aplicación de autenticación cuando se te pida. Si has perdido el acceso, usa el enlace para restablecer la contraseña en la pantalla de inicio de sesión o contacta con tu administrador.
+Abre el enlace de invitación para unirte a la organización. Una vez creada la cuenta, entra con tu correo de inicio de sesión y contraseña o usa el inicio de sesión único si tu organización lo ofrece. Introduce el código de tu aplicación de autenticación cuando se te pida. Si has perdido el acceso, usa el enlace para restablecer la contraseña en la pantalla de inicio de sesión o contacta con tu administrador.
 
-Abre el **Menú de la cuenta** y elige **Cambiar el correo de inicio de sesión**. Introduce la nueva dirección y tu contraseña actual. LibreHR envía el enlace de confirmación a la nueva dirección y un aviso a la anterior. Usa el enlace en el plazo de una hora con la sesión de la misma cuenta iniciada. Si se abre en otro navegador, inicia sesión con la dirección actual y vuelve a abrir el enlace. Una vez confirmado el cambio, inicia sesión con la nueva dirección y crea nuevos tokens de acceso personal si los necesitas. El correo de contacto de recursos humanos se gestiona por separado.
+Si tu cuenta permite confirmar la contraseña actual, abre el **Menú de la cuenta** y elige **Cambiar el correo de inicio de sesión**. Introduce la nueva dirección y tu contraseña actual. LibreHR envía el enlace de confirmación a la nueva dirección y un aviso a la anterior. Usa el enlace en el plazo de una hora con la sesión de la misma cuenta iniciada. Si se abre en otro navegador, inicia sesión con la dirección actual y vuelve a abrir el enlace. Una vez confirmado el cambio, inicia sesión con la nueva dirección y crea nuevos tokens de acceso personal si los necesitas. El correo de contacto de recursos humanos se gestiona por separado.
 
 ## Registrar la jornada
 

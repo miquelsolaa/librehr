@@ -1,5 +1,9 @@
 # LibreHR v1.1 Implementation Plan: PRD P1 Requirements by Phases
 
+**Historical planning document:** phase labels and completion notes describe
+the plan, not a released v1.1 or current release readiness. See [current
+status](../status.md), [functionality](../functionality.md), and the [roadmap](../../ROADMAP.md).
+
 This plan outlines the systematic implementation of all remaining **P1 (Should-Have)** and strategic requirements from `PRD.md`, organized into deliverable phases. Each phase follows LibreHR's clean-room standards, architecture boundaries (`core` -> `db` -> `contracts` -> `api` -> `worker` -> `web`), multi-tenant RLS, trilingual i18n (`ca`, `es`, `en`), and `pnpm verify` validation.
 
 ---

@@ -41,7 +41,7 @@ Only Postgres is stateful besides object storage. No Redis, no message broker, n
 
 ### 3.1 apps/web (Next.js)
 
-- App Router; server components fetch data through the typed API client with the user's session; client components only for interactivity (forms, calendars, clock widget).
+- App Router with server and client components. The directory can render its first page using the current session on the server; interactive views use the typed API client.
 - i18n with `next-intl` (locale in URL prefix `/ca`, `/es`, `/en`); per-user locale preference overrides.
 - PWA: manifest, service worker for offline shell and queued clock events (see 7.3), web push (later).
 - No business rules in the web app. It formats, validates for UX (shared Zod), and calls the API.
@@ -54,12 +54,11 @@ Only Postgres is stateful besides object storage. No Redis, no message broker, n
 - Rate limiting has two layers. The API-wide ceiling (`middleware/global-rate-limit.ts`) runs right after session/token auth so it can count a signed-in request against its user, from any address, and an anonymous one against its client address; it is an in-process fixed window per replica (no database write, so it and the exempt `/healthz` and `/readyz` keep working when Postgres is down), configured by `API_RATE_LIMIT_USER_PER_MIN` and `API_RATE_LIMIT_IP_PER_MIN` (0 = off). Per-route limiters on sensitive or expensive routes (sign-in, invitations, uploads, exports) use the shared Postgres `rate_limit_buckets` store, so every replica draws on one budget. Both answer `429` problem+json with code `RATE_LIMIT_EXCEEDED` and `Retry-After`.
 - Handlers are thin: parse, authorize, call a **service** (use case) that orchestrates `core` + `db`, return DTO.
 - OpenAPI generated from route contracts; served at `/v1/openapi.json` and rendered in docs.
-- Auth library: Better Auth (self-hosted, DB-backed sessions, organizations, 2FA, OIDC) behind our own `AuthPort` interface so it can be swapped.
+- Authentication uses the repository’s DB-backed `AuthPort` adapter, despite its `BetterAuthAdapter` name. The `better-auth` dependency is present but is not the active session implementation; see ADR 0001. OIDC is a Business extension.
 
 ### 3.3 apps/worker (pg-boss)
 
-Queues: `email.send`, `leave.accrue` (monthly per org time zone, opt-in; `scheduler.tick` enqueues the periodic jobs, see `docs/guides/job-scheduler.md`), `leave.expire-carryover`, `time.close-day` (detect missing clock-outs), `reminders.*`, `time.export` (TIM-006 background organization exports; `time.export.dispatch` moves queued `time_exports` rows to it every minute and `time.export.cleanup` deletes expired files hourly), `retention.enforce`, `documents.scan`, `audit.verify-chain`.
-Jobs are idempotent (idempotency key = natural key + date), retried with exponential backoff, and visible via an admin "Jobs" page (read-only).
+Registered queues include `email.send`, `leave.accrue`, `time.close-day`, `retention.enforce`, `retention.sweep-global`, `audit.verify-chain`, `scheduler.tick`, `time.export`, `time.export.dispatch`, and `time.export.cleanup`. The scheduler and singleton keys are described in `docs/guides/job-scheduler.md`; handlers must be safe to retry. Document malware scanning happens before storage in the API when configured, not in a `documents.scan` worker queue.
 
 ### 3.4 packages/core (domain)
 
@@ -99,23 +98,23 @@ Zod schemas for all requests/responses/events, error codes, and permission names
 
 ## 6. Data model (overview)
 
-Naming: snake_case tables/columns, plural table names, `id uuid` (UUIDv7), `created_at/updated_at timestamptz`, `deleted_at` for soft delete where retention requires.
+Naming: snake_case tables/columns, plural table names, `id uuid` (database-generated UUID via `gen_random_uuid()` for standard primary IDs), `created_at/updated_at timestamptz`, `deleted_at` for soft delete where retention requires.
 
 Platform: `organizations`, `legal_entities`, `locations`.
 Identity: `users` (auth identity), `sessions`, `memberships` (user<->org with role), `invitations`, `api_tokens`, `rate_limit_buckets` (global, HMAC-keyed rate-limit and lockout counters shared by API replicas), `sso_login_requests` (single-use OIDC sign-in state, Business SSO; RLS forced, no runtime-role grants, reached only through the `librehr_auth_sso_begin/consume/resolve_user` functions) and `sso_identities` (tenant, identity provider subject linked to a member).
 People: `employees` (person record; `department_id` is the primary department, `manager_id` the reporting line, plus `location_id`), `employments` (period rows: job title, type, weekly hours, encrypted salary, start/end; no department, manager or location), `departments`, `org_groups` (teams, projects and areas; a team can be linked to a department and lead), `employee_memberships` (secondary departments and groups with validity dates, ADR 0008), `custom_field_defs`, `custom_field_values`, `emergency_contacts`.
-Leave: `leave_types`, `leave_policies`, `leave_policy_assignments`, `holiday_calendars`, `holidays`, `leave_requests` (status machine), `leave_request_days` (materialized per-day rows incl. half days), `leave_ledger` (append-only: accrual/usage/adjustment/carryover/expiry, with `source_ref`).
-Time: `schedules` (+ `schedule_rules`), `time_events` (append-only: `clock_in|clock_out|break_start|break_end|correction`, `employee_id`, `occurred_at`, `recorded_at`, `source`, `actor_id`, `ref_event_id`, `reason`, `prev_hash`, `hash`), `time_correction_requests`, `time_exports` (TIM-006 background exports: outbox for the worker and record of what was issued; the stored file expires, the row is kept), `timesheet_closures`.
-Documents: `documents`, `document_versions`, `document_folders`, `document_audiences`, `document_acknowledgements`.
+Leave: `leave_types`, `leave_policies`, `leave_policy_assignments`, `holiday_calendars`, `holidays`, `leave_requests` (status machine and half-day flags), `leave_ledger` (append-only: accrual/usage/adjustment/carryover/expiry, with `source_ref`).
+Time: `schedules` (+ `schedule_rules`), `time_events` (append-only: `clock_in|clock_out|break_start|break_end|correction`, `employee_id`, `occurred_at`, `recorded_at`, `source`, `actor_id`, `ref_event_id`, `reason`, `prev_hash`, `hash`), `time_corrections`, `time_exports` (TIM-006 background exports: outbox for the worker and record of what was issued; the stored file expires, the row is kept), `timesheet_closures`.
+Documents: `documents` (including category and audience fields), `document_versions`, `document_acknowledgements`, `document_templates`.
 Lifecycle: `checklist_templates`, `checklist_template_tasks`, `checklist_instances`, `checklist_tasks`.
-Cross-cutting: `audit_log` (append-only, hash-chained per org), `notifications`, `notification_preferences`, `webhooks`, `webhook_deliveries`, `jobs` (pg-boss schema), `settings` (org-level JSONB with Zod-validated schema).
+Cross-cutting: `audit_log` (append-only for ordinary application operations; not a verified hash chain), `notifications`, `webhooks`, and pg-boss job tables. Organization settings are stored on the organization and related configuration tables.
 
 Key constraints:
 
 - No overlapping active `employments` per employee (exclusion constraint with `daterange`).
-- No overlapping approved `leave_requests` of the same employee for the same day (exclusion on `leave_request_days` unique key).
-- `time_events` and `audit_log` are append-only: `REVOKE UPDATE, DELETE` from the app role plus a trigger raising on update/delete.
-- Hash chain: `hash = sha256(prev_hash || canonical_json(event))`; verified by `audit.verify-chain` job and on export.
+- Leave request validation checks existing requests for overlaps; this is not a `leave_request_days` database exclusion constraint.
+- `time_events` and `audit_log` are append-only for ordinary application operations. Audit-log retention has a narrowly scoped worker-only purge when explicitly enabled; time-record retention is report-only. See `COMPLIANCE.md` for categories and safeguards.
+- Time-record chain: version 2 events use HMAC-SHA256 keyed by `TIME_CHAIN_KEY` over a canonical payload with the previous hash and employee sequence. `audit.verify-chain` and exports verify the time-record chain; legacy events are reported as legacy. The audit log records verification results but is not itself a verified hash chain. See `COMPLIANCE.md` for limits.
 
 Encryption: sensitive columns (national id, IBAN, salary, 2FA and SSO client secrets) use application-level envelope encryption (`packages/db/src/crypto/envelope.ts`): AES-256-GCM with a fresh data key per value, wrapped by an instance key from the environment (`ENVELOPE_MASTER_KEY`, base64 of exactly 32 bytes). Each stored value names the id of the instance key that wrapped it (`ENVELOPE_KEY_ID`), so keys rotate: the active key encrypts, keys listed in `ENVELOPE_PREVIOUS_KEYS` only decrypt. Version 2 values also bind both ciphers to a context naming the column and row (AAD), so a value copied to another row or column does not decrypt (`packages/db/src/crypto/encrypted-columns.ts` defines the context of each encrypted column; uploaded document files do not have one yet); version 1 values (no AAD) stay readable. There are no per-organization data keys and no KMS integration.
 
@@ -126,13 +125,13 @@ Encryption: sensitive columns (national id, IBAN, salary, 2FA and SSO client sec
 1. Web posts `POST /v1/leave/requests` with dates + half-day flags.
 2. API authorizes (`leave.request.create`, scope self), loads employee, policy, calendar, existing requests.
 3. `core.leave.validateRequest` returns computed days, balance impact, conflicts, coverage warnings (pure).
-4. API stores request `pending` + per-day rows, enqueues notifications.
+4. API stores the pending request with date and half-day fields and creates notifications.
 5. Approver acts (`leave.request.approve`, scope reports/department). On approval the service writes ledger `usage` entries in the same transaction as the status change.
 6. Cancellation writes compensating ledger entries; nothing is deleted.
 
 ### 7.2 Time tracking
 
-Clock actions append `time_events` with server time. A session is derived by folding events (`core.time.foldSessions`). Missing clock-out detection runs daily and prompts a correction. Timesheets are computed on read and cached per closed period.
+Clock actions append `time_events`; accepted offline actions retain their device time within the server’s configured clock window. A session is derived by folding events (`core.time.foldSessions`). Missing clock-out detection runs daily and prompts a correction. Timesheets are computed on read; closing a month stores a snapshot.
 
 ### 7.3 Offline clock events (PWA)
 
@@ -161,11 +160,11 @@ flow.
 
 - REST + JSON, versioned path `/v1`. Resource-oriented; verbs only for state transitions (`POST /leave/requests/{id}/approve`).
 - Errors: RFC 9457 `application/problem+json` with `type`, `title`, `status`, `detail`, `code`, `traceId`, and field `errors[]` for validation.
-- Pagination: cursor-based (`limit`, `cursor`), stable sort; total counts optional and cached.
-- Idempotency: `Idempotency-Key` header on unsafe POSTs that create records.
+- Pagination is endpoint-specific. The employee directory uses `page` and `pageSize` with stable ordering; consult each contract for its parameters.
+- Retry protection is endpoint-specific; for example, clock actions have an event replay/idempotency mechanism. Do not assume a generic `Idempotency-Key` header on every POST.
 - Filtering/sorting via explicit allow-listed query params; no arbitrary SQL-ish filters.
 - Dates: `YYYY-MM-DD` for calendar dates, RFC 3339 UTC for instants. Money not used in v1.0.
-- Webhooks: signed (HMAC-SHA256), retried with backoff, deliveries visible to admins.
+- Webhook configuration and test delivery are available to administrators; deliveries are signed (HMAC-SHA256). Do not assume a full retry and delivery-log UI.
 
 ## 9. Frontend structure (apps/web)
 
@@ -182,7 +181,7 @@ Feature code imports from `packages/ui`, `packages/contracts`, `packages/i18n`. 
 ## 10. Observability
 
 - Logging: pino JSON, request id, org id, user id (opaque), no PII; log level via env.
-- Tracing/metrics: OpenTelemetry SDK optional; `/metrics` (Prometheus) behind a token; `/healthz` (liveness), `/readyz` (db + migrations + queue).
+- Health endpoints: `/healthz` (liveness) and `/readyz` (readiness). OpenTelemetry export and a Prometheus `/metrics` endpoint remain goals, not implemented services; see ADR 0001.
 - Error reporting: pluggable interface; default is logs only. No third-party reporting without explicit config.
 
 ## 11. Deployment
@@ -198,16 +197,14 @@ Feature code imports from `packages/ui`, `packages/contracts`, `packages/i18n`. 
 
 ## 12. Security architecture (summary)
 
-Defense in depth: validation at edges, RLS in DB, least-privilege DB roles, encrypted sensitive columns, signed/hashed audit and time records, strict CSP, dependency scanning (OSV/`pnpm audit`, Renovate), secret scanning, SAST (CodeQL), container scanning, SBOM (CycloneDX), reproducible builds, security.txt, coordinated disclosure policy.
+Defense in depth includes boundary validation, database RLS and restricted roles, encrypted sensitive columns, audit records, HMAC-signed time records, and HTTP security headers. GitHub workflows include dependency review and CodeQL; release workflows generate SBOMs and image attestations. Do not treat those controls as proof of a completed security assessment; see `SECURITY.md` and `docs/status.md`.
 
 ## 13. Testing strategy
 
 - Unit (Vitest): `core`, policies, formatters. Property-based (fast-check) for ledger/time invariants.
 - Integration: API + real Postgres via Testcontainers; each test runs inside a tenant context; RLS isolation tests auto-generated per table.
 - E2E: Playwright against composed stack with seeded data; accessibility via axe; mobile viewport project.
-- Contract: OpenAPI diff check in CI to catch breaking changes.
-- Performance: k6 smoke on list endpoints and clock-in; budget checks on web bundles.
-- Migrations: CI applies from scratch and from the previous release snapshot.
+- OpenAPI and client generation, contract tests, and migration integration tests are part of the repository workflow. A complete performance audit and independent review remain release work; see `docs/status.md`.
 
 ## 14. Extensibility
 

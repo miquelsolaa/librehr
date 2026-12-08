@@ -1,5 +1,7 @@
 # Compliance and Legal Changelog
 
+Historical entries record what was understood at the time and are not legal sign-off. For current safeguards and pending decisions, see [COMPLIANCE.md](../../COMPLIANCE.md) and [project status](../status.md).
+
 All legal and regulatory revisions affecting LibreHR are tracked here.
 
 ## [2026-12-04] - Audit log retention enforcement (`ADM-005`, #193)
