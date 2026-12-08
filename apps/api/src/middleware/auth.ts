@@ -1,3 +1,4 @@
+import { logPath } from "../lib/log-path.js";
 import type { MiddlewareHandler } from "hono";
 import type { Sql } from "postgres";
 import { createProblemDetails, type AuthUser } from "@librehr/contracts";
@@ -78,7 +79,7 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
       title: "Unauthorized",
       detail: "Authentication is required to access this resource",
       code: "UNAUTHORIZED",
-      instance: c.req.path,
+      instance: logPath(c),
     });
     return c.json(problem, 401, {
       "Content-Type": "application/problem+json",

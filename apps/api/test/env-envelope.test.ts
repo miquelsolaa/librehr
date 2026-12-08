@@ -5,6 +5,7 @@ import { loadEnv } from "../src/env.js";
 // Values are generated for the test only; they are not dev defaults.
 const strongProdEnv = {
   NODE_ENV: "production",
+  MALWARE_SCAN_UNSCANNED_ACK: "true",
   DATABASE_URL: "postgres://librehr_app:Zq8vT2mN4rK7pL1x@db:5432/librehr",
   DATABASE_MIGRATION_URL:
     "postgres://librehr_owner:Hc3wY9bF6jD2sQ5u@db:5432/librehr",

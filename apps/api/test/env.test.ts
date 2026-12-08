@@ -7,6 +7,7 @@ import { loadEnv } from "../src/env.js";
 // Values are generated for the test only; they are not dev defaults.
 const strongProdEnv = {
   NODE_ENV: "production",
+  MALWARE_SCAN_UNSCANNED_ACK: "true",
   DATABASE_URL: "postgres://librehr_app:Zq8vT2mN4rK7pL1x@db:5432/librehr",
   DATABASE_MIGRATION_URL:
     "postgres://librehr_owner:Hc3wY9bF6jD2sQ5u@db:5432/librehr",
@@ -394,6 +395,24 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
       DATABASE_URL: "postgres://librehr_app:ab%2Fcd%2Bef%3D@db:5432/librehr",
     });
     expect(ok.DATABASE_URL).toContain("db:5432");
+  });
+
+  it("refuses production without a malware scanner unless unscanned uploads are acknowledged (SEC-3)", () => {
+    const { MALWARE_SCAN_UNSCANNED_ACK: _ack, ...withoutAck } = strongProdEnv;
+    const msg = errorMessage(() => loadEnv(withoutAck));
+    expect(msg).toContain("MALWARE_SCAN_UNSCANNED_ACK");
+    // Outside production the scan stays off by default.
+    expect(() =>
+      loadEnv({ ...withoutAck, NODE_ENV: "development" }),
+    ).not.toThrow();
+    // ClamAV is the other way to satisfy the rule.
+    expect(
+      loadEnv({
+        ...withoutAck,
+        MALWARE_SCANNER: "clamav",
+        CLAMAV_HOST: "clamd",
+      }).MALWARE_SCANNER,
+    ).toBe("clamav");
   });
 
   it("rejects short secrets in production", () => {

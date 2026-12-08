@@ -24,6 +24,7 @@ import {
   clamAvConfigFrom,
   malwareScanEnvShape,
   refineMalwareScanEnv,
+  refineUnscannedAcknowledgement,
 } from "./env-malware-scan.js";
 
 function tryLoadEnv(): void {
@@ -278,6 +279,7 @@ const RawEnvSchema = z
   .superRefine((env, ctx) => {
     refineStorageEnv(env, ctx);
     refineMalwareScanEnv(env, ctx);
+    refineUnscannedAcknowledgement(env, ctx);
     for (const key of ["DATABASE_URL", "DATABASE_MIGRATION_URL"] as const) {
       if (databaseUser(env[key]) === null) {
         ctx.addIssue({

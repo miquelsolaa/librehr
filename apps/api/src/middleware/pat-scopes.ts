@@ -56,7 +56,9 @@ export function patScopeAllows(
   method: string,
   path: string,
 ): boolean {
-  if (!path.startsWith("/v1/")) return true;
+  // SEC-8: default-deny. A token may reach only the scoped /v1 API; any other
+  // path (present or future) is refused rather than silently allowed.
+  if (!path.startsWith("/v1/")) return false;
   if (INTERACTIVE_ONLY.some((re) => re.test(path))) return false;
   if (ADMIN_ONLY.some((re) => re.test(path))) return scopes.includes("admin");
   if (READ_METHODS.has(method.toUpperCase())) {

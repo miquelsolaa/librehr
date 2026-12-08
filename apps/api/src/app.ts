@@ -264,7 +264,6 @@ export function createApp(deps: AppDependencies) {
         "Content-Type",
         "Authorization",
         "X-Request-ID",
-        "X-Tenant-ID",
         SETUP_TOKEN_HEADER,
       ],
       exposeHeaders: [
@@ -278,7 +277,10 @@ export function createApp(deps: AppDependencies) {
   );
   app.use("*", requestIdMiddleware);
   app.use("*", loggerMiddleware);
-  app.use("*", securityHeadersMiddleware);
+  app.use(
+    "*",
+    securityHeadersMiddleware({ production: config.nodeEnv === "production" }),
+  );
   // Before auth: an oversized body is refused before the session lookup.
   app.use("*", createBodyLimitMiddleware());
   const ceiling =

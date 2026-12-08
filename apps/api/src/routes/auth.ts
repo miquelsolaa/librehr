@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
+import { createHash } from "node:crypto";
 import {
   EmailVerificationConfirmSchema,
   EmailVerificationRequestSchema,
@@ -150,6 +151,9 @@ export function createAuthRoutes(
     max: 10,
     trustProxy,
     account: (c) => bodyField(c, "email"),
+    // SEC-1: the account budget applies across every IP, so rotating IPs
+    // cannot multiply guesses against one email address.
+    keyBy: "account",
   });
   const verifyLimit = createRateLimiter({
     name: "auth.2fa-verify.account",
@@ -225,6 +229,20 @@ export function createAuthRoutes(
     lockoutMs: twoFactor.lockout.lockoutMs,
   });
   const lockoutKey = (userId: string) => `user:${userId}`;
+
+  // Per-account lockout of password sign-in (SEC-1). The IP buckets reset per
+  // address, so a guesser rotating IPs is stopped only here. The lock applies
+  // to every email string, existing or not, so it reveals nothing about which
+  // accounts exist. Keys are hashed so no email is stored in clear.
+  const PASSWORD_MAX_ATTEMPTS = 10;
+  const passwordLockout = new FailureLockout({
+    name: "auth.sign-in.password",
+    store,
+    failureWindowMs: 15 * 60 * 1000,
+    lockoutMs: 15 * 60 * 1000,
+  });
+  const passwordLockKey = (email: string): string =>
+    createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 
   /**
    * Checks a TOTP or single-use recovery code for an account.
@@ -329,10 +347,34 @@ export function createAuthRoutes(
       });
     }
 
+    const passwordKey = passwordLockKey(parsed.data.email);
+    const attempt = await passwordLockout.reserve(
+      passwordKey,
+      PASSWORD_MAX_ATTEMPTS,
+    );
+    if (!attempt.allowed) {
+      const problem = createProblemDetails({
+        status: 429,
+        title: "Too Many Requests",
+        detail:
+          "Too many failed sign-in attempts. Please wait before retrying.",
+        code: "SIGN_IN_LOCKED",
+      });
+      return c.json(problem, 429, {
+        "Content-Type": "application/problem+json",
+        "Retry-After": Math.ceil(
+          passwordLockout.retryAfterMs(attempt.lockedMs) / 1000,
+        ).toString(),
+      });
+    }
+
     const user = await authPort.verifyCredentials(
       parsed.data.email,
       parsed.data.password,
     );
+    // The reservation above already counted this attempt; a success clears
+    // the account's failures.
+    if (user) await passwordLockout.reset(passwordKey);
 
     if (!user) {
       const problem = createProblemDetails({
