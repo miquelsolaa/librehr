@@ -8,6 +8,11 @@ Accepted
 
 2026-11-01
 
+This decision records the initial dependency review. The version table is a
+historical snapshot, not an inventory of current versions or a substitute for
+a fresh licence review. See the workspace manifests and `pnpm-lock.yaml` for
+current dependencies.
+
 ## Context
 
 Milestone M0 requires setting up a verified monorepo skeleton for OpenHR under the AGPL-3.0-or-later license. To preserve licensing integrity and prevent future legal encumbrances, all dependencies must be reviewed for compatibility with AGPL-3.0, verified to contain no telemetry or tracking, actively maintained, and pinned in the lockfile.

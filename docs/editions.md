@@ -2,9 +2,13 @@
 
 LibreHR is **open core**: an AGPL-3.0-or-later Community edition plus a source-available Business edition in `ee/`. The decision and its reasons are in [ADR 0004](adr/0004-open-core-licensing.md).
 
-Principle: **legal compliance is never a paid feature.** Everything a Spanish SMB needs to meet its legal obligations ships in Community.
+Principle: **legal-compliance features belong in Community, not behind a paid licence.** This is an edition policy, not a claim that every legal obligation or workflow is already implemented.
 
-## Offers
+## Planned offers
+
+The table below describes the proposed business model, not proof that hosted
+services, installation services, or a partner programme are currently available.
+See the [roadmap](../ROADMAP.md) and [current status](status.md).
 
 | Offer                    | For                                         | What you get                                                                   | Price (EUR, excl. VAT)                      |
 | ------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------- |
@@ -19,7 +23,7 @@ Prices and the reasons for them are in [ADR 0007](adr/0007-cloud-early-access-an
 
 - **Billing unit:** active employees, meaning people who have not been terminated. Auditors and inspectors are not billed. With Cloud Business every active employee is billed at the Business rate.
 - **Yearly billing** gets two months free. There is **no free trial**: Community is free to install.
-- **Cloud is early access:** EU hosting, daily backups kept 7 days, a full data copy on request and a DPA with every customer, but no uptime guarantee, best-effort support and features that may change.
+- **Proposed Cloud early access:** EU hosting, daily backups kept 7 days, a full data copy on request and a DPA with every customer, but no uptime guarantee, best-effort support and features that may change.
 
 ## Feature split
 
@@ -30,7 +34,7 @@ Prices and the reasons for them are in [ADR 0007](adr/0007-cloud-early-access-an
 | Time tracking  | Registro de jornada, hash chain, corrections, kiosk, shifts, time bank, inspector role, exports          | —                                                                                                     |
 | Documents      | Repository, payslips, acknowledgements, templates                                                        | E-signature integrations (planned)                                                                    |
 | Security       | Email/password, sessions, **2FA (TOTP) and org-wide 2FA enforcement**, personal access tokens, audit log | **OIDC single sign-on (`AUTH-004`)**, SCIM provisioning (planned), audit log export to SIEM (planned) |
-| Reports        | Headcount, absence, gestoría CSV export                                                                  | Advanced analytics and custom report builder (planned)                                                |
+| Reports        | Headcount, absence, gestoría CSV/XLSX export                                                             | Advanced analytics and custom report builder (planned)                                                |
 | Integrations   | Webhooks, REST API, iCalendar feed                                                                       | Payroll provider connectors (planned)                                                                 |
 | Compliance     | GDPR data subject exports, retention, DPIA/ROPA templates                                                | —                                                                                                     |
 

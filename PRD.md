@@ -1,6 +1,8 @@
 # PRD - LibreHR (formerly OpenHR)
 
-Status: Draft v0.1 · Owner: Maintainers · Last updated: 2026-11-01
+Status: Draft requirements v0.1 · Owner: Maintainers · Original draft: 2026-11-01
+
+This document states product goals and acceptance criteria, not a release or compliance certification. For implemented behavior and current gaps, see [functionality](docs/functionality.md) and [current status](docs/status.md).
 Related: `PERSONA.md`, `ARCHITECTURE.md`, `COMPLIANCE.md`, `DESIGN.md`, `ROADMAP.md`
 
 ## 1. Summary
@@ -29,7 +31,7 @@ It must be easy to self-host (one `docker compose up`), pleasant for non-technic
 ### Non-goals (v1.0)
 
 - N1. Payroll calculation (gross-to-net, IRPF, Seguridad Social contributions). We export data for gestorias instead.
-- N2. Recruiting/ATS, performance reviews, expenses, learning, shifts planning: post-1.0 (see `ROADMAP.md`).
+- N2. Recruiting/ATS, performance reviews, expenses and learning are outside the original v1.0 scope. Shift planning was also originally deferred, but roster and swap features have since been implemented; see [functionality](docs/functionality.md) for their limits.
 - N3. Legally qualified electronic signatures (eIDAS QES). Simple "acknowledge/read receipt" only in v1.0.
 - N4. Native mobile apps. We ship a responsive PWA.
 - N5. Being a drop-in replica of any commercial product or importing from their private APIs.
