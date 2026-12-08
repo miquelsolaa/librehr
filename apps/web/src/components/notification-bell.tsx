@@ -163,6 +163,7 @@ export function NotificationBell() {
                       onClick={() => void markAsRead(n.id)}
                       className="text-primary hover:text-primary/80 p-1"
                       title={t("markRead")}
+                      aria-label={t("markRead")}
                     >
                       <Check className="h-3.5 w-3.5" />
                     </button>

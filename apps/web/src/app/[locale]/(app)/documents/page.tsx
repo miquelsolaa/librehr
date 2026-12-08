@@ -68,6 +68,9 @@ export default function DocumentsPage() {
   };
 
   const [documents, setDocuments] = React.useState<DocumentItem[]>([]);
+  // Deletion is confirmed in a ConfirmDialog, not a native confirm().
+  const [pendingDocumentDelete, setPendingDocumentDelete] =
+    React.useState<DocumentItem | null>(null);
   const [canManageDocuments, setCanManageDocuments] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<
@@ -341,8 +344,6 @@ export default function DocumentsPage() {
       setErrorMsg(t("signInRequired"));
       return;
     }
-
-    if (!confirm(t("deleteConfirm"))) return;
 
     try {
       const client = getApiClient();
@@ -634,7 +635,7 @@ export default function DocumentsPage() {
                               aria-label={t("deleteDocument", {
                                 title: doc.title,
                               })}
-                              onClick={() => handleDelete(doc.id)}
+                              onClick={() => setPendingDocumentDelete(doc)}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
@@ -1217,6 +1218,22 @@ export default function DocumentsPage() {
         onConfirm={() => {
           if (pendingTemplateDelete)
             void handleDeleteTemplate(pendingTemplateDelete.id);
+        }}
+      />
+      <ConfirmDialog
+        open={pendingDocumentDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDocumentDelete(null);
+        }}
+        title={t("deleteConfirm")}
+        description={pendingDocumentDelete?.title ?? ""}
+        confirmText={t("delete")}
+        cancelText={t("cancel")}
+        onConfirm={() => {
+          // Close at once: a failure is reported inline on the page.
+          const target = pendingDocumentDelete;
+          setPendingDocumentDelete(null);
+          if (target) void handleDelete(target.id);
         }}
       />
     </div>
