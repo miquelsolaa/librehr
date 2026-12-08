@@ -285,17 +285,19 @@ documented setup always asked for. Earlier releases accepted any value of 32 or
 more characters and silently stretched it with SHA-256. The error names the
 variable, never its value.
 
-There is no fallback for passphrases. The API no longer stretches a key with
-SHA-256, and `ENVELOPE_PREVIOUS_KEYS` entries must also be base64 of exactly 32
-bytes; the API refuses to start otherwise. No release has been published yet, so
-no published installation depends on the old derivation. A development
-database encrypted under a passphrase, or under the public development key from
-`.env.example` before this change, cannot be read any more: reset it with
-`pnpm db:reset`, or create a new key with `openssl rand -base64 32` and seed the
-database again.
+If the API refuses your key, your data is encrypted under that stretched key,
+so do not simply replace it:
 
-The removed `ENVELOPE_LEGACY_DERIVED_KEY` setting is ignored if still present;
-delete it from your `.env`.
+1. Set `ENVELOPE_LEGACY_DERIVED_KEY=true` and start the API. It reads and
+   writes as before and logs a warning at startup.
+2. Rotate to a new key: put the old value in `ENVELOPE_PREVIOUS_KEYS` (for
+   example `v1:<old key>`; previous keys may have any shape), set a new
+   `ENVELOPE_MASTER_KEY` and `ENVELOPE_KEY_ID=v2`, and remove
+   `ENVELOPE_LEGACY_DERIVED_KEY`. See
+   [Rotating the encryption key](self-hosting.md#rotating-the-encryption-key).
+   Keep the old key in `ENVELOPE_PREVIOUS_KEYS` until the `crypto-rewrap`
+   command has rewritten the existing values (see
+   [Re-encrypting stored secrets](#re-encrypting-stored-secrets-crypto-rewrap)).
 
 `ENVELOPE_KEY_ID` is now used: new values record it. Values written before
 this release all say `v1`; the API still decrypts them with whichever
