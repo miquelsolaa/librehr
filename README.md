@@ -53,7 +53,27 @@ Run `pnpm verify` before declaring a change complete. It checks environment exam
 
 ## Project structure
 
-`apps/web`, `apps/api`, and `apps/worker` contain the web app, HTTP API, and background jobs. Shared domain logic, database access, contracts, UI, translations, email, configuration, and test utilities live under `packages/`. Deployment files are in `infra/`; Business-only code is in `ee/`. [Architecture](ARCHITECTURE.md) describes the boundaries and the database roles.
+```text
+apps/
+  web/          Next.js web app
+  api/          HTTP API and authorization
+  worker/       Background jobs
+packages/
+  core/         Domain logic
+  db/           Database schema, migrations, and repositories
+  contracts/    Shared API schemas and types
+  time-export/  Official working-time export builder
+  ui/           Shared UI components
+  i18n/         Translations
+  emails/       Email templates
+  config/       Shared configuration
+  testing/      Test utilities and fixtures
+infra/          Deployment, Compose, and operational scripts
+docs/           Guides, decisions, and project status
+ee/             Business edition
+```
+
+[Architecture](ARCHITECTURE.md) describes the package boundaries and database roles.
 
 ## Contributing and security
 
