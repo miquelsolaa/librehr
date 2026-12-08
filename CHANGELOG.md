@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Working-week template (`ORG-001`):** Settings > Organization records the working week as hours for each weekday (quarter-hour steps, 0 to 24). The setup wizard accepts it optionally. The template is stored and shown only: no time, leave or accrual calculation reads it, and work schedules stay per employee (`docs/guides/schedules-and-coverage.md`).
+- **Audit log export (`ADM-002`):** Settings > Audit log downloads the newest 100 entries as CSV, for roles with audit read. The export and the audit list are documented in the OpenAPI document (`GET /v1/audit`, `GET /v1/audit/export`). The page has no filters yet.
 - **Active sessions (`AUTH-002`):** Settings > Security lists your signed-in sessions and ends any of them (`GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}`). Ending one is audited as `auth.session.revoke` with ids only.
 - **Invitation resend (`AUTH-005`):** `POST /v1/invitations/{id}/resend` rotates a pending invitation's link and extends it by seven days. Accepted, cancelled or expired invitations are refused with `409 INVITATION_NOT_PENDING`.
 - **Leave emails (`NOT-001`):** approvers receive an email when a leave request is submitted, and the employee receives one when it is decided. The emails carry names and dates only, never the reason or the comment. Copy is in ca, es and en.
@@ -103,7 +105,7 @@ Check every **Upgrade note** above and the matching sections of `docs/guides/upg
 - Uploaded documents move to the storage volume (`STORAGE_LOCAL_DIR`); see "Document files move to the storage volume" in the upgrading guide.
 - Take a new backup with the new `backup.sh`; archives from the old script restore without grants.
 - Run `crypto-rewrap` once after upgrading so existing webhook signing secrets are sealed (see the upgrading guide).
-- Migrations 0057 and 0058 revoke direct table access for `librehr_app`; 0070 adds `documents.idempotency_key`; 0071 adds the session list and revoke functions.
+- Migrations 0057 and 0058 revoke direct table access for `librehr_app`; 0070 adds `documents.idempotency_key`; 0071 adds the session list and revoke functions; 0072 adds the nullable `organizations.working_week` column (additive).
 
 ## Development milestones before the first release
 
