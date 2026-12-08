@@ -831,6 +831,32 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: "patch",
+  path: "/v1/org",
+  summary:
+    "Update organization name, default locale or time zone (ADM-003). Administrator sessions only; audited as org.update with the changed field names",
+  request: {
+    body: {
+      content: { "application/json": { schema: UpdateOrganizationSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Updated organization",
+      content: { "application/json": { schema: OrganizationResponseSchema } },
+    },
+    400: {
+      description: "Invalid name, locale or IANA time zone",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: administrator session required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Employees
 registry.registerPath({
   method: "get",
