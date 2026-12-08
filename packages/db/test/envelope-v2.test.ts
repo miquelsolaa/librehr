@@ -4,7 +4,6 @@ import fc from "fast-check";
 import {
   configureEnvelopeKeys,
   decryptEnvelope,
-  deriveLegacyEnvelopeKey,
   encryptEnvelope,
   EnvelopeError,
   getMasterKeyFromEnv,
@@ -156,16 +155,22 @@ describe("keyring and rotation (EMP-004)", () => {
     expect(decryptEnvelope(legacy)).toBe("12345678Z");
   });
 
-  it("reads data written under a passphrase key through a previous legacy key", () => {
-    // Older releases stretched a non-32-byte key with SHA-256.
+  it("refuses a previous passphrase key, naming only its id", () => {
+    // No passphrase is stretched into a key (CodeQL js/insufficient-password-hash).
     const passphrase = "an old passphrase that is not 32 bytes";
-    const stretched = crypto.createHash("sha256").update(passphrase).digest();
-    const legacy = encryptEnvelope("ES9121000418450200051332", stretched);
+    const legacy = encryptEnvelope("ES9121000418450200051332", oldKey);
     configureEnvelopeKeys({
       active: { id: "v2", key: b64(newKey) },
       previous: [{ id: "v1", key: passphrase }],
     });
-    expect(decryptEnvelope(legacy)).toBe("ES9121000418450200051332");
+    let msg = "";
+    try {
+      decryptEnvelope(legacy);
+    } catch (err) {
+      msg = (err as Error).message;
+    }
+    expect(msg).toContain("v1");
+    expect(msg).not.toContain(passphrase);
   });
 
   it("parses ENVELOPE_PREVIOUS_KEYS without echoing key material", () => {
@@ -199,14 +204,14 @@ describe("strict key validation (EMP-004, D9)", () => {
     expect(isStrictEnvelopeKey("x".repeat(32))).toBe(false);
   });
 
-  it("derives the same bytes as before for every strict key", () => {
+  it("returns the exact bytes of every strict key", () => {
     const raw = b64(crypto.randomBytes(32));
-    expect(parseEnvelopeKey(raw)?.equals(deriveLegacyEnvelopeKey(raw))).toBe(
+    expect(parseEnvelopeKey(raw)?.equals(Buffer.from(raw, "base64"))).toBe(
       true,
     );
   });
 
-  it("refuses a 31- or 33-byte key in production without the opt-in", () => {
+  it("refuses a 31- or 33-byte key in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     for (const len of [31, 33]) {
       configureEnvelopeKeys({
@@ -216,21 +221,16 @@ describe("strict key validation (EMP-004, D9)", () => {
     }
   });
 
-  it("keeps the legacy derivation in production only with the opt-in", () => {
-    vi.stubEnv("NODE_ENV", "production");
-    const passphrase = "an existing production passphrase";
-    configureEnvelopeKeys({
-      active: { id: "v1", key: passphrase },
-      allowLegacyDerivedKey: true,
-    });
-    expect(
-      getMasterKeyFromEnv().equals(
-        crypto.createHash("sha256").update(passphrase).digest(),
-      ),
-    ).toBe(true);
+  it("refuses a passphrase active key in every environment", () => {
+    const passphrase = "an existing passphrase that is not 32 bytes";
+    for (const nodeEnv of ["production", "development"]) {
+      vi.stubEnv("NODE_ENV", nodeEnv);
+      configureEnvelopeKeys({ active: { id: "v1", key: passphrase } });
+      expect(() => getMasterKeyFromEnv()).toThrow(/exactly 32 bytes/);
+    }
   });
 
-  it("still derives the public dev key outside production", () => {
+  it("uses the fixed public dev key outside production", () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv(
       "ENVELOPE_MASTER_KEY",
@@ -238,9 +238,10 @@ describe("strict key validation (EMP-004, D9)", () => {
     );
     expect(
       getMasterKeyFromEnv().equals(
-        deriveLegacyEnvelopeKey(
-          "ZGV2X2VudmVsb3BlX21hc3Rlcl9rZXlfZm9yX2xvY2FsX2Rldg==",
-        ),
+        crypto
+          .createHash("sha256")
+          .update("dev_envelope_master_key_for_local_dev")
+          .digest(),
       ),
     ).toBe(true);
   });

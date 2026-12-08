@@ -211,12 +211,6 @@ const RawEnvSchema = z
         return z.NEVER;
       }
     }),
-    /**
-     * Production opt-in for an ENVELOPE_MASTER_KEY that is not base64 of
-     * exactly 32 bytes: data written under such a key used a SHA-256
-     * derivation, which this keeps readable until the key is rotated.
-     */
-    ENVELOPE_LEGACY_DERIVED_KEY: booleanFlag,
     SESSION_SECRET: secret(DEV_SESSION_SECRET),
     TIME_CHAIN_KEY: secret(DEV_TIME_CHAIN_KEY),
     // ORG-001: overrides the setup token derived from SESSION_SECRET.
@@ -296,6 +290,15 @@ const RawEnvSchema = z
           "must not reuse the active ENVELOPE_KEY_ID; give the new key a new id",
       });
     }
+    // Refused here, at start-up, rather than at the first decrypt.
+    if (env.ENVELOPE_PREVIOUS_KEYS.some((k) => !isStrictEnvelopeKey(k.key))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ENVELOPE_PREVIOUS_KEYS"],
+        message:
+          "every previous key must be base64 of exactly 32 bytes (`openssl rand -base64 32`)",
+      });
+    }
     if (env.NODE_ENV !== "production") return;
     for (const key of FILE_SECRETS) {
       if (env[key] === DEV_SECRET_VALUES[key]) {
@@ -308,13 +311,12 @@ const RawEnvSchema = z
     }
     if (
       env.ENVELOPE_MASTER_KEY !== DEV_ENVELOPE_MASTER_KEY &&
-      !isStrictEnvelopeKey(env.ENVELOPE_MASTER_KEY) &&
-      !env.ENVELOPE_LEGACY_DERIVED_KEY
+      !isStrictEnvelopeKey(env.ENVELOPE_MASTER_KEY)
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["ENVELOPE_MASTER_KEY"],
-        message: `must be base64 of exactly 32 bytes (${PROD_HINT}). An install whose data was encrypted under an older key of another shape sets ENVELOPE_LEGACY_DERIVED_KEY=true until it rotates to a new key`,
+        message: `must be base64 of exactly 32 bytes (${PROD_HINT})`,
       });
     }
     if (env.LIBREHR_LICENSE_PUBLIC_KEY) {
@@ -378,7 +380,6 @@ export interface ApiEnv {
   ENVELOPE_MASTER_KEY: string;
   ENVELOPE_KEY_ID: string;
   ENVELOPE_PREVIOUS_KEYS: EnvelopeKeyInput[];
-  ENVELOPE_LEGACY_DERIVED_KEY: boolean;
   SESSION_SECRET: string;
   TIME_CHAIN_KEY: string;
   SETUP_TOKEN?: string | undefined;
@@ -455,7 +456,6 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     ENVELOPE_MASTER_KEY: parsed.ENVELOPE_MASTER_KEY,
     ENVELOPE_KEY_ID: parsed.ENVELOPE_KEY_ID,
     ENVELOPE_PREVIOUS_KEYS: parsed.ENVELOPE_PREVIOUS_KEYS,
-    ENVELOPE_LEGACY_DERIVED_KEY: parsed.ENVELOPE_LEGACY_DERIVED_KEY,
     SESSION_SECRET: parsed.SESSION_SECRET,
     TIME_CHAIN_KEY: parsed.TIME_CHAIN_KEY,
     ...(parsed.SETUP_TOKEN ? { SETUP_TOKEN: parsed.SETUP_TOKEN } : {}),

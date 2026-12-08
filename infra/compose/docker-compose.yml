@@ -58,7 +58,6 @@ services:
       # Key rotation (docs/guides/self-hosting.md#rotating-the-encryption-key).
       ENVELOPE_KEY_ID: ${ENVELOPE_KEY_ID:-v1}
       ENVELOPE_PREVIOUS_KEYS: ${ENVELOPE_PREVIOUS_KEYS:-}
-      ENVELOPE_LEGACY_DERIVED_KEY: ${ENVELOPE_LEGACY_DERIVED_KEY:-}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET (openssl rand -base64 32)}
       TIME_CHAIN_KEY: ${TIME_CHAIN_KEY:?set TIME_CHAIN_KEY (openssl rand -base64 32)}
       # Optional first-run setup token; empty derives it from SESSION_SECRET

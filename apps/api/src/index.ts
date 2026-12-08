@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import postgres from "postgres";
 import { runMigrations } from "@librehr/db/migrate";
-import { configureEnvelopeKeys, isStrictEnvelopeKey } from "@librehr/db";
+import { configureEnvelopeKeys } from "@librehr/db";
 import { loadEnv } from "./env.js";
 import { createApp } from "./app.js";
 import {
@@ -29,7 +29,6 @@ async function bootstrap() {
   configureEnvelopeKeys({
     active: { id: env.ENVELOPE_KEY_ID, key: env.ENVELOPE_MASTER_KEY },
     previous: env.ENVELOPE_PREVIOUS_KEYS,
-    allowLegacyDerivedKey: env.ENVELOPE_LEGACY_DERIVED_KEY,
   });
 
   logger.info({
@@ -37,16 +36,6 @@ async function bootstrap() {
     env: env.NODE_ENV,
     port: env.PORT,
   });
-  if (
-    env.NODE_ENV === "production" &&
-    !isStrictEnvelopeKey(env.ENVELOPE_MASTER_KEY)
-  ) {
-    // Only reachable with ENVELOPE_LEGACY_DERIVED_KEY=true (env.ts refuses
-    // otherwise). Never log the key itself.
-    logger.warn({
-      msg: "ENVELOPE_MASTER_KEY is not base64 of exactly 32 bytes; running in legacy derived-key mode. Rotate to a new key (docs/guides/self-hosting.md, key rotation).",
-    });
-  }
 
   // 1. Run migrations automatically with advisory lock
   try {

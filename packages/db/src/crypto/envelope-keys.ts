@@ -18,8 +18,6 @@ export interface EnvelopeKeyConfig {
   active: EnvelopeKeyInput;
   /** Decrypt-only keys kept after a rotation until every value is rewrapped. */
   previous?: readonly EnvelopeKeyInput[] | undefined;
-  /** Production only: accept an active key that is not exactly 32 bytes. */
-  allowLegacyDerivedKey?: boolean | undefined;
 }
 
 /** Key ids are labels stored in every payload: short and free of separators. */
@@ -36,15 +34,17 @@ function isDevMasterKey(envKey: string): boolean {
   );
 }
 
-function isEnabledFlag(value: string | undefined): boolean {
-  const v = value?.trim().toLowerCase();
-  return v === "true" || v === "1";
+/**
+ * The public development key. It is fixed bytes derived from a public constant
+ * and never from an operator's value: a passphrase is not stretched into a key.
+ */
+function devMasterKey(): Buffer {
+  return crypto.createHash("sha256").update(DEV_MASTER_KEY_SEED).digest();
 }
 
 /**
- * Parses a key that is base64 of exactly 32 bytes, or returns null. The bytes
- * equal what {@link deriveLegacyEnvelopeKey} gives for the same value, so data
- * written before strict parsing existed still decrypts.
+ * Parses a key that is base64 of exactly 32 bytes, or returns null. Every
+ * envelope key must pass this check; there is no passphrase derivation.
  *
  * @example
  * parseEnvelopeKey(crypto.randomBytes(32).toString("base64")); // Buffer(32)
@@ -62,28 +62,11 @@ export function isStrictEnvelopeKey(value: string): boolean {
 }
 
 /**
- * The key derivation of releases before strict parsing: base64 or UTF-8 when
- * either gives 32 bytes, otherwise SHA-256 of the value. Kept so data written
- * under a passphrase stays readable; only decrypt-only (previous) keys, the
- * development key and an explicit production opt-in use it.
- *
- * @example
- * deriveLegacyEnvelopeKey("correct horse battery staple").length; // 32
- */
-export function deriveLegacyEnvelopeKey(value: string): Buffer {
-  const b64Buf = Buffer.from(value, "base64");
-  if (b64Buf.length === KEY_LENGTH) return b64Buf;
-  const utf8Buf = Buffer.from(value, "utf-8");
-  if (utf8Buf.length === KEY_LENGTH) return utf8Buf;
-  return crypto.createHash("sha256").update(value).digest();
-}
-
-/**
  * Parses `ENVELOPE_PREVIOUS_KEYS`: comma-separated `id:key` pairs. Throws on a
  * malformed list; the message never contains key material.
  *
  * @example
- * parseEnvelopePreviousKeys("v1:<base64 key>,v0:<old passphrase>");
+ * parseEnvelopePreviousKeys("v1:<base64 key>,v0:<base64 key>");
  */
 export function parseEnvelopePreviousKeys(value: string): EnvelopeKeyInput[] {
   const keys: EnvelopeKeyInput[] = [];
@@ -115,14 +98,13 @@ let configuredKeys: EnvelopeKeyConfig | undefined;
  * Hands the resolved keys to the crypto layer. Call once at startup with the
  * values from the validated environment. Without it (tests, scripts) the keys
  * come from `process.env`. A public development active key is ignored here so
- * development keeps deriving the same key it always has; production rejects
- * it in {@link getMasterKeyFromEnv}.
+ * development keeps using the fixed development key; production rejects it in
+ * {@link getMasterKeyFromEnv}.
  *
  * @example
  * configureEnvelopeKeys({
  *   active: { id: env.ENVELOPE_KEY_ID, key: env.ENVELOPE_MASTER_KEY },
  *   previous: env.ENVELOPE_PREVIOUS_KEYS,
- *   allowLegacyDerivedKey: env.ENVELOPE_LEGACY_DERIVED_KEY,
  * });
  */
 export function configureEnvelopeKeys(
@@ -141,7 +123,6 @@ export interface EnvelopeKeyring {
 function activeKeySource(): {
   id: string;
   raw: string | undefined;
-  allowLegacy: boolean;
 } {
   const configured = configuredKeys?.active;
   const raw =
@@ -153,15 +134,12 @@ function activeKeySource(): {
       configured?.id ??
       (process.env["ENVELOPE_KEY_ID"] || DEFAULT_ENVELOPE_KEY_ID),
     raw,
-    allowLegacy:
-      configuredKeys?.allowLegacyDerivedKey ??
-      isEnabledFlag(process.env["ENVELOPE_LEGACY_DERIVED_KEY"]),
   };
 }
 
 /** The active instance key, validated for the current environment. */
 export function getMasterKeyFromEnv(): Buffer {
-  const { raw, allowLegacy } = activeKeySource();
+  const { raw } = activeKeySource();
   const production = process.env["NODE_ENV"] === "production";
   if (production && (!raw || isDevMasterKey(raw))) {
     // The dev key is public; encrypting real data with it is equivalent to plaintext.
@@ -169,18 +147,14 @@ export function getMasterKeyFromEnv(): Buffer {
       "ENVELOPE_MASTER_KEY is missing or uses the public development key; set a unique key in production (e.g. `openssl rand -base64 32`)",
     );
   }
-  if (raw) {
-    const strict = parseEnvelopeKey(raw);
-    if (strict) return strict;
-    if (production && !allowLegacy) {
-      throw new Error(
-        "ENVELOPE_MASTER_KEY must be base64 of exactly 32 bytes (`openssl rand -base64 32`); set ENVELOPE_LEGACY_DERIVED_KEY=true only to keep reading data written under an older passphrase key, then rotate",
-      );
-    }
-    return deriveLegacyEnvelopeKey(raw);
+  if (!raw || isDevMasterKey(raw)) return devMasterKey();
+  const key = parseEnvelopeKey(raw);
+  if (!key) {
+    throw new Error(
+      "ENVELOPE_MASTER_KEY must be base64 of exactly 32 bytes (`openssl rand -base64 32`)",
+    );
   }
-  // Standard fallback for test / dev environment (exactly 32 bytes)
-  return crypto.createHash("sha256").update(DEV_MASTER_KEY_SEED).digest();
+  return key;
 }
 
 /** The configured keys by id, validated for the current environment. */
@@ -191,9 +165,16 @@ export function getEnvelopeKeyring(): EnvelopeKeyring {
     ? (configuredKeys.previous ?? [])
     : parseEnvelopePreviousKeys(process.env["ENVELOPE_PREVIOUS_KEYS"] ?? "");
   const byId = new Map<string, Buffer>();
-  // Previous keys may be passphrases: they only decrypt, so the legacy
-  // derivation is allowed for them in every environment.
-  for (const k of previous) byId.set(k.id, deriveLegacyEnvelopeKey(k.key));
+  for (const k of previous) {
+    // Named by id only: the message must never carry key material.
+    const key = parseEnvelopeKey(k.key);
+    if (!key) {
+      throw new Error(
+        `previous envelope key ${k.id} must be base64 of exactly 32 bytes`,
+      );
+    }
+    byId.set(k.id, key);
+  }
   byId.set(activeId, active);
   return { activeId, active, byId };
 }

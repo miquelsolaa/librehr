@@ -17,7 +17,7 @@ const strongProdEnv = {
 };
 
 // A passphrase-style key: long enough for the 32-character rule, but not
-// base64 of 32 bytes, so older releases stretched it with SHA-256.
+// base64 of 32 bytes. Such keys are refused everywhere (no derivation).
 const PASSPHRASE_KEY = "an-older-production-passphrase-key-0123";
 
 function errorMessage(fn: () => unknown): string {
@@ -30,11 +30,10 @@ function errorMessage(fn: () => unknown): string {
 }
 
 describe("loadEnv envelope keys (EMP-004, DOC-004)", () => {
-  it("defaults to key id v1, no previous keys and no legacy mode", () => {
+  it("defaults to key id v1 and no previous keys", () => {
     const env = loadEnv(strongProdEnv);
     expect(env.ENVELOPE_KEY_ID).toBe("v1");
     expect(env.ENVELOPE_PREVIOUS_KEYS).toEqual([]);
-    expect(env.ENVELOPE_LEGACY_DERIVED_KEY).toBe(false);
   });
 
   it("refuses a production key that is not base64 of 32 bytes, without echoing it", () => {
@@ -47,21 +46,26 @@ describe("loadEnv envelope keys (EMP-004, DOC-004)", () => {
         loadEnv({ ...strongProdEnv, ENVELOPE_MASTER_KEY: key }),
       );
       expect(msg).toContain("ENVELOPE_MASTER_KEY");
-      expect(msg).toContain("ENVELOPE_LEGACY_DERIVED_KEY");
+      expect(msg).toContain("exactly 32 bytes");
       expect(msg).not.toContain(key);
     }
   });
 
-  it("accepts a legacy production key only with the explicit opt-in", () => {
-    const env = loadEnv({
-      ...strongProdEnv,
-      ENVELOPE_MASTER_KEY: PASSPHRASE_KEY,
-      ENVELOPE_LEGACY_DERIVED_KEY: "true",
-    });
-    expect(env.ENVELOPE_LEGACY_DERIVED_KEY).toBe(true);
+  it("no longer reads the removed ENVELOPE_LEGACY_DERIVED_KEY opt-in", () => {
+    // A former opt-in cannot re-admit a passphrase key in production.
+    const msg = errorMessage(() =>
+      loadEnv({
+        ...strongProdEnv,
+        ENVELOPE_MASTER_KEY: PASSPHRASE_KEY,
+        ENVELOPE_LEGACY_DERIVED_KEY: "true",
+      }),
+    );
+    expect(msg).toContain("ENVELOPE_MASTER_KEY");
+    expect(msg).not.toContain(PASSPHRASE_KEY);
   });
 
-  it("keeps accepting any 32+ character key outside production", () => {
+  it("does not refuse a non-32-byte key at load outside production", () => {
+    // The runtime refuses it instead (envelope-keys: getMasterKeyFromEnv).
     const env = loadEnv({
       NODE_ENV: "development",
       ENVELOPE_MASTER_KEY: PASSPHRASE_KEY,
@@ -71,16 +75,28 @@ describe("loadEnv envelope keys (EMP-004, DOC-004)", () => {
 
   it("parses ENVELOPE_KEY_ID and ENVELOPE_PREVIOUS_KEYS", () => {
     const old = crypto.randomBytes(32).toString("base64");
+    const older = crypto.randomBytes(32).toString("base64");
     const env = loadEnv({
       ...strongProdEnv,
       ENVELOPE_KEY_ID: "v2",
-      ENVELOPE_PREVIOUS_KEYS: `v1:${old},v0:${PASSPHRASE_KEY}`,
+      ENVELOPE_PREVIOUS_KEYS: `v1:${old},v0:${older}`,
     });
     expect(env.ENVELOPE_KEY_ID).toBe("v2");
     expect(env.ENVELOPE_PREVIOUS_KEYS).toEqual([
       { id: "v1", key: old },
-      { id: "v0", key: PASSPHRASE_KEY },
+      { id: "v0", key: older },
     ]);
+  });
+
+  it("refuses a previous key that is not base64 of 32 bytes, without echoing it", () => {
+    const msg = errorMessage(() =>
+      loadEnv({
+        ...strongProdEnv,
+        ENVELOPE_PREVIOUS_KEYS: `v0:${PASSPHRASE_KEY}`,
+      }),
+    );
+    expect(msg).toContain("ENVELOPE_PREVIOUS_KEYS");
+    expect(msg).not.toContain(PASSPHRASE_KEY);
   });
 
   it("rejects a malformed previous-key list without echoing it", () => {
@@ -95,11 +111,12 @@ describe("loadEnv envelope keys (EMP-004, DOC-004)", () => {
   });
 
   it("rejects a previous key that reuses the active key id", () => {
+    const old = crypto.randomBytes(32).toString("base64");
     const msg = errorMessage(() =>
       loadEnv({
         ...strongProdEnv,
         ENVELOPE_KEY_ID: "v1",
-        ENVELOPE_PREVIOUS_KEYS: `v1:${PASSPHRASE_KEY}`,
+        ENVELOPE_PREVIOUS_KEYS: `v1:${old}`,
       }),
     );
     expect(msg).toContain("ENVELOPE_PREVIOUS_KEYS");
