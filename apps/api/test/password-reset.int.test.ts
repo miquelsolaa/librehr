@@ -283,7 +283,10 @@ describe("password reset (AUTH-001)", () => {
         SELECT p.proname AS name FROM pg_proc p
         WHERE p.proname LIKE 'librehr_auth_%'
           AND has_function_privilege('librehr_app', p.oid, 'EXECUTE')
-          AND NOT ('text'::regtype = ANY (p.proargtypes::regtype[]))`;
+          AND NOT ('text'::regtype = ANY (p.proargtypes::regtype[]))
+          -- Revokes sessions only inside the caller's own organization
+          -- (app.current_org, 0057) and returns a count, not a mapping.
+          AND p.proname <> 'librehr_auth_revoke_organization_sessions'`;
       expect(exposed).toEqual([]);
       const [row] = await db.appSql<{ userId: string | null }[]>`
         SELECT librehr_auth_reset_password(

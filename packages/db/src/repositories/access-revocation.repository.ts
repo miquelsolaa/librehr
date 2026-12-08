@@ -39,11 +39,11 @@ export class AccessRevocationRepository {
 
     // Sessions without an organization resolve the default membership, which
     // may be this one, so they go too.
-    const sessions = await tx`
-      DELETE FROM sessions
-      WHERE user_id = ${target.userId}
-        AND (organization_id = ${target.organizationId} OR organization_id IS NULL)
-    `;
+    // TEN-1 (D-10): sessions are deleted through the function, not directly.
+    const [revokedSessions] = await tx<{ n: number }[]>`
+      SELECT public.librehr_auth_revoke_organization_sessions(
+        ${target.userId}::uuid, ${target.organizationId}::uuid) AS n`;
+    const sessions = { count: revokedSessions?.n ?? 0 };
     const tokens = await tx`
       DELETE FROM personal_access_tokens
       WHERE user_id = ${target.userId}

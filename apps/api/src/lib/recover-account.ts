@@ -21,7 +21,8 @@ export async function recoverAccount(
     >`UPDATE users SET password_hash = ${passwordHash}, updated_at = now() WHERE email = ${data.email} RETURNING id`;
     const account = rows[0];
     if (!account) return false;
-    await tx`DELETE FROM sessions WHERE user_id = ${account.id}`;
+    // TEN-1 (D-10): sessions are deleted through the function, not directly.
+    await tx`SELECT public.librehr_auth_revoke_user_sessions(${account.id}::uuid, NULL::text)`;
     await tx`UPDATE password_reset_tokens SET used_at = now()
       WHERE user_id = ${account.id} AND used_at IS NULL`;
     const revoked = await tx<{ id: string; organization_id: string }[]>`

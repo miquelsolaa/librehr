@@ -95,21 +95,20 @@ export class BetterAuthAdapter implements AuthPort {
 
     // Take the account lock before inserting. If an email confirmation
     // just won that lock, the old password login address no longer matches.
-    const inserted = await this.sql`
-      INSERT INTO sessions (user_id, token, expires_at, organization_id, auth_method)
-      SELECT u.id, ${hashBearerToken(token)}, ${expiresAt}, ${user.organizationId ?? null}, ${authMethod}
-      FROM users u
-      WHERE u.id = ${user.id}
-        AND (${authMethod} = 'sso' OR (u.email = ${user.email}
-          AND u.password_hash = ${user.passwordHash ?? null}))
-        AND (
-          (NOT COALESCE(u.two_factor_enabled, false) AND ${options.verifiedTwoFactorSecret ?? null}::text IS NULL)
-          OR (u.two_factor_enabled AND ${options.verifiedTwoFactorSecret ?? null}::text IS NOT NULL
-              AND u.two_factor_secret = ${options.verifiedTwoFactorSecret ?? null})
-        )
-      FOR SHARE OF u
-    `;
-    if (inserted.count !== 1) return null;
+    // TEN-1 (D-10): sessions are written only through the function, which
+    // holds the same predicate and the same account lock as before.
+    const [created] = await this.sql<{ created: number }[]>`
+      SELECT public.librehr_auth_create_session(
+        ${user.id}::uuid,
+        ${user.email},
+        ${user.passwordHash ?? null}::text,
+        ${hashBearerToken(token)},
+        ${expiresAt}::timestamptz,
+        ${user.organizationId ?? null}::uuid,
+        ${authMethod}::text,
+        ${options.verifiedTwoFactorSecret ?? null}::text
+      ) AS created`;
+    if (created?.created !== 1) return null;
 
     // Picks the pinned org (or the default membership), refusing memberships
     // of terminated employees (EMP-007) and, for password sessions while
@@ -213,7 +212,6 @@ export class BetterAuthAdapter implements AuthPort {
   }
 
   async revokeSession(token: string): Promise<void> {
-    await this
-      .sql`DELETE FROM sessions WHERE token = ${hashBearerToken(token)}`;
+    await this.sql`SELECT public.librehr_auth_delete_session(${hashBearerToken(token)}::text)`;
   }
 }

@@ -71,12 +71,11 @@ export function createTokenRoutes(sql: Sql) {
         // revokes credentials. After getting our shared lock, re-read the
         // initiating session in a new statement before issuing a PAT.
         await tx`SELECT id FROM users WHERE id = ${user.id} FOR KEY SHARE`;
-        const [live] = await tx`
-          SELECT id FROM sessions
-          WHERE user_id = ${user.id} AND token = ${hashBearerToken(session.token)}
-            AND expires_at > now()
-          FOR KEY SHARE`;
-        if (!live) throw new UnauthorizedError();
+        // TEN-1 (D-10): the function takes the same row lock on the session.
+        const [live] = await tx<{ live: boolean }[]>`
+          SELECT public.librehr_auth_session_is_live(
+            ${user.id}::uuid, ${hashBearerToken(session.token)}::text) AS live`;
+        if (!live?.live) throw new UnauthorizedError();
 
         const created = await tokenRepo.createToken(tx, {
           userId: user.id,

@@ -203,12 +203,10 @@ export class UserRepository {
   ): Promise<number> {
     const keepHash =
       keepToken === undefined ? null : hashBearerToken(keepToken);
-    const result = await tx`
-      DELETE FROM sessions
-      WHERE user_id = ${userId}
-        AND (${keepHash}::text IS NULL OR token <> ${keepHash})
-    `;
-    return result.count;
+    // TEN-1 (D-10): sessions are deleted through the function, not directly.
+    const [row] = await tx<{ n: number }[]>`
+      SELECT public.librehr_auth_revoke_user_sessions(${userId}::uuid, ${keepHash}::text) AS n`;
+    return row?.n ?? 0;
   }
 
   /**
