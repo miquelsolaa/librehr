@@ -66,6 +66,7 @@ import {
   UpdateOrgGroupRequestSchema,
   OrgGroupKindSchema,
 } from "../src/org-groups.js";
+import { ListAuditLogQuerySchema } from "../src/audit.js";
 import {
   EmployeeMembershipSchema,
   CreateEmployeeMembershipRequestSchema,
@@ -830,6 +831,32 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: "patch",
+  path: "/v1/org",
+  summary:
+    "Update organization name, default locale or time zone (ADM-003). Administrator sessions only; audited as org.update with the changed field names",
+  request: {
+    body: {
+      content: { "application/json": { schema: UpdateOrganizationSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Updated organization",
+      content: { "application/json": { schema: OrganizationResponseSchema } },
+    },
+    400: {
+      description: "Invalid name, locale or IANA time zone",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: administrator session required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Employees
 registry.registerPath({
   method: "get",
@@ -899,6 +926,28 @@ registry.registerPath({
     404: {
       description:
         "The department, manager or location is not in this organization (DEPARTMENT_NOT_FOUND, MANAGER_NOT_FOUND, LOCATION_NOT_FOUND); a foreign id gets the same response as an unknown one",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/employees/export",
+  summary:
+    "Download the employee directory as CSV with the same filters as GET /v1/employees (EMP-001). Organization- and reports-scoped readers only; audited as employee.directory_export",
+  request: { query: ListEmployeesQuerySchema },
+  responses: {
+    200: {
+      description: "Directory CSV (directory fields only)",
+      content: { "text/csv": { schema: z.string() } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden for this role",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -2779,6 +2828,28 @@ registry.registerPath({
     },
   },
 });
+registry.registerPath({
+  method: "get",
+  path: "/v1/audit/export",
+  summary:
+    "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
+  request: { query: ListAuditLogQuerySchema },
+  responses: {
+    200: {
+      description: "Audit log CSV",
+      content: { "text/csv": { schema: z.string() } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: requires audit.read (admin or auditor)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 registry.registerPath({
   method: "get",
   path: "/v1/reports/headcount/export",

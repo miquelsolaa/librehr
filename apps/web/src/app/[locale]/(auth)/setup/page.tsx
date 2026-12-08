@@ -9,6 +9,17 @@ import { Button, Input } from "@librehr/ui";
 import { apiClient } from "../../../../lib/api-client.js";
 import { SetupTokenField } from "@/components/setup-token-field";
 
+/** ORG-001: common zones offered in the wizard; the API accepts any IANA name. */
+const TIME_ZONES = [
+  "Europe/Madrid",
+  "Atlantic/Canary",
+  "Europe/Lisbon",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "UTC",
+];
+
 export default function SetupWizardPage() {
   const params = useParams();
   const router = useRouter();
@@ -423,6 +434,31 @@ export default function SetupWizardPage() {
                 ))}
               </select>
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="org-timezone"
+              className="text-xs font-medium text-foreground"
+            >
+              {t("timezone")}
+            </label>
+            <select
+              id="org-timezone"
+              aria-describedby="org-timezone-help"
+              className="flex h-10 w-full rounded-input border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
+              value={formData.timezone}
+              onChange={(e) => updateField("timezone", e.target.value)}
+            >
+              {TIME_ZONES.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </select>
+            <p id="org-timezone-help" className="text-xs text-muted-foreground">
+              {t("timezoneHelp")}
+            </p>
           </div>
 
           <div className="pt-4 flex justify-between">

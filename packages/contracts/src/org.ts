@@ -11,10 +11,33 @@ export const OrganizationResponseSchema = z.object({
 });
 export type OrganizationResponse = z.infer<typeof OrganizationResponseSchema>;
 
+/**
+ * ORG-001: true for an IANA zone name such as Europe/Madrid or UTC. Offsets
+ * such as "+01:00" are valid for Intl but are not IANA names, so the shape is
+ * checked first and Intl then confirms the runtime knows the zone.
+ */
+export function isIanaTimeZone(value: string): boolean {
+  if (!/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/.test(value))
+    return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const IanaTimeZoneSchema = z
+  .string()
+  .refine(
+    isIanaTimeZone,
+    "Time zone must be an IANA name, for example Europe/Madrid",
+  );
+
 export const UpdateOrganizationSchema = z.object({
-  name: z.string().min(2).optional(),
+  name: z.string().trim().min(2).max(120).optional(),
   defaultLocale: z.enum(["ca", "es", "en"]).optional(),
-  timezone: z.string().optional(),
+  timezone: IanaTimeZoneSchema.optional(),
 });
 export type UpdateOrganization = z.infer<typeof UpdateOrganizationSchema>;
 
@@ -117,7 +140,7 @@ export const SetupWizardRequestSchema = z.object({
   adminEmail: z.string().email("Valid admin email is required"),
   adminPassword: z.string().min(8, "Password must have at least 8 characters"),
   defaultLocale: z.enum(["ca", "es", "en"]).default("es"),
-  timezone: z.string().default("Europe/Madrid"),
+  timezone: IanaTimeZoneSchema.default("Europe/Madrid"),
   legalEntityName: z.string().min(2, "Legal entity name is required"),
   legalEntityCif: z.string().min(8, "Valid CIF is required"),
   locationName: z.string().min(2, "Location name is required"),

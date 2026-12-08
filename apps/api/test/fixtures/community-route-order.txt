@@ -52,6 +52,10 @@ POST /v1/me/email/confirm
 POST /v1/me/email/confirm
 GET /v1/org
 GET /v1/org
+PATCH /v1/org
+PATCH /v1/org
+GET /v1/employees/export
+GET /v1/employees/export
 GET /v1/employees
 GET /v1/employees
 POST /v1/employees
@@ -127,6 +131,8 @@ POST /v1/org/setup-wizard
 POST /v1/org/setup-wizard
 GET /v1/audit
 GET /v1/audit
+GET /v1/audit/export
+GET /v1/audit/export
 GET /v1/leave/types
 GET /v1/leave/types
 POST /v1/leave/types

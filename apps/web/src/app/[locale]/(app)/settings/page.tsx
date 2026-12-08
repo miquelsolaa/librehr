@@ -21,6 +21,7 @@ import {
 import { Badge } from "@librehr/ui";
 
 import { PageHeader } from "@librehr/ui";
+import { OrganizationSettingsForm } from "./organization-settings-form";
 export default function SettingsPage() {
   const params = useParams();
   const locale = (params?.["locale"] as string) ?? "es";
@@ -116,6 +117,8 @@ export default function SettingsPage() {
         title={tNav("settings")}
         description={t("settingsDescription")}
       />
+
+      <OrganizationSettingsForm />
 
       <div className="grid gap-4 sm:grid-cols-2">
         {settingsCards.map((card) => (
