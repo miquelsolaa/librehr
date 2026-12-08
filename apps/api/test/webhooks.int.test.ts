@@ -18,6 +18,7 @@ import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import { runMigrations } from "@librehr/db/migrate";
 import type { AuthUser, ProblemDetails, WebhookItem } from "@librehr/contracts";
+import { verifyWebhookSignature } from "@librehr/core";
 import { createApp } from "../src/app.js";
 import type { AuthPort, AuthSession } from "../src/ports/auth.js";
 import type { OutboundSender } from "../src/lib/outbound-request.js";
@@ -80,6 +81,7 @@ describe("Outbound Webhooks API (ADM-006)", () => {
   };
   const authPort = new MockAuthPort();
   let createdId = "";
+  let createdSecret = "";
 
   // No real DNS in tests: a fixed table stands in for the resolver.
   const dnsTable: Record<string, string[]> = {
@@ -178,6 +180,7 @@ describe("Outbound Webhooks API (ADM-006)", () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as WebhookItem;
     createdId = body.id;
+    createdSecret = body.secret ?? "";
     expect(body.name).toBe("Slack Notifications");
     expect(body.organizationId).toBe(orgId);
     expect(body.secret).toMatch(/^whsec_/);
@@ -227,6 +230,26 @@ describe("Outbound Webhooks API (ADM-006)", () => {
       { last_delivery_status: number | null }[]
     >`SELECT last_delivery_status FROM webhooks WHERE id = ${createdId}`;
     expect(row?.last_delivery_status).toBe(200);
+  });
+
+  // SEC-5 (D-7): the signing secret is sealed at rest, and a delivery signed
+  // with it still verifies under the secret the admin was shown once.
+  it("stores the signing secret sealed and still signs deliveries", async () => {
+    const [stored] = await db.adminSql<{ secret: string }[]>`
+      SELECT secret FROM webhooks WHERE id = ${createdId}`;
+    const raw = stored?.secret ?? "";
+    expect(raw).not.toContain("whsec_");
+    expect(raw).not.toContain(createdSecret);
+    expect((JSON.parse(raw) as { v?: number }).v).toBe(2);
+
+    sendWebhook.mockResolvedValue({ status: 200 });
+    const res = await call("POST", `/v1/webhooks/${createdId}/test`, admin);
+    expect(res.status).toBe(200);
+    const sent = sendWebhook.mock.calls[0]?.[1];
+    const header = sent?.headers["X-LibreHR-Signature-256"] ?? "";
+    const body = sent?.body ?? "";
+    expect(verifyWebhookSignature(body, header, createdSecret)).toBe(true);
+    expect(verifyWebhookSignature(body, header, "whsec_wrong")).toBe(false);
   });
 
   it("never returns the signing secret when listing", async () => {

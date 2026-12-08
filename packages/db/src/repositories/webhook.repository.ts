@@ -1,5 +1,31 @@
+import { randomUUID } from "node:crypto";
 import type { TenantTx } from "../with-tenant.js";
+import {
+  openColumn,
+  sealColumn,
+  storedEnvelopeVersion,
+  type EncryptedColumnRef,
+} from "../crypto/encrypted-columns.js";
 import { jsonStringArray } from "./json-array.js";
+
+/**
+ * The HMAC signing secret is envelope-sealed like TOTP secrets (SEC-5, D-7),
+ * bound to its row and organization. A row written before D-7 holds the
+ * plaintext secret; reads accept it, and the crypto-rewrap pass seals it.
+ */
+function secretRef(organizationId: string, rowId: string): EncryptedColumnRef {
+  return { table: "webhooks", column: "secret", organizationId, rowId };
+}
+
+function revealSecret(row: {
+  id: string;
+  organizationId: string;
+  secret: string;
+}): string {
+  return storedEnvelopeVersion(row.secret) === null
+    ? row.secret
+    : openColumn(row.secret, secretRef(row.organizationId, row.id));
+}
 
 export interface WebhookRow {
   id: string;
@@ -65,6 +91,7 @@ export class WebhookRepository {
     if (!row) return null;
     return {
       ...row,
+      secret: revealSecret(row),
       events: parseEvents(row.events),
     };
   }
@@ -80,17 +107,22 @@ export class WebhookRepository {
     },
   ): Promise<WebhookRow> {
     const enabled = data.enabled ?? true;
+    // The id is chosen here because the envelope is bound to it.
+    const id = randomUUID();
+    const organizationId = tx.__tenantContext.organizationId;
     const rows = await tx<WebhookRow[]>`
       INSERT INTO webhooks (
+        id,
         name,
         url,
         secret,
         events,
         enabled
       ) VALUES (
+        ${id},
         ${data.name},
         ${data.url},
-        ${data.secret},
+        ${sealColumn(data.secret, secretRef(organizationId, id))},
         ${tx.json(data.events)},
         ${enabled}
       )
@@ -110,6 +142,7 @@ export class WebhookRepository {
     const row = rows[0]!;
     return {
       ...row,
+      secret: data.secret,
       events: parseEvents(row.events),
     };
   }
@@ -140,7 +173,7 @@ export class WebhookRepository {
       SET
         name = ${name},
         url = ${url},
-        secret = ${secret},
+        secret = ${sealColumn(secret, secretRef(existing.organizationId, id))},
         events = ${tx.json(events)},
         enabled = ${enabled},
         updated_at = now()
@@ -162,6 +195,7 @@ export class WebhookRepository {
     if (!row) return null;
     return {
       ...row,
+      secret,
       events: parseEvents(row.events),
     };
   }
