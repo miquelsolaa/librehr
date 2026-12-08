@@ -1,3 +1,5 @@
+![LibreHR — Open-Source HRIS for European SMBs](docs/images/banner.png)
+
 # LibreHR
 
 LibreHR is a self-hostable human resources information system for European small and medium-sized organizations, starting with Spain and Catalonia. The Community edition is open source under AGPL-3.0-or-later; the optional Business edition lives in [`ee/`](ee/README.md).
