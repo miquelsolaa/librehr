@@ -123,6 +123,34 @@ export class AuditRepository {
     return row ? { ...row, metadata: parseMetadata(row.metadata) } : null;
   }
 
+  /**
+   * Entries whose subject is the given employee record or user account. Only
+   * the entries' own subject is matched: entries about other people that
+   * merely name this person in their details are not returned here.
+   */
+  async listAboutSubject(
+    tx: TenantTx,
+    subject: { employeeId: string; userId: string | null },
+  ): Promise<AuditLogRow[]> {
+    const rows = await tx<AuditLogRow[]>`
+      SELECT id, organization_id as "organizationId", actor_id as "actorId",
+             action, resource_type as "resourceType", resource_id as "resourceId",
+             metadata, created_at as "createdAt"
+      FROM audit_log
+      WHERE organization_id = ${tx.__tenantContext.organizationId}
+        AND (
+          (resource_type = 'employee' AND resource_id = ${subject.employeeId})
+          OR (${subject.userId}::uuid IS NOT NULL
+              AND resource_type = 'user' AND resource_id = ${subject.userId})
+        )
+      ORDER BY created_at ASC, id ASC
+    `;
+    return rows.map((r) => ({
+      ...r,
+      metadata: parseMetadata(r.metadata),
+    }));
+  }
+
   async list(
     tx: TenantTx,
     filters: ListAuditLogFilters = {},

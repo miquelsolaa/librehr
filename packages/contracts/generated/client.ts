@@ -69,12 +69,14 @@ import type {
   InvitationDetails,
   AcceptInvitationRequest,
   AcceptInvitationResponse,
+  ResendInvitationResponse,
 } from '../src/invitations.js';
 import type {
   Auditor,
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
+import type { AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -174,6 +176,7 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
+import type { ListSessionsResponse } from '../src/sessions.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -465,6 +468,12 @@ export class LibreHrApiClient {
     return this.request<InvitationResponse>('/v1/invitations', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async resendInvitation(id: string): Promise<ResendInvitationResponse> {
+    return this.request<ResendInvitationResponse>(`/v1/invitations/${id}/resend`, {
+      method: 'POST',
     });
   }
 
@@ -891,6 +900,15 @@ export class LibreHrApiClient {
     });
   }
 
+  // Retries with the same key return the document it created (see the route).
+  async uploadDocumentWithKey(data: CreateDocumentRequest, idempotencyKey: string): Promise<DocumentItem> {
+    return this.request<DocumentItem>('/v1/documents', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(data),
+    });
+  }
+
   async downloadDocument(id: string): Promise<DocumentDownload> {
     return this.request(`/v1/documents/${id}/download`);
   }
@@ -1015,6 +1033,17 @@ export class LibreHrApiClient {
 
   async revokeToken(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(`/v1/tokens/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Sessions (AUTH-002)
+  async listSessions(): Promise<ListSessionsResponse> {
+    return this.request<ListSessionsResponse>('/v1/auth/sessions');
+  }
+
+  async revokeSession(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/v1/auth/sessions/${id}`, {
       method: 'DELETE',
     });
   }
@@ -1182,6 +1211,17 @@ export class LibreHrApiClient {
     return this.request<{ success: boolean }>(`/v1/documents/templates/${templateId}`, {
       method: 'DELETE',
     });
+  }
+
+  // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<AuditLogListResponse>(`/v1/audit?${params}`);
+  }
+
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<string>(`/v1/audit/export?${params}`, undefined, true);
   }
 
   // Webhooks (ADM-006)

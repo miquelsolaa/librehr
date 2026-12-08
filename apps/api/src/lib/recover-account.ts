@@ -16,16 +16,13 @@ export async function recoverAccount(
   const data = input.parse({ email, password });
   const passwordHash = await hashPassword(data.password);
   return sql.begin(async (tx) => {
-    const rows = await tx<
-      { id: string }[]
-    >`UPDATE users SET password_hash = ${passwordHash}, updated_at = now() WHERE email = ${data.email} RETURNING id`;
-    const account = rows[0];
-    if (!account) return false;
-    await tx`DELETE FROM sessions WHERE user_id = ${account.id}`;
-    await tx`UPDATE password_reset_tokens SET used_at = now()
-      WHERE user_id = ${account.id} AND used_at IS NULL`;
+    // TEN-1 (D-10): the password change, the session and reset-link
+    // revocation run in one function (migration 0058).
+    const [account] = await tx<{ userId: string | null }[]>`
+      SELECT public.librehr_auth_recover_account(${data.email}, ${passwordHash}) AS "userId"`;
+    if (!account?.userId) return false;
     const revoked = await tx<{ id: string; organization_id: string }[]>`
-      SELECT id, organization_id FROM librehr_revoke_user_tokens(${account.id}::uuid)`;
+      SELECT id, organization_id FROM librehr_revoke_user_tokens(${account.userId}::uuid)`;
     for (const token of revoked) {
       await tx`SELECT set_config('app.current_org', ${token.organization_id}, true)`;
       await tx`INSERT INTO audit_log

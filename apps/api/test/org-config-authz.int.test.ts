@@ -12,6 +12,8 @@ import {
 // isolation verified by tests". Runs on the RLS-bound librehr_app pool.
 
 const unknownFieldId = randomUUID();
+const crossTenantFieldCode = `cross_${randomUUID().slice(0, 8)}`;
+const crossTenantTemplateName = `Cross tenant ${randomUUID().slice(0, 8)}`;
 
 describe("org configuration authorization matrix", () => {
   let ctx: TwoTenantContext;
@@ -234,8 +236,30 @@ describe("org configuration authorization matrix", () => {
         assert: (body, c) =>
           expect(body).toMatchObject({ organizationId: c.a.orgId }),
       },
-      // The body references no other row, so there is no foreign id to send.
-      crossTenant: [],
+      // The body references no other row, so no foreign row id can resolve.
+      // The only cross-tenant input is an organization id: it must be ignored
+      // and the definition must land in tenant A, never in tenant B.
+      crossTenant: [
+        {
+          label: "organization id of tenant B in the body is ignored",
+          request: (c) => ({
+            body: {
+              name: "Cross tenant field",
+              code: crossTenantFieldCode,
+              fieldType: "text",
+              organizationId: c.b.orgId,
+            },
+          }),
+          expect: 201,
+          verify: async (c) => {
+            expect(
+              await c.db.sql<{ organization_id: string }[]>`
+                SELECT organization_id FROM custom_field_definitions
+                WHERE code = ${crossTenantFieldCode}`,
+            ).toEqual([{ organization_id: c.a.orgId }]);
+          },
+        },
+      ],
     });
 
     describeEndpoint(get, {
@@ -315,8 +339,30 @@ describe("org configuration authorization matrix", () => {
             type: "onboarding",
           }),
       },
-      // The body references no other row, so there is no foreign id to send.
-      crossTenant: [],
+      // The body references no other row, so no foreign row id can resolve.
+      // A tenant B organization id in the body must be ignored: the template
+      // is written to tenant A and tenant B gains nothing.
+      crossTenant: [
+        {
+          label: "organization id of tenant B in the body is ignored",
+          request: (c) => ({
+            body: {
+              name: crossTenantTemplateName,
+              type: "onboarding",
+              tasks: [{ title: "Welcome", assignedRole: "manager" }],
+              organizationId: c.b.orgId,
+            },
+          }),
+          expect: 201,
+          verify: async (c) => {
+            expect(
+              await c.db.sql<{ organization_id: string }[]>`
+                SELECT organization_id FROM checklist_templates
+                WHERE name = ${crossTenantTemplateName}`,
+            ).toEqual([{ organization_id: c.a.orgId }]);
+          },
+        },
+      ],
     });
   });
 });

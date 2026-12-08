@@ -2,11 +2,24 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { MailX } from "lucide-react";
+import { MailX, RotateCw } from "lucide-react";
 import type { PendingAuditorInvitation } from "@librehr/contracts";
 import { Button, ConfirmDialog } from "@librehr/ui";
 import { getApiClient } from "@/lib/api-client";
 import { formatCalendarDay } from "@/lib/auditor-access";
+
+/** AUTH-005: the message key for a failed resend, from the API problem. */
+function resendErrorKey(
+  err: unknown,
+): "resendNotPending" | "resendRateLimited" | "resendInvitationError" {
+  const status =
+    typeof err === "object" && err !== null && "status" in err
+      ? err.status
+      : undefined;
+  if (status === 409) return "resendNotPending";
+  if (status === 429) return "resendRateLimited";
+  return "resendInvitationError";
+}
 
 interface AuditorPendingInvitationsProps {
   invitations: PendingAuditorInvitation[];
@@ -14,6 +27,8 @@ interface AuditorPendingInvitationsProps {
   /** Focus target once the cancelled row is gone. */
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   onCancelled: (id: string, message: string) => void;
+  /** AUTH-005: called with the confirmation after a successful resend. */
+  onResent: (message: string) => void;
 }
 
 /** TIM-008: auditor invitations not yet accepted, which admins can cancel. */
@@ -22,6 +37,7 @@ export function AuditorPendingInvitations({
   locale,
   headingRef,
   onCancelled,
+  onResent,
 }: AuditorPendingInvitationsProps) {
   const t = useTranslations("auditorAccess");
   const tCommon = useTranslations("common");
@@ -29,7 +45,21 @@ export function AuditorPendingInvitations({
     React.useState<PendingAuditorInvitation | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [resendingId, setResendingId] = React.useState<string | null>(null);
   const opener = React.useRef<HTMLElement | null>(null);
+
+  const handleResend = async (invite: PendingAuditorInvitation) => {
+    setResendingId(invite.id);
+    setError(null);
+    try {
+      await getApiClient().resendInvitation(invite.id);
+      onResent(t("invitationResent"));
+    } catch (err) {
+      setError(t(resendErrorKey(err)));
+    } finally {
+      setResendingId(null);
+    }
+  };
 
   const handleCancel = async () => {
     if (!cancelling) return;
@@ -72,19 +102,32 @@ export function AuditorPendingInvitations({
                 })}
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={(e) => {
-                opener.current = e.currentTarget;
-                setError(null);
-                setCancelling(invite);
-              }}
-              aria-label={`${t("cancelInvitation")}: ${invite.email}`}
-            >
-              <MailX className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              {t("cancelInvitation")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                isLoading={resendingId === invite.id}
+                disabled={busy || resendingId !== null}
+                onClick={() => void handleResend(invite)}
+                aria-label={`${t("resendInvitation")}: ${invite.email}`}
+              >
+                <RotateCw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {t("resendInvitation")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={(e) => {
+                  opener.current = e.currentTarget;
+                  setError(null);
+                  setCancelling(invite);
+                }}
+                aria-label={`${t("cancelInvitation")}: ${invite.email}`}
+              >
+                <MailX className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {t("cancelInvitation")}
+              </Button>
+            </div>
           </li>
         ))}
       </ul>

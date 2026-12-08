@@ -72,6 +72,22 @@ function decodeRow(row: RawUserRow | undefined): UserRow | null {
 }
 
 export class UserRepository {
+  /**
+   * Active members of the tenant (membership not expired) as user id and role
+   * only. Used to find who may decide a request, so no contact data is read.
+   */
+  async listActiveMemberRoles(
+    tx: TenantTx,
+  ): Promise<{ userId: string; role: string }[]> {
+    const orgId = tx.__tenantContext.organizationId;
+    return tx<{ userId: string; role: string }[]>`
+      SELECT user_id AS "userId", role
+      FROM memberships
+      WHERE organization_id = ${orgId}
+        AND (access_expires_at IS NULL OR access_expires_at > now())
+    `;
+  }
+
   async findById(tx: TenantTx | Sql, id: string): Promise<UserRow | null> {
     const rows = await tx<RawUserRow[]>`
       SELECT
@@ -203,12 +219,10 @@ export class UserRepository {
   ): Promise<number> {
     const keepHash =
       keepToken === undefined ? null : hashBearerToken(keepToken);
-    const result = await tx`
-      DELETE FROM sessions
-      WHERE user_id = ${userId}
-        AND (${keepHash}::text IS NULL OR token <> ${keepHash})
-    `;
-    return result.count;
+    // TEN-1 (D-10): sessions are deleted through the function, not directly.
+    const [row] = await tx<{ n: number }[]>`
+      SELECT public.librehr_auth_revoke_user_sessions(${userId}::uuid, ${keepHash}::text) AS n`;
+    return row?.n ?? 0;
   }
 
   /**

@@ -10,6 +10,9 @@ import { errorHandler } from "../src/middleware/error-handler.js";
 describe("personal access token scopes (ADM-006)", () => {
   it("limits read tokens to safe methods", () => {
     expect(patScopeAllows(["read"], "GET", "/v1/employees")).toBe(true);
+    // SEC-8: paths outside /v1 are refused for any token scope.
+    expect(patScopeAllows(["admin"], "GET", "/health")).toBe(false);
+    expect(patScopeAllows(["admin"], "GET", "/")).toBe(false);
     expect(patScopeAllows(["read"], "POST", "/v1/leave/requests")).toBe(false);
     expect(patScopeAllows(["read"], "PATCH", "/v1/employees/x")).toBe(false);
   });

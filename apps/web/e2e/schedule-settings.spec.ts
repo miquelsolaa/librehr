@@ -117,6 +117,42 @@ test("schedule failures retain entered values and remain accessible", async ({
   await expect(page.getByLabel("Schedule name")).toHaveValue("Part-time");
 });
 
+test("the working-week template prefills hours and can be applied again", async ({
+  page,
+}) => {
+  const week = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+    weekday,
+    hours: weekday <= 5 ? 8 : 0,
+  }));
+  await mockRoute(page, "**/v1/org", async (route) => {
+    return route.fulfill({
+      json: {
+        id: "00000000-0000-4000-8000-000000000001",
+        name: "Example",
+        slug: "example",
+        defaultLocale: "en",
+        timezone: "Europe/Madrid",
+        workingWeek: week,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+  });
+  await mockRoute(page, "**/v1/employees**", async (route) => {
+    return route.fulfill({ json: { items: [], total: 0 } });
+  });
+  await page.goto("/en/settings/time");
+  await expect(page.getByLabel("Monday hours")).toHaveValue("8");
+  await expect(page.getByLabel("Saturday hours")).toHaveValue("0");
+  await page.getByLabel("Monday hours").fill("4");
+  await page.getByRole("button", { name: "Use working-week template" }).click();
+  await expect(page.getByLabel("Monday hours")).toHaveValue("8");
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+
 test("schedule configuration is accessible with keyboard and axe", async ({
   page,
 }) => {

@@ -271,10 +271,10 @@ describe("operator account recovery", () => {
       await tx`DELETE FROM sessions WHERE token = 'waiting-session'`;
       pending = app.begin(async (request) => {
         await request`SELECT id FROM users WHERE id = ${org.admin.id} FOR KEY SHARE`;
-        const live = await request`
-          SELECT id FROM sessions WHERE user_id = ${org.admin.id}
-            AND token = 'waiting-session' AND expires_at > now() FOR KEY SHARE`;
-        return live.length > 0;
+        // The token route checks liveness through this function (TEN-1, 0057).
+        const [live] = await request<{ live: boolean }[]>`
+          SELECT public.librehr_auth_session_is_live(${org.admin.id}::uuid, 'waiting-session') AS live`;
+        return live?.live === true;
       });
       await vi.waitFor(
         async () => {

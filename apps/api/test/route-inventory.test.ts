@@ -104,6 +104,28 @@ function matrixRoutes(): Map<string, string> {
 }
 
 /**
+ * Matrix specs whose `crossTenant` list is empty (D-9, TEN-5). Each
+ * `describeEndpoint(` block is checked on its own `crossTenant` key, so a
+ * populated list in one spec cannot hide an empty one in the next.
+ */
+function emptyCrossTenantRoutes(sources: [string, string][]): string[] {
+  const route =
+    /method:\s*"(GET|POST|PUT|PATCH|DELETE)",\s*route:\s*"(\/v1\/[^"]+)"/;
+  const found: string[] = [];
+  for (const [file, source] of sources) {
+    for (const block of source.split("describeEndpoint(").slice(1)) {
+      const at = block.indexOf("crossTenant:");
+      const empty =
+        at === -1 || /^crossTenant:\s*\[\s*\]/.test(block.slice(at));
+      if (!empty) continue;
+      const named = route.exec(block);
+      found.push(named ? `${named[1]} ${named[2]}` : `unnamed spec (${file})`);
+    }
+  }
+  return found;
+}
+
+/**
  * Authenticated routes still waiting for a matrix (#289). Frozen at the count
  * when the inventory landed: covering a route lowers it, and nothing may
  * raise it. New authenticated routes ship with a matrix instead.
@@ -198,6 +220,28 @@ describe("route inventory", () => {
       expect(unknown, "matrix spec route does not match the app").toEqual([]);
     },
   );
+
+  it("gives every matrix route a cross-tenant case (D-9, TEN-5)", () => {
+    const empty = emptyCrossTenantRoutes(matrixSources()).filter(
+      (route) => !exemptions.get(route)?.public,
+    );
+    expect(
+      empty.sort(),
+      "crossTenant is empty: add a case that sends another tenant's " +
+        "identifiers and expects 404 or 403 (docs/guides/testing-authorization.md)",
+    ).toEqual([]);
+  });
+
+  it("detects an empty crossTenant list among populated ones", () => {
+    const sample: [string, string][] = [
+      [
+        "sample-authz.int.test.ts",
+        `describeEndpoint(get, { method: "GET", route: "/v1/a/:id", path: () => "/v1/a", crossTenant: [{ label: "x", request: () => ({}) }] });
+         describeEndpoint(get, { method: "POST", route: "/v1/b", path: () => "/v1/b", crossTenant: [] });`,
+      ],
+    ];
+    expect(emptyCrossTenantRoutes(sample)).toEqual(["POST /v1/b"]);
+  });
 
   it("has no stale or duplicate exemptions", () => {
     expect(duplicates, "listed twice").toEqual([]);

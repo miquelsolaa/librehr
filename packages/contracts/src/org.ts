@@ -1,20 +1,74 @@
 import { z } from "zod";
 
+/**
+ * ORG-001: one day of the organization working-week template. `weekday` is
+ * ISO (1 = Monday, 7 = Sunday). Quarter-hour steps match how schedules are
+ * entered. The template only prefills new work schedules; it never drives a
+ * time, leave or accrual calculation (per-employee schedules do).
+ */
+export const WorkingWeekDaySchema = z.object({
+  weekday: z.number().int().min(1).max(7),
+  hours: z
+    .number()
+    .min(0)
+    .max(24)
+    .refine(
+      (hours) => Number.isInteger(hours * 4),
+      "Hours must be a multiple of 0.25",
+    ),
+});
+export type WorkingWeekDay = z.infer<typeof WorkingWeekDaySchema>;
+
+/** ORG-001: exactly seven days, each ISO weekday once. */
+export const WorkingWeekSchema = z
+  .array(WorkingWeekDaySchema)
+  .length(7, "A working week has exactly 7 days")
+  .refine(
+    (days) => new Set(days.map((day) => day.weekday)).size === 7,
+    "Each weekday must appear exactly once",
+  );
+export type WorkingWeek = z.infer<typeof WorkingWeekSchema>;
+
 export const OrganizationResponseSchema = z.object({
   id: z.guid(),
   name: z.string(),
   slug: z.string(),
   defaultLocale: z.enum(["ca", "es", "en"]),
   timezone: z.string(),
+  workingWeek: WorkingWeekSchema.nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
 export type OrganizationResponse = z.infer<typeof OrganizationResponseSchema>;
 
+/**
+ * ORG-001: true for an IANA zone name such as Europe/Madrid or UTC. Offsets
+ * such as "+01:00" are valid for Intl but are not IANA names, so the shape is
+ * checked first and Intl then confirms the runtime knows the zone.
+ */
+export function isIanaTimeZone(value: string): boolean {
+  if (!/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/.test(value))
+    return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const IanaTimeZoneSchema = z
+  .string()
+  .refine(
+    isIanaTimeZone,
+    "Time zone must be an IANA name, for example Europe/Madrid",
+  );
+
 export const UpdateOrganizationSchema = z.object({
-  name: z.string().min(2).optional(),
+  name: z.string().trim().min(2).max(120).optional(),
   defaultLocale: z.enum(["ca", "es", "en"]).optional(),
-  timezone: z.string().optional(),
+  timezone: IanaTimeZoneSchema.optional(),
+  workingWeek: WorkingWeekSchema.optional(),
 });
 export type UpdateOrganization = z.infer<typeof UpdateOrganizationSchema>;
 
@@ -117,7 +171,8 @@ export const SetupWizardRequestSchema = z.object({
   adminEmail: z.string().email("Valid admin email is required"),
   adminPassword: z.string().min(8, "Password must have at least 8 characters"),
   defaultLocale: z.enum(["ca", "es", "en"]).default("es"),
-  timezone: z.string().default("Europe/Madrid"),
+  timezone: IanaTimeZoneSchema.default("Europe/Madrid"),
+  workingWeek: WorkingWeekSchema.optional(),
   legalEntityName: z.string().min(2, "Legal entity name is required"),
   legalEntityCif: z.string().min(8, "Valid CIF is required"),
   locationName: z.string().min(2, "Location name is required"),

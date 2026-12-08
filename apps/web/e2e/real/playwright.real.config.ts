@@ -51,6 +51,13 @@ export default defineConfig({
       dependencies: ["setup"],
       use: desktopChrome,
     },
+    {
+      // ADM-002 and ADM-003 run last: the export must include the journey's rows.
+      name: "admin-features",
+      testMatch: "admin-features.spec.ts",
+      dependencies: ["journey"],
+      use: desktopChrome,
+    },
   ],
   webServer: [
     {

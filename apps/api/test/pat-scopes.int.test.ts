@@ -40,11 +40,13 @@ describe("personal access token scope enforcement", () => {
     await runMigrations(db.connectionString);
     a = await seedScopedOrg(db.sql, "pat-a");
     b = await seedScopedOrg(db.sql, "pat-b");
-    const sql = await db.appSql();
+    // Fixture rows are written by the setup role; the app role has no
+    // direct access to sessions (TEN-1, 0057).
     for (const person of [a.admin, a.report]) {
-      await sql`INSERT INTO sessions (user_id, token, expires_at, organization_id)
+      await db.sql`INSERT INTO sessions (user_id, token, expires_at, organization_id)
         VALUES (${person.id}, ${hashBearerToken(person.id)}, now() + interval '1 hour', ${person.organizationId})`;
     }
+    const sql = await db.appSql();
     app = createApp({ sql, authPort: new BetterAuthAdapter(sql) });
   }, 60000);
   afterAll(async () => {

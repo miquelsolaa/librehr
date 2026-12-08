@@ -18,7 +18,6 @@ async function main(): Promise<void> {
   configureEnvelopeKeys({
     active: { id: env.ENVELOPE_KEY_ID, key: env.ENVELOPE_MASTER_KEY },
     previous: env.ENVELOPE_PREVIOUS_KEYS,
-    allowLegacyDerivedKey: env.ENVELOPE_LEGACY_DERIVED_KEY,
   });
   const sql = postgres(env.DATABASE_MIGRATION_URL, {
     max: 1,

@@ -26,6 +26,14 @@ describe("account security authorization matrix", () => {
   const sent: MailMessage[] = [];
   const people = () =>
     [ctx.a, ctx.b].flatMap((org) => PERSONAS.map((role) => org[role]));
+  /** The admin of the other tenant: the cross-tenant victim of each request. */
+  const foreignAdmin = (person: FixturePerson) =>
+    person.organizationId === ctx.a.orgId ? ctx.b.admin : ctx.a.admin;
+  const verifiedFlag = async (id: string) => {
+    const [row] = await ctx.db.sql<{ verified: boolean }[]>`
+      SELECT email_verified AS verified FROM users WHERE id = ${id}`;
+    return row;
+  };
   const cookie = (person: FixturePerson) => ({
     Cookie: `librehr_session=${sessions.get(person.id)}`,
   });
@@ -104,6 +112,8 @@ describe("account security authorization matrix", () => {
         const other =
           person.organizationId === ctx.a.orgId ? ctx.b.report : ctx.a.report;
         const before = await state(other.id);
+        const foreign = foreignAdmin(person);
+        const foreignBefore = await state(foreign.id);
         const res = await post("/v1/auth/2fa/setup", {}, cookie(person));
         expect(res.status, await res.clone().text()).toBe(200);
         const factor = (await res.json()) as {
@@ -116,6 +126,7 @@ describe("account security authorization matrix", () => {
         expect((await state(person.id))?.pending).toBeTruthy();
         if (person.id !== other.id)
           expect(await state(other.id)).toEqual(before);
+        expect(await state(foreign.id)).toEqual(foreignBefore);
       }
     });
   });
@@ -142,6 +153,7 @@ describe("account security authorization matrix", () => {
         const other =
           person.organizationId === ctx.a.orgId ? ctx.b.report : ctx.a.report;
         const before = await state(other.id);
+        const foreignBefore = await state(foreignAdmin(person).id);
         const res = await post(
           "/v1/auth/2fa/enable",
           { code: generateTotpCode(factor.secret) },
@@ -150,6 +162,7 @@ describe("account security authorization matrix", () => {
         expect(res.status, await res.clone().text()).toBe(200);
         expect((await state(person.id))?.enabled).toBe(true);
         expect(await state(other.id)).toEqual(before);
+        expect(await state(foreignAdmin(person).id)).toEqual(foreignBefore);
         expect(
           (await app.request("/v1/me", { headers: cookie(other) })).status,
         ).toBe(200);
@@ -178,6 +191,7 @@ describe("account security authorization matrix", () => {
         const other =
           person.organizationId === ctx.a.orgId ? ctx.b.report : ctx.a.report;
         const before = await state(other.id);
+        const foreignBefore = await state(foreignAdmin(person).id);
         const res = await post(
           "/v1/auth/2fa/disable",
           { code },
@@ -186,6 +200,7 @@ describe("account security authorization matrix", () => {
         expect(res.status, await res.clone().text()).toBe(200);
         expect((await state(person.id))?.enabled).toBe(false);
         expect(await state(other.id)).toEqual(before);
+        expect(await state(foreignAdmin(person).id)).toEqual(foreignBefore);
         expect(
           (await app.request("/v1/me", { headers: cookie(other) })).status,
         ).toBe(200);
@@ -211,6 +226,8 @@ describe("account security authorization matrix", () => {
     it("sends every role a link only to its own account", async () => {
       for (const person of people()) {
         const before = sent.length;
+        const foreign = foreignAdmin(person);
+        const foreignVerified = await verifiedFlag(foreign.id);
         const res = await post(
           "/v1/auth/email-verification",
           { locale: "en" },
@@ -220,6 +237,7 @@ describe("account security authorization matrix", () => {
         await vi.waitFor(() => {
           expect(sent.slice(before).map((m) => m.to)).toEqual([person.email]);
         });
+        expect(await verifiedFlag(foreign.id)).toEqual(foreignVerified);
       }
     });
   });

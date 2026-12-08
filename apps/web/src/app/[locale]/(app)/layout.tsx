@@ -46,7 +46,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   const [userName, setUserName] = React.useState<string | null>(null);
   const [userRole, setUserRole] = React.useState<string | null>(null);
-  const [orgName, setOrgName] = React.useState("LibreHR");
+  // Empty until the organization loads, so the shell never shows a guessed
+  // name; the brand is shown only when the lookup fails.
+  const [orgName, setOrgName] = React.useState("");
   const [approvalCount, setApprovalCount] = React.useState(0);
 
   // LEA-004 / TIM-003: pending decisions for the nav badge. Fetched once and
@@ -80,11 +82,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [userRole]);
 
   React.useEffect(() => {
-    const session = getStoredSession();
-    if (!session) return;
-    setUserName(session.name || session.email);
-    setUserRole(session.role);
+    // Identity comes from the server, not the stored session: a stale stored
+    // name or role must never drive the shell (redesign plan item 2.1).
+    if (!getStoredSession()) return;
     let active = true;
+    void getApiClient()
+      .getMe()
+      .then(({ user }) => {
+        if (!active) return;
+        setUserName(user.name || user.email);
+        setUserRole(user.role);
+      })
+      .catch(() => {
+        // No name is shown rather than a guessed one; the API still
+        // enforces every permission.
+      });
     void getApiClient()
       .getOrganization()
       .then((organization) => {
@@ -253,9 +265,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
           <Topbar
             brand={
-              // The sidebar carries the brand on desktop.
+              // The sidebar carries the brand on desktop. The name is kept
+              // while the organization name loads, so the link is never unnamed.
               <a
                 href={`/${locale}/home`}
+                aria-label={orgName || "LibreHR"}
                 className="flex min-w-0 items-center gap-2 rounded-input focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring md:hidden"
               >
                 <LibreHRMark

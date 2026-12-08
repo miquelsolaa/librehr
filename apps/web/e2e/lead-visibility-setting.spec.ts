@@ -58,6 +58,10 @@ async function mockSettingsApi(
       });
     if (pathname === "/v1/notifications")
       return route.fulfill({ json: { items: [], unreadCount: 0 } });
+    // The security page also lists sessions (AUTH-002); an empty list keeps
+    // its error alert out of the main landmark this spec asserts on.
+    if (pathname === "/v1/auth/sessions")
+      return route.fulfill({ json: { items: [] } });
     return route.fulfill({
       status: 404,
       json: { type: "about:blank", title: "Not Found", status: 404 },

@@ -92,15 +92,44 @@ export async function seedProfile(
   page: Page,
   profile: StoredProfile = {},
 ): Promise<void> {
+  const merged = {
+    userId: "sample",
+    organizationId: "sample",
+    email: "sample@example.invalid",
+    role: "employee",
+    ...profile,
+  };
   await page.addInitScript(
     (value) =>
       localStorage.setItem("librehr_auth_session", JSON.stringify(value)),
-    {
-      userId: "sample",
-      organizationId: "sample",
-      email: "sample@example.invalid",
-      role: "employee",
-      ...profile,
-    },
+    merged,
+  );
+  // The shell takes its name and role from GET /v1/me (identity comes from the
+  // server, not the cache), so the mocked identity must answer that call too.
+  // Ids must be GUIDs for the contract schema.
+  await page.route("**/v1/me", (route) =>
+    route.fulfill({
+      json: {
+        user: {
+          id: GUID_USER,
+          email: merged.email,
+          name: profile.name ?? "",
+          role: merged.role,
+          organizationId: GUID_ORG,
+        },
+        organization: {
+          id: GUID_ORG,
+          name: "Example Coop",
+          slug: "example-coop",
+          defaultLocale: "ca",
+          timezone: "Europe/Madrid",
+        },
+        permissions: [],
+        emailVerified: true,
+      },
+    }),
   );
 }
+
+const GUID_USER = "00000000-0000-4000-8000-0000000000a1";
+const GUID_ORG = "00000000-0000-4000-8000-000000000001";

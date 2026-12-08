@@ -36,10 +36,15 @@ export function proxy(request: NextRequest): NextResponse {
   );
   response.headers.set("x-nonce", nonce);
 
-  // Content-Security-Policy (strictly self-hosted, no external CDNs)
+  // Content-Security-Policy (strictly self-hosted, no external CDNs).
+  // SEC-2: 'unsafe-eval' is needed only by the Next.js dev server, so it is
+  // dropped in production. Removing 'unsafe-inline' needs the nonce mode and
+  // is tracked as an accepted limitation for v1.0.
+  const scriptEval =
+    process.env["NODE_ENV"] === "production" ? "" : "'unsafe-eval'";
   const cspHeader = `
     default-src 'self';
-    script-src 'self' 'unsafe-eval' 'unsafe-inline';
+    script-src 'self' 'unsafe-inline' ${scriptEval};
     style-src 'self' 'unsafe-inline';
     img-src 'self' data: blob:;
     font-src 'self' data:;

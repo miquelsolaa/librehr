@@ -181,6 +181,25 @@ describe("POST /v1/me/email", () => {
       mail.find((message) => message.to === "fourth-capped@example.invalid"),
     ).toBeUndefined();
   });
+
+  it("a start from another tenant's account never changes this account", async () => {
+    const user = await account();
+    const other = await account();
+    const destination = "foreign-start@example.invalid";
+    const before = await addresses(user.id);
+    const after = mail.length;
+    expect((await start(other.session, destination)).status).toBe(202);
+    await vi.waitFor(() => {
+      expect(mail.slice(after).map((m) => m.to)).toContain(destination);
+    });
+    expect(await addresses(user.id)).toEqual(before);
+    expect(
+      await db.adminSql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM login_email_change_tokens
+        WHERE user_id = ${user.id}`,
+    ).toEqual([{ n: 0 }]);
+    expect(await auth.getSession(user.session)).not.toBeNull();
+  });
 });
 
 describe("POST /v1/me/email/confirm", () => {

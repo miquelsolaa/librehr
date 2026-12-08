@@ -51,6 +51,11 @@ import { requireEmployeeInTenant } from "../lib/tenant-refs.js";
 import { toLeaveRequestResponse } from "../lib/approval-items.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import { businessToday } from "../lib/business-date.js";
+import { deliverNotices } from "../lib/notice-mail.js";
+import {
+  notifyLeaveApprovers,
+  notifyLeaveDecision,
+} from "../lib/leave-notice-dispatch.js";
 import {
   IdParamSchema,
   parseJsonBody,
@@ -69,7 +74,11 @@ const blackoutForbidden = () =>
     detail: "You cannot manage blackout periods for this scope",
   });
 
-export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
+export function createLeaveRoutes(
+  sql: Sql,
+  mailPort?: MailPort,
+  options: { appUrl?: string | undefined } = {},
+) {
   const router = new Hono();
   const leaveRepo = new LeaveRepository();
   const holidayRepo = new HolidayRepository();
@@ -521,7 +530,16 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           }
         }
 
-        return { request: newReq, employee: targetEmp };
+        // NOT-001: approvers hear about the request by email after commit.
+        const outbound = await notifyLeaveApprovers(tx, {
+          employee: targetEmp,
+          employeeName: `${targetEmp.firstName} ${targetEmp.lastName}`,
+          startDate: reqData.startDate,
+          endDate: reqData.endDate,
+          today: await businessToday(c, tx),
+          appUrl: options.appUrl,
+        });
+        return { request: newReq, employee: targetEmp, outbound };
       },
     );
 
@@ -608,6 +626,7 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
       });
     }
 
+    await deliverNotices(mailPort, result.outbound);
     const { request: newReq } = result;
     return c.json(
       {
@@ -782,7 +801,15 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
           });
         }
 
-        return { request: updated };
+        // NOT-001: the requester hears the decision by email after commit.
+        const outbound = await notifyLeaveDecision(tx, {
+          employee: targetEmp,
+          decision: parsed.data.decision,
+          startDate: req.startDate,
+          endDate: req.endDate,
+          appUrl: options.appUrl,
+        });
+        return { request: updated, outbound };
       },
     );
 
@@ -809,6 +836,7 @@ export function createLeaveRoutes(sql: Sql, _mailPort?: MailPort) {
       });
     }
 
+    await deliverNotices(mailPort, result.outbound);
     const { request: updated } = result;
     return c.json({
       id: updated.id,

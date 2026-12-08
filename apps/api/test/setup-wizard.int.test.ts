@@ -202,6 +202,13 @@ describe("Setup wizard (ORG-001)", () => {
     expect(await problemCode(res)).toBe("VALIDATION_FAILED");
   });
 
+  it("refuses a time zone that is not an IANA name (ORG-001)", async () => {
+    const res = await post(wizard({ timezone: "+01:00" }), "203.0.113.14");
+    expect(res.status).toBe(400);
+    expect(await problemCode(res)).toBe("VALIDATION_FAILED");
+    expect(await count("organizations")).toBe(0);
+  });
+
   it("leaves nothing behind when a step fails after the organization insert", async () => {
     // Force the legal-entity insert (step 2a) to fail inside the transaction.
     await db.adminSql`ALTER TABLE legal_entities

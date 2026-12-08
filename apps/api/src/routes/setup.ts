@@ -149,8 +149,9 @@ export function createSetupRoutes(
 
       // 1. Organization (a global table without RLS)
       await tx`
-        INSERT INTO organizations (id, name, slug, default_locale, timezone)
-        VALUES (${orgId}, ${data.orgName}, ${data.orgSlug}, ${data.defaultLocale}, ${data.timezone})
+        INSERT INTO organizations (id, name, slug, default_locale, timezone, working_week)
+        VALUES (${orgId}, ${data.orgName}, ${data.orgSlug}, ${data.defaultLocale}, ${data.timezone},
+                ${data.workingWeek ? tx.json(data.workingWeek) : null}::jsonb)
       `;
 
       // 2. Tenant-scoped initialization

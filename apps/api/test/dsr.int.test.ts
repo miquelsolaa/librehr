@@ -116,4 +116,144 @@ describe("GET /v1/employees/:id/dsr-export", () => {
       expect(res.status).toBe(404);
     }
   });
+
+  // D-16 (PRIV-6): categories the export must carry for the subject, and the
+  // things it must never carry (secrets, other people's identifiers).
+  describe("D-16 categories", () => {
+    type Export = Record<string, unknown> & {
+      notifications: { title: string }[];
+      checklistTasks: { title: string }[];
+      timeCorrections: { reason: string; approverId?: unknown }[];
+      employmentPeriods: { jobTitle: string }[];
+      customFields: { value: string | null }[];
+      emergencyContacts: { fullName: string }[];
+      auditEntries: { action: string; actor: string; actorId?: unknown }[];
+    };
+    let exported: Export;
+    let rawText: string;
+    let reportPasswordHash: string | null;
+    let categories: Omit<Export, "employee">;
+
+    beforeAll(async () => {
+      const r = a.report;
+      const m = a.manager;
+      const orgId = a.orgId;
+      await db.sql`INSERT INTO notifications (organization_id, user_id, title, body, category)
+        VALUES (${orgId}, ${r.id}, 'NOTIF-R', 'body r', 'system'),
+               (${orgId}, ${m.id}, 'NOTIF-OTHER', 'body m', 'system')`;
+      const [inst] = await db.sql<{ id: string }[]>`
+        INSERT INTO checklist_instances (organization_id, employee_id, type, title, base_date, status)
+        VALUES (${orgId}, ${r.employeeId}, 'onboarding', 'CHECK-R', '2026-01-01', 'in_progress')
+        RETURNING id`;
+      await db.sql`INSERT INTO checklist_tasks (organization_id, instance_id, title, due_date, assigned_role)
+        VALUES (${orgId}, ${inst!.id}, 'TASK-R', '2026-01-10', 'employee')`;
+      const [inst2] = await db.sql<{ id: string }[]>`
+        INSERT INTO checklist_instances (organization_id, employee_id, type, title, base_date, status)
+        VALUES (${orgId}, ${m.employeeId}, 'onboarding', 'CHECK-M', '2026-01-01', 'in_progress')
+        RETURNING id`;
+      await db.sql`INSERT INTO checklist_tasks (organization_id, instance_id, title, due_date, assigned_role, assignee_employee_id)
+        VALUES (${orgId}, ${inst2!.id}, 'TASK-ASSIGNED', '2026-01-11', 'employee', ${r.employeeId})`;
+      await db.sql`INSERT INTO time_corrections (organization_id, employee_id, proposed_event_type, proposed_occurred_at, reason, status, approver_id)
+        VALUES (${orgId}, ${r.employeeId}, 'clock_in', '2026-01-05T08:00:00Z', 'CORRECTION-R', 'pending', ${m.employeeId})`;
+      await db.sql`INSERT INTO employments (organization_id, employee_id, job_title, employment_type, working_hours_per_week, start_date)
+        VALUES (${orgId}, ${r.employeeId}, 'JOB-R', 'indefinido', 40, '2025-01-01')`;
+      const [def] = await db.sql<{ id: string }[]>`
+        INSERT INTO custom_field_definitions (organization_id, name, code, field_type, visibility)
+        VALUES (${orgId}, 'Shirt size', 'shirt', 'text', 'employee') RETURNING id`;
+      await db.sql`INSERT INTO custom_field_values (organization_id, field_definition_id, employee_id, value)
+        VALUES (${orgId}, ${def!.id}, ${r.employeeId}, 'CF-VALUE-R')`;
+      await db.sql`INSERT INTO emergency_contacts (organization_id, employee_id, full_name, relationship, phone_primary)
+        VALUES (${orgId}, ${r.employeeId}, 'EC-NAME', 'spouse', '600000000')`;
+      // Audit: one entry about the subject by the manager, one about the manager
+      // (must not appear), one about the subject's user account.
+      await db.sql`INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, metadata)
+        VALUES (${orgId}, ${m.id}, 'employee.update', 'employee', ${r.employeeId}, '{"note":"AUDIT-DETAIL"}'),
+               (${orgId}, ${r.id}, 'employee.update', 'employee', ${m.employeeId}, null),
+               (${orgId}, ${r.id}, 'auth.sign_in', 'user', ${r.id}, null)`;
+
+      const hashRows = await db.sql<{ passwordHash: string | null }[]>`
+        SELECT password_hash AS "passwordHash" FROM users WHERE id = ${r.id}`;
+      reportPasswordHash = hashRows[0]?.passwordHash ?? null;
+
+      const res = await app.request(path(r.employeeId), { headers: as(r) });
+      expect(res.status).toBe(200);
+      exported = (await res.json()) as Export;
+      rawText = JSON.stringify(exported);
+      const { employee: _profile, ...rest } = exported;
+      categories = rest;
+    });
+
+    it("includes the subject's notifications and no one else's", () => {
+      const titles = exported.notifications.map((n) => n.title);
+      expect(titles).toContain("NOTIF-R");
+      expect(titles).not.toContain("NOTIF-OTHER");
+    });
+
+    it("includes checklist tasks about the subject and tasks assigned to them", () => {
+      const titles = exported.checklistTasks.map((t) => t.title);
+      expect(titles).toEqual(
+        expect.arrayContaining(["TASK-R", "TASK-ASSIGNED"]),
+      );
+    });
+
+    it("includes the time corrections the subject submitted, without the approver", () => {
+      const reasons = exported.timeCorrections.map((c) => c.reason);
+      expect(reasons).toContain("CORRECTION-R");
+      expect(exported.timeCorrections[0]).not.toHaveProperty("approverId");
+      // The employee profile's managerId is the reporting line, not a D-16 category.
+      expect(JSON.stringify(categories)).not.toContain(a.manager.employeeId);
+    });
+
+    it("includes employment periods, custom field values and emergency contacts", () => {
+      expect(exported.employmentPeriods.map((p) => p.jobTitle)).toContain(
+        "JOB-R",
+      );
+      expect(exported.customFields.map((f) => f.value)).toContain("CF-VALUE-R");
+      expect(exported.emergencyContacts.map((c) => c.fullName)).toContain(
+        "EC-NAME",
+      );
+    });
+
+    it("includes audit entries about the subject, with other actors reduced to a label", () => {
+      const actions = exported.auditEntries.map((e) => e.action);
+      expect(actions).toEqual(
+        expect.arrayContaining(["employee.update", "auth.sign_in"]),
+      );
+      expect(
+        exported.auditEntries.filter((e) => e.action === "employee.update"),
+      ).toHaveLength(1);
+      for (const e of exported.auditEntries) {
+        expect(e).not.toHaveProperty("actorId");
+        expect(["self", "other", "system"]).toContain(e.actor);
+      }
+      expect(JSON.stringify(categories)).not.toContain(a.manager.id);
+      expect(rawText).not.toContain("AUDIT-DETAIL");
+    });
+
+    it("never exports password hashes, sessions, tokens or key material", () => {
+      if (reportPasswordHash) expect(rawText).not.toContain(reportPasswordHash);
+      for (const leak of [
+        "password_hash",
+        "passwordHash",
+        "totp",
+        "recoveryCode",
+        "recovery_code",
+        "sessionToken",
+        "session_token",
+        "tokenHash",
+        "encryptedDek",
+        "envelope",
+        "keyId",
+      ]) {
+        expect(rawText).not.toContain(leak);
+      }
+    });
+
+    it("does not export another tenant's rows for these categories", async () => {
+      const res = await app.request(path(b.report.employeeId), {
+        headers: as(a.admin),
+      });
+      expect(res.status).toBe(404);
+    });
+  });
 });

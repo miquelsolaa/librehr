@@ -10,6 +10,7 @@ import {
   type EmployeeListItem,
 } from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
+import { useWorkingWeekPrefill } from "./use-working-week-template";
 
 import { ChevronLeft } from "lucide-react";
 const dayKeys = [
@@ -46,6 +47,7 @@ export default function ScheduleSettingsPage() {
   >(null);
   const [saved, setSaved] = React.useState(false);
   const sequence = React.useRef(0);
+  const template = useWorkingWeekPrefill(setHours);
 
   const loadEmployees = React.useCallback(async () => {
     const request = ++sequence.current;
@@ -226,6 +228,20 @@ export default function ScheduleSettingsPage() {
         </div>
         <fieldset className="space-y-3">
           <legend className="text-sm font-medium">{t("days")}</legend>
+          {template && (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                {t("templateHint")}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setHours([...template])}
+              >
+                {t("useWorkingWeek")}
+              </Button>
+            </div>
+          )}
           {dayKeys.map((day, index) => (
             <div
               key={day}

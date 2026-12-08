@@ -179,11 +179,11 @@ export class AuditorAccessRepository {
     `;
     const row = rows[0];
     if (!row) throw new Error("Auditor membership vanished during revoke");
-    const sessions = await tx`
-      DELETE FROM sessions
-      WHERE user_id = ${userId}
-        AND (organization_id = ${orgId} OR organization_id IS NULL)
-    `;
+    // TEN-1 (D-10): sessions are deleted through the function, not directly.
+    const [revokedSessions] = await tx<{ n: number }[]>`
+      SELECT public.librehr_auth_revoke_organization_sessions(
+        ${userId}::uuid, ${orgId}::uuid) AS n`;
+    const sessions = { count: revokedSessions?.n ?? 0 };
     const tokens = await tx`
       DELETE FROM personal_access_tokens
       WHERE user_id = ${userId} AND organization_id = ${orgId}

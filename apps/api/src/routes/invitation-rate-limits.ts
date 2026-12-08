@@ -15,6 +15,10 @@ export interface InvitationRateLimits {
   accept: Limit;
   /** Acceptances per invitation token, from any address: 5 per 15 minutes. */
   acceptToken: Limit;
+  /** Resends per admin: 30 per hour (AUTH-005). */
+  resendUser: Limit;
+  /** Resends per invitation, whoever sends them: 5 per hour (AUTH-005). */
+  resend: Limit;
 }
 
 const minute = 60_000;
@@ -25,6 +29,8 @@ export const DEFAULT_INVITATION_RATE_LIMITS: InvitationRateLimits = {
   lookup: { windowMs: minute, max: 30 },
   accept: { windowMs: minute, max: 10 },
   acceptToken: { windowMs: 15 * minute, max: 5 },
+  resendUser: { windowMs: 60 * minute, max: 30 },
+  resend: { windowMs: 60 * minute, max: 5 },
 };
 
 /** The `token` field of a JSON body, or null; the route validates the body. */
@@ -51,7 +57,10 @@ export function createInvitationRateLimiters(
     trustProxy?: number | undefined;
     limits?: Partial<InvitationRateLimits> | undefined;
   } = {},
-): Record<"create" | "lookup" | "accept", MiddlewareHandler> {
+): Record<
+  "create" | "lookup" | "accept" | "resendUser" | "resend",
+  MiddlewareHandler
+> {
   const { trustProxy } = options;
   const limits = { ...DEFAULT_INVITATION_RATE_LIMITS, ...options.limits };
   return {
@@ -65,6 +74,25 @@ export function createInvitationRateLimiters(
       keyBy: "account",
       account: (c) =>
         ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+    }),
+    // A resend emails the invitee again: cap it per admin, and per invitation
+    // so one link cannot be re-sent in a loop by anyone.
+    resendUser: createRateLimiter({
+      name: "invitations.resend.user",
+      store,
+      ...limits.resendUser,
+      trustProxy,
+      keyBy: "account",
+      account: (c) =>
+        ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+    }),
+    resend: createRateLimiter({
+      name: "invitations.resend.invitation",
+      store,
+      ...limits.resend,
+      trustProxy,
+      keyBy: "account",
+      account: (c) => `invitation:${c.req.param("id") ?? ""}`,
     }),
     // AUTH-001: every auth endpoint is rate-limited, these included.
     lookup: createRateLimiter({

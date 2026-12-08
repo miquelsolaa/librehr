@@ -67,6 +67,10 @@ import {
   OrgGroupKindSchema,
 } from "../src/org-groups.js";
 import {
+  AuditLogListResponseSchema,
+  ListAuditLogQuerySchema,
+} from "../src/audit.js";
+import {
   EmployeeMembershipSchema,
   CreateEmployeeMembershipRequestSchema,
   UpdateEmployeeMembershipRequestSchema,
@@ -79,6 +83,7 @@ import {
   AcceptInvitationRequestSchema,
   AcceptInvitationResponseSchema,
   InvitationDetailsSchema,
+  ResendInvitationResponseSchema,
 } from "../src/invitations.js";
 import {
   AuditorListResponseSchema,
@@ -186,6 +191,7 @@ import {
   CreatePersonalAccessTokenSchema,
   TokenCreatedResponseSchema,
 } from "../src/tokens.js";
+import { ListSessionsResponseSchema } from "../src/sessions.js";
 import {
   CustomFieldDefinitionSchema,
   CreateCustomFieldDefinitionSchema,
@@ -830,6 +836,32 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: "patch",
+  path: "/v1/org",
+  summary:
+    "Update organization name, default locale or time zone (ADM-003). Administrator sessions only; audited as org.update with the changed field names",
+  request: {
+    body: {
+      content: { "application/json": { schema: UpdateOrganizationSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Updated organization",
+      content: { "application/json": { schema: OrganizationResponseSchema } },
+    },
+    400: {
+      description: "Invalid name, locale or IANA time zone",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: administrator session required",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Employees
 registry.registerPath({
   method: "get",
@@ -899,6 +931,28 @@ registry.registerPath({
     404: {
       description:
         "The department, manager or location is not in this organization (DEPARTMENT_NOT_FOUND, MANAGER_NOT_FOUND, LOCATION_NOT_FOUND); a foreign id gets the same response as an unknown one",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/employees/export",
+  summary:
+    "Download the employee directory as CSV with the same filters as GET /v1/employees (EMP-001). Organization- and reports-scoped readers only; audited as employee.directory_export",
+  request: { query: ListEmployeesQuerySchema },
+  responses: {
+    200: {
+      description: "Directory CSV (directory fields only)",
+      content: { "text/csv": { schema: z.string() } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden for this role",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1410,6 +1464,52 @@ registry.registerPath({
     429: {
       description:
         "RATE_LIMIT_EXCEEDED: more than 30 lookups from this client address in a minute (AUTH-001); Retry-After gives the seconds to wait",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+// AUTH-005: rotates the link of a pending invitation and sends it again.
+registry.registerPath({
+  method: "post",
+  path: "/v1/invitations/{id}/resend",
+  summary:
+    "Resend a pending invitation: new link, 7-day expiry, email sent again (AUTH-005, audit-logged)",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Link rotated and email sent; the old link stops working",
+      content: {
+        "application/json": { schema: ResendInvitationResponseSchema },
+      },
+    },
+    403: {
+      description:
+        "Not an admin, or an admin or auditor invitation sent with a personal access token (TOKEN_SCOPE_INSUFFICIENT)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No invitation with this id in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description:
+        "INVITATION_NOT_PENDING: the invitation was accepted, cancelled, expired or its auditor access has ended; nothing changes",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    429: {
+      description:
+        "RATE_LIMIT_EXCEEDED: too many resends by this admin, or of this invitation, in an hour",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    502: {
+      description:
+        "INVITATION_EMAIL_FAILED: the new link was not delivered; send the invitation again",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    503: {
+      description:
+        "MAIL_NOT_CONFIGURED: invitation emails are off (APP_URL or SMTP); nothing changes",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1987,7 +2087,12 @@ registry.registerPath({
   method: "post",
   path: "/v1/documents",
   summary: "Upload a new document or version",
+  description:
+    "Optional `Idempotency-Key` header (8 to 128 letters, digits, `._:-`). Retrying the same key by the same uploader returns the document that key created (200) instead of storing a second copy; without a key every upload is stored (201).",
   request: {
+    headers: z.object({
+      "Idempotency-Key": z.string().optional(),
+    }),
     body: {
       content: { "application/json": { schema: CreateDocumentRequestSchema } },
     },
@@ -2781,6 +2886,54 @@ registry.registerPath({
 });
 registry.registerPath({
   method: "get",
+  path: "/v1/audit",
+  summary:
+    "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+  request: { query: ListAuditLogQuerySchema },
+  responses: {
+    200: {
+      description: "Audit log rows",
+      content: { "application/json": { schema: AuditLogListResponseSchema } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    401: {
+      description: "Not authenticated",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: requires audit.read (admin or auditor)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/audit/export",
+  summary:
+    "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
+  request: { query: ListAuditLogQuerySchema },
+  responses: {
+    200: {
+      description: "Audit log CSV",
+      content: { "text/csv": { schema: z.string() } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: requires audit.read (admin or auditor)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/v1/reports/headcount/export",
   summary: "Download an administrator-only headcount report as CSV",
   description:
@@ -2933,6 +3086,57 @@ registry.registerPath({
       content: {
         "application/json": { schema: z.object({ success: z.boolean() }) },
       },
+    },
+  },
+});
+
+// Sessions (AUTH-002): session-only, a personal access token gets 403.
+registry.registerPath({
+  method: "get",
+  path: "/v1/auth/sessions",
+  summary: "List the signed-in user's active sessions (AUTH-002)",
+  responses: {
+    200: {
+      description: "Active sessions, newest first",
+      content: {
+        "application/json": { schema: ListSessionsResponseSchema },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "A personal access token cannot manage sessions",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/v1/auth/sessions/{id}",
+  summary:
+    "Revoke one of the user's own sessions by id (AUTH-002, audit-logged). Revoking the current session signs the user out.",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Session revoked",
+      content: {
+        "application/json": { schema: z.object({ success: z.boolean() }) },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "A personal access token cannot manage sessions",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No session of this user with this id",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
 });
@@ -3313,12 +3517,14 @@ import type {
   InvitationDetails,
   AcceptInvitationRequest,
   AcceptInvitationResponse,
+  ResendInvitationResponse,
 } from '../src/invitations.js';
 import type {
   Auditor,
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
+import type { AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -3418,6 +3624,7 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
+import type { ListSessionsResponse } from '../src/sessions.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -3709,6 +3916,12 @@ export class LibreHrApiClient {
     return this.request<InvitationResponse>('/v1/invitations', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async resendInvitation(id: string): Promise<ResendInvitationResponse> {
+    return this.request<ResendInvitationResponse>(\`/v1/invitations/\${id}/resend\`, {
+      method: 'POST',
     });
   }
 
@@ -4135,6 +4348,15 @@ export class LibreHrApiClient {
     });
   }
 
+  // Retries with the same key return the document it created (see the route).
+  async uploadDocumentWithKey(data: CreateDocumentRequest, idempotencyKey: string): Promise<DocumentItem> {
+    return this.request<DocumentItem>('/v1/documents', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(data),
+    });
+  }
+
   async downloadDocument(id: string): Promise<DocumentDownload> {
     return this.request(\`/v1/documents/\${id}/download\`);
   }
@@ -4259,6 +4481,17 @@ export class LibreHrApiClient {
 
   async revokeToken(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(\`/v1/tokens/\${id}\`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Sessions (AUTH-002)
+  async listSessions(): Promise<ListSessionsResponse> {
+    return this.request<ListSessionsResponse>('/v1/auth/sessions');
+  }
+
+  async revokeSession(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(\`/v1/auth/sessions/\${id}\`, {
       method: 'DELETE',
     });
   }
@@ -4426,6 +4659,17 @@ export class LibreHrApiClient {
     return this.request<{ success: boolean }>(\`/v1/documents/templates/\${templateId}\`, {
       method: 'DELETE',
     });
+  }
+
+  // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<AuditLogListResponse>(\`/v1/audit?\${params}\`);
+  }
+
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<string>(\`/v1/audit/export?\${params}\`, undefined, true);
   }
 
   // Webhooks (ADM-006)

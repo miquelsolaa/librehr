@@ -18,6 +18,8 @@ export const organizations = pgTable(
     slug: text("slug").notNull().unique(),
     defaultLocale: text("default_locale").notNull().default("ca"),
     timezone: text("timezone").notNull().default("Europe/Madrid"),
+    // ORG-001: working-week template (0072). Prefills schedules only.
+    workingWeek: jsonb("working_week"),
     requireTwoFactor: boolean("require_two_factor").default(false).notNull(),
     // TIM-008: cap on how far ahead an auditor's access end date may be (0029).
     auditorAccessMaxDays: integer("auditor_access_max_days")

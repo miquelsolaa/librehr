@@ -94,3 +94,18 @@ export const AcceptInvitationResponseSchema = z.union([
 export type AcceptInvitationResponse = z.infer<
   typeof AcceptInvitationResponseSchema
 >;
+
+/**
+ * AUTH-005: stable error code (409) for a resend of an invitation that was
+ * accepted, cancelled, expired or whose auditor access has ended.
+ */
+export const INVITATION_NOT_PENDING_CODE = "INVITATION_NOT_PENDING";
+
+/** AUTH-005: a resend rotates the link; the new expiry is returned. */
+export const ResendInvitationResponseSchema = z.object({
+  id: z.guid(),
+  expiresAt: z.string().datetime(),
+});
+export type ResendInvitationResponse = z.infer<
+  typeof ResendInvitationResponseSchema
+>;

@@ -195,6 +195,7 @@ export default function AuditorAccessSettingsPage() {
               locale={locale}
               headingRef={pendingHeading}
               onCancelled={handleCancelled}
+              onResent={announce}
             />
           </section>
         </>

@@ -66,7 +66,7 @@ interface ColumnSpec {
 }
 
 interface TableSpec {
-  table: "employees" | "sso_configurations" | "users";
+  table: "employees" | "sso_configurations" | "users" | "webhooks";
   columns: ColumnSpec[];
 }
 
@@ -100,6 +100,23 @@ const TENANT_TABLES: TableSpec[] = [
           rowId: String(row["id"]),
         }),
         // Same rule as decryptStoredClientSecret (sso.repository.ts).
+        isLegacyPlaintext: (stored) => storedEnvelopeVersion(stored) === null,
+      },
+    ],
+  },
+  {
+    // Webhook signing secrets were plaintext before D-7. The repository
+    // still reads a plaintext row, and this pass seals it.
+    table: "webhooks",
+    columns: [
+      {
+        column: "secret",
+        ref: (row) => ({
+          table: "webhooks",
+          column: "secret",
+          organizationId: String(row["organization_id"]),
+          rowId: String(row["id"]),
+        }),
         isLegacyPlaintext: (stored) => storedEnvelopeVersion(stored) === null,
       },
     ],

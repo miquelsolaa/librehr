@@ -68,6 +68,9 @@ export default function DocumentsPage() {
   };
 
   const [documents, setDocuments] = React.useState<DocumentItem[]>([]);
+  // Deletion is confirmed in a ConfirmDialog, not a native confirm().
+  const [pendingDocumentDelete, setPendingDocumentDelete] =
+    React.useState<DocumentItem | null>(null);
   const [canManageDocuments, setCanManageDocuments] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<
@@ -292,6 +295,15 @@ export default function DocumentsPage() {
     }
   };
 
+  // One Idempotency-Key per upload attempt. It is kept only after a network
+  // failure, where the outcome is unknown, and only while the file and the
+  // fields are unchanged: a retry then returns the document already stored
+  // instead of a second copy, and an edited form never replays an old upload.
+  const uploadAttemptRef = React.useRef<{
+    key: string;
+    fingerprint: string;
+  } | null>(null);
+
   const handleFileUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadFile || !title) return;
@@ -314,14 +326,30 @@ export default function DocumentsPage() {
     try {
       setUploading(true);
       const fileDataBase64 = await readFileAsBase64(uploadFile);
-      await getApiClient().uploadDocument({
+      const fingerprint = JSON.stringify([
+        uploadFile.name,
+        uploadFile.size,
         title,
         category,
         audienceType,
-        filename: uploadFile.name,
-        mimeType: precheck.mimeType,
-        fileDataBase64,
-      });
+      ]);
+      const attempt =
+        uploadAttemptRef.current?.fingerprint === fingerprint
+          ? uploadAttemptRef.current
+          : { key: crypto.randomUUID(), fingerprint };
+      uploadAttemptRef.current = attempt;
+      await getApiClient().uploadDocumentWithKey(
+        {
+          title,
+          category,
+          audienceType,
+          filename: uploadFile.name,
+          mimeType: precheck.mimeType,
+          fileDataBase64,
+        },
+        attempt.key,
+      );
+      uploadAttemptRef.current = null;
 
       setSuccessMsg(t("uploadSuccess"));
       setTitle("");
@@ -329,6 +357,10 @@ export default function DocumentsPage() {
       setActiveTab("list");
       void fetchDocuments();
     } catch (err) {
+      // A TypeError is a failed fetch: the upload may or may not have stored
+      // the file, so the key stays and a retry replays it. Any other error
+      // means nothing was stored, so the next attempt gets a fresh key.
+      if (!(err instanceof TypeError)) uploadAttemptRef.current = null;
       setErrorMsg(t(uploadErrorKey(err) ?? "uploadError"));
     } finally {
       setUploading(false);
@@ -341,8 +373,6 @@ export default function DocumentsPage() {
       setErrorMsg(t("signInRequired"));
       return;
     }
-
-    if (!confirm(t("deleteConfirm"))) return;
 
     try {
       const client = getApiClient();
@@ -634,7 +664,7 @@ export default function DocumentsPage() {
                               aria-label={t("deleteDocument", {
                                 title: doc.title,
                               })}
-                              onClick={() => handleDelete(doc.id)}
+                              onClick={() => setPendingDocumentDelete(doc)}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
@@ -1217,6 +1247,22 @@ export default function DocumentsPage() {
         onConfirm={() => {
           if (pendingTemplateDelete)
             void handleDeleteTemplate(pendingTemplateDelete.id);
+        }}
+      />
+      <ConfirmDialog
+        open={pendingDocumentDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDocumentDelete(null);
+        }}
+        title={t("deleteConfirm")}
+        description={pendingDocumentDelete?.title ?? ""}
+        confirmText={t("delete")}
+        cancelText={t("cancel")}
+        onConfirm={() => {
+          // Close at once: a failure is reported inline on the page.
+          const target = pendingDocumentDelete;
+          setPendingDocumentDelete(null);
+          if (target) void handleDelete(target.id);
         }}
       />
     </div>

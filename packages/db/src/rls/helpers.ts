@@ -68,5 +68,5 @@ export function isTenantTable(tableName: string): boolean {
  */
 export const RLS_EXEMPT: Readonly<Record<string, string>> = {
   sessions:
-    "Global, user-scoped table (0019): organization_id only records which organization the session signed into. Sessions are read by bearer-token hash before any tenant context exists, through librehr_auth_session* functions.",
+    "Global, user-scoped table (0019): organization_id only records which organization the session signed into. The runtime role has no direct privilege on it (0057, TEN-1): sessions are read by bearer-token hash, before any tenant context exists, through librehr_auth_session* functions, and written through the librehr_auth_*session* functions.",
 };

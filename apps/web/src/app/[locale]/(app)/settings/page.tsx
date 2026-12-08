@@ -17,10 +17,13 @@ import {
   CalendarClock,
   FolderKanban,
   Archive,
+  ScrollText,
 } from "lucide-react";
 import { Badge } from "@librehr/ui";
 
 import { PageHeader } from "@librehr/ui";
+import { OrganizationSettingsForm } from "./organization-settings-form";
+import { OrganizationWorkingWeekForm } from "./organization-working-week-form";
 export default function SettingsPage() {
   const params = useParams();
   const locale = (params?.["locale"] as string) ?? "es";
@@ -30,6 +33,7 @@ export default function SettingsPage() {
   const tAuditors = useTranslations("auditorAccess");
   const tPolicies = useTranslations("leavePolicies");
   const tGroups = useTranslations("orgGroups");
+  const tAuditExport = useTranslations("auditExport");
 
   const tRetention = useTranslations("retention");
 
@@ -95,6 +99,12 @@ export default function SettingsPage() {
       icon: <ClipboardCheck className="h-5 w-5 text-primary" />,
     },
     {
+      title: tAuditExport("linkTitle"),
+      description: tAuditExport("linkDescription"),
+      href: `/${locale}/settings/audit`,
+      icon: <ScrollText className="h-5 w-5 text-primary" />,
+    },
+    {
       title: t("ssoCardTitle"),
       description: t("ssoCardDescription"),
       href: `/${locale}/settings/sso`,
@@ -116,6 +126,9 @@ export default function SettingsPage() {
         title={tNav("settings")}
         description={t("settingsDescription")}
       />
+
+      <OrganizationSettingsForm />
+      <OrganizationWorkingWeekForm />
 
       <div className="grid gap-4 sm:grid-cols-2">
         {settingsCards.map((card) => (

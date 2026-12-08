@@ -88,7 +88,9 @@ describe("shared rate limits across API instances (issue #35)", () => {
     const email = `${crypto.randomUUID()}@example.invalid`;
     for (let i = 0; i < 10; i++) await signIn(a, ip, email);
     expect((await signIn(b, ip, email)).status).toBe(429);
-    now += 60_000;
+    // Past the 15-minute password lockout (SEC-1) as well as the one-minute
+    // request window, so both must have reopened before a guess is checked.
+    now += 16 * 60_000;
     expect((await signIn(b, ip, email)).status).toBe(401);
     expect((await signIn(a, ip, email)).status).toBe(401);
   });

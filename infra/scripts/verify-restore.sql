@@ -109,6 +109,8 @@ BEGIN
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
       -- 0049: reached only through SECURITY DEFINER functions (checked below).
       AND c.relname <> 'sso_login_requests'
+      -- 0057 (TEN-1): sessions is reached only through functions as well.
+      AND c.relname <> 'sessions'
       AND NOT has_table_privilege(app_role, c.oid, 'SELECT')
     ORDER BY 1
   LOOP
@@ -117,6 +119,13 @@ BEGIN
   IF to_regclass('public.sso_login_requests') IS NOT NULL
      AND has_table_privilege(app_role, 'public.sso_login_requests', 'SELECT') THEN
     problems := problems || format('%s can SELECT from sso_login_requests directly (migration 0049 revokes it)', app_role);
+  END IF;
+  IF to_regclass('public.sessions') IS NOT NULL
+     AND (has_table_privilege(app_role, 'public.sessions', 'SELECT')
+       OR has_table_privilege(app_role, 'public.sessions', 'INSERT')
+       OR has_table_privilege(app_role, 'public.sessions', 'UPDATE')
+       OR has_table_privilege(app_role, 'public.sessions', 'DELETE')) THEN
+    problems := problems || format('%s has direct privileges on sessions (migration 0057 revokes them)', app_role);
   END IF;
 
   -- 4. ...but cannot rewrite the append-only tables.

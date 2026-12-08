@@ -40,6 +40,12 @@ POST /v1/auth/2fa/disable
 POST /v1/auth/2fa/disable
 POST /v1/auth/2fa/disable
 POST /v1/auth/sign-out
+GET /v1/auth/sessions
+GET /v1/auth/sessions
+GET /v1/auth/sessions
+DELETE /v1/auth/sessions/:id
+DELETE /v1/auth/sessions/:id
+DELETE /v1/auth/sessions/:id
 GET /v1/me
 GET /v1/me
 POST /v1/me/email
@@ -52,6 +58,10 @@ POST /v1/me/email/confirm
 POST /v1/me/email/confirm
 GET /v1/org
 GET /v1/org
+PATCH /v1/org
+PATCH /v1/org
+GET /v1/employees/export
+GET /v1/employees/export
 GET /v1/employees
 GET /v1/employees
 POST /v1/employees
@@ -119,6 +129,10 @@ POST /v1/org/locations
 POST /v1/invitations
 POST /v1/invitations
 POST /v1/invitations
+POST /v1/invitations/:id/resend
+POST /v1/invitations/:id/resend
+POST /v1/invitations/:id/resend
+POST /v1/invitations/:id/resend
 GET /v1/invitations/:token
 GET /v1/invitations/:token
 POST /v1/invitations/accept
@@ -127,6 +141,8 @@ POST /v1/org/setup-wizard
 POST /v1/org/setup-wizard
 GET /v1/audit
 GET /v1/audit
+GET /v1/audit/export
+GET /v1/audit/export
 GET /v1/leave/types
 GET /v1/leave/types
 POST /v1/leave/types

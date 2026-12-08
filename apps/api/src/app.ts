@@ -25,10 +25,12 @@ import { patScopeMiddleware } from "./middleware/pat-scopes.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createAuthRoutes } from "./routes/auth.js";
+import { createSessionRoutes } from "./routes/sessions.js";
 import { createMeRoutes } from "./routes/me.js";
 import { createLoginEmailRoutes } from "./routes/login-email.js";
 import { createOrgRoutes } from "./routes/org.js";
 import { createEmployeeRoutes } from "./routes/employees.js";
+import { createEmployeeExportRoutes } from "./routes/employee-export.js";
 import { createEmployeeBadgeRoutes } from "./routes/employee-badge.js";
 import { createEmploymentHistoryRoutes } from "./routes/employment-history.js";
 import { createDepartmentRoutes } from "./routes/departments.js";
@@ -264,7 +266,7 @@ export function createApp(deps: AppDependencies) {
         "Content-Type",
         "Authorization",
         "X-Request-ID",
-        "X-Tenant-ID",
+        "Idempotency-Key",
         SETUP_TOKEN_HEADER,
       ],
       exposeHeaders: [
@@ -278,7 +280,10 @@ export function createApp(deps: AppDependencies) {
   );
   app.use("*", requestIdMiddleware);
   app.use("*", loggerMiddleware);
-  app.use("*", securityHeadersMiddleware);
+  app.use(
+    "*",
+    securityHeadersMiddleware({ production: config.nodeEnv === "production" }),
+  );
   // Before auth: an oversized body is refused before the session lookup.
   app.use("*", createBodyLimitMiddleware());
   const ceiling =
@@ -345,6 +350,15 @@ export function createApp(deps: AppDependencies) {
       emailVerification: deps.emailVerification,
     }),
   );
+  // AUTH-002: the user's own sessions (list, revoke by id).
+  app.route(
+    "/v1/auth",
+    createSessionRoutes(deps.sql, {
+      rateLimitStore,
+      nodeEnv: deps.nodeEnv,
+      trustProxy: deps.trustProxy,
+    }),
+  );
   app.route("/v1", createMeRoutes(deps.sql));
   app.route(
     "/v1/me",
@@ -357,6 +371,15 @@ export function createApp(deps: AppDependencies) {
     }),
   );
   app.route("/v1", createOrgRoutes(deps.sql));
+  // EMP-001 export before the employee routes: /employees/export must win
+  // over /employees/:id.
+  app.route(
+    "/v1",
+    createEmployeeExportRoutes(deps.sql, {
+      ...limited,
+      rateLimit: limits.reportExport,
+    }),
+  );
   app.route(
     "/v1",
     createEmployeeRoutes(deps.sql, { trustProxy: deps.trustProxy }),
@@ -391,8 +414,17 @@ export function createApp(deps: AppDependencies) {
       emailVerification: deps.emailVerification,
     }),
   );
-  app.route("/v1", createAuditRoutes(deps.sql));
-  app.route("/v1", createLeaveRoutes(deps.sql, deps.mailPort));
+  app.route(
+    "/v1",
+    createAuditRoutes(deps.sql, {
+      ...limited,
+      exportRateLimit: limits.reportExport,
+    }),
+  );
+  app.route(
+    "/v1",
+    createLeaveRoutes(deps.sql, deps.mailPort, { appUrl: config.appUrl }),
+  );
   app.route("/v1", createLeavePolicyRoutes(deps.sql));
   app.route("/v1", createApprovalRoutes(deps.sql));
   app.route("/v1", createCalendarRoutes(deps.sql));
@@ -440,7 +472,11 @@ export function createApp(deps: AppDependencies) {
   );
   app.route(
     "/v1",
-    createTimeCorrectionRoutes(deps.sql, { sign: signTimeEvent }),
+    createTimeCorrectionRoutes(deps.sql, {
+      sign: signTimeEvent,
+      mailPort: deps.mailPort,
+      appUrl: config.appUrl,
+    }),
   );
   app.route("/v1", createTimeClosureRoutes(deps.sql));
   app.route("/v1", createScheduleRoutes(deps.sql));
@@ -451,6 +487,8 @@ export function createApp(deps: AppDependencies) {
     ...limited,
     rateLimits: limits.documents,
     malwareScanner: deps.malwareScanner ?? new NoopMalwareScanner(),
+    mailPort: deps.mailPort,
+    appUrl: config.appUrl,
   };
   app.route(
     "/v1",

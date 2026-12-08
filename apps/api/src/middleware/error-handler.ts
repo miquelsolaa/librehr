@@ -42,7 +42,7 @@ export const errorHandler: ErrorHandler = (err, c) => {
         detail: err.detail,
         code: err.code,
         traceId,
-        instance: c.req.path,
+        instance: logPath(c),
         errors: err.errors,
       }),
       type: err.type,
@@ -63,7 +63,7 @@ export const errorHandler: ErrorHandler = (err, c) => {
         detail: "Request validation failed",
         code: "VALIDATION_ERROR",
         traceId,
-        instance: c.req.path,
+        instance: logPath(c),
         errors,
       }),
     );
@@ -79,7 +79,7 @@ export const errorHandler: ErrorHandler = (err, c) => {
         detail: "Request body must be valid JSON",
         code: "MALFORMED_JSON",
         traceId,
-        instance: c.req.path,
+        instance: logPath(c),
       }),
     );
   }
@@ -91,14 +91,14 @@ export const errorHandler: ErrorHandler = (err, c) => {
     logger.warn({
       requestId: traceId,
       method: c.req.method,
-      path: c.req.path,
+      path: logPath(c),
       errorName: err.name,
       errorCode: err.code,
       table: err.table,
       column: err.column,
       rowId: err.rowId,
     });
-    return problemResponse(internalError(traceId, c.req.path));
+    return problemResponse(internalError(traceId, logPath(c)));
   }
 
   // 5. Default Internal Server Error (HTTP 500)
@@ -114,7 +114,7 @@ export const errorHandler: ErrorHandler = (err, c) => {
     errorCode: typeof code === "string" ? code : undefined,
   });
 
-  return problemResponse(internalError(traceId, c.req.path));
+  return problemResponse(internalError(traceId, logPath(c)));
 };
 
 function internalError(

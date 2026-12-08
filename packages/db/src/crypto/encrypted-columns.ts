@@ -31,6 +31,13 @@ export type EncryptedColumnRef =
       table: "users";
       column: "two_factor_secret";
       rowId: string;
+    }
+  | {
+      // The HMAC signing secret of an outbound webhook (SEC-5, D-7).
+      table: "webhooks";
+      column: "secret";
+      organizationId: string;
+      rowId: string;
     };
 
 /** The envelope context (AAD) of a column value. */

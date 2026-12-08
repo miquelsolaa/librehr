@@ -268,7 +268,18 @@ describe("integrations and reports authorization matrix", () => {
         assert: (body) =>
           expect(body).toMatchObject({ code: "REPORT_DATA_INCOMPLETE" }),
       },
-      crossTenant: [],
+      // The route takes no employee, location or organization filter. A
+      // tenant B organization id in the query is ignored, so the answer is the
+      // tenant A answer (409, no rows here) and B's identifiers stay out of it.
+      crossTenant: [
+        {
+          label: "organization id of tenant B in the query is ignored",
+          request: (c) => ({
+            path: `/v1/reports/gestoria/export?periodYearMonth=2026-03&organizationId=${c.b.orgId}`,
+          }),
+          expect: 409,
+        },
+      ],
     });
   });
 });

@@ -95,10 +95,9 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    development only: the API refuses to start in production with webhooks to
    private addresses enabled or with a licence public key set.
 
-   In production `ENVELOPE_MASTER_KEY` must be base64 of exactly 32 bytes
-   (`openssl rand -base64 32`). An install that already encrypted data under a
-   key of another shape sets `ENVELOPE_LEGACY_DERIVED_KEY=true` to keep
-   reading it, then rotates (see [upgrading.md](upgrading.md)).
+   `ENVELOPE_MASTER_KEY` and every `ENVELOPE_PREVIOUS_KEYS` entry must be base64
+   of exactly 32 bytes (`openssl rand -base64 32`). Passphrases are refused
+   (see [upgrading.md](upgrading.md)).
 
    The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
    or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets, the
@@ -463,6 +462,8 @@ What happens to a file:
 - No verdict (clamd down, timeout, error reply): the upload is refused with `503` and the code `MALWARE_SCAN_UNAVAILABLE` (fail closed), and the API logs `Malware scan failed; upload refused` with a reason code. Files are never stored unscanned while the scan is on.
 
 The scan only applies to new uploads; files stored before it was turned on are not rescanned.
+
+Production refuses to start with `MALWARE_SCANNER=none` unless you also set `MALWARE_SCAN_UNSCANNED_ACK=true` in the environment file, which says that uploads are accepted unscanned. The compose file passes it to the API. Use it only when no clamd runs, and turn on `clamav` as soon as one does.
 
 ### Document uploads
 
