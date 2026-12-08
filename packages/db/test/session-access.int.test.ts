@@ -94,4 +94,48 @@ describe("sessions are reached only through functions (TEN-1)", () => {
       db.appSql`SELECT public.librehr_auth_revoke_organization_sessions(${user}::uuid, ${org}::uuid)`,
     ).rejects.toThrow(/organization context required/);
   });
+
+  it("refuses direct access to the reset and verification token tables", async () => {
+    const app = db.appSql;
+    for (const table of ["password_reset_tokens", "email_verification_tokens"]) {
+      await expect(app.unsafe(`SELECT id FROM ${table}`)).rejects.toThrow(
+        new RegExp(`permission denied for table ${table}`),
+      );
+      await expect(app.unsafe(`DELETE FROM ${table}`)).rejects.toThrow(
+        new RegExp(`permission denied for table ${table}`),
+      );
+    }
+  });
+
+  it("issues, spends and sweeps reset links through the functions", async () => {
+    const app = db.appSql;
+    const token = randomBytes(32).toString("base64url");
+    const hash = hashBearerToken(token);
+    // Unverified accounts get no reset link (AUTH-001).
+    const [none] = await app<{ userId: string | null }[]>`
+      SELECT public.librehr_auth_issue_password_reset(
+        ${user}::uuid, 'session-access@example.invalid', 'x', ${hash}::text, 3) AS "userId"`;
+    expect(none?.userId).toBeNull();
+
+    await db.adminSql`UPDATE users SET password_hash = 'x', email_verified = true
+      WHERE id = ${user}`;
+    const [issued] = await app<{ userId: string | null }[]>`
+      SELECT public.librehr_auth_issue_password_reset(
+        ${user}::uuid, 'session-access@example.invalid', 'x', ${hash}::text, 3) AS "userId"`;
+    expect(issued?.userId).toBe(user);
+
+    // Recovery sets the password, ends sessions and spends open links.
+    const [recovered] = await app<{ userId: string | null }[]>`
+      SELECT public.librehr_auth_recover_account(
+        'session-access@example.invalid', 'recovered-hash') AS "userId"`;
+    expect(recovered?.userId).toBe(user);
+    const [left] = await db.adminSql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM password_reset_tokens
+      WHERE user_id = ${user} AND used_at IS NULL`;
+    expect(left?.n).toBe(0);
+
+    const [swept] = await app<{ deleted: number }[]>`
+      SELECT public.librehr_sweep_password_reset_tokens(1) AS deleted`;
+    expect(swept?.deleted).toBe(0);
+  });
 });

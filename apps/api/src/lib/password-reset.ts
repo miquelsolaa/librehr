@@ -26,44 +26,26 @@ export async function createPasswordResetToken(
   maxPerHour: number = DEFAULT_RESET_LINKS_PER_HOUR,
 ): Promise<{ userId: string; token: string } | null> {
   const token = crypto.randomBytes(32).toString("base64url");
+  // Accounts without a password sign in only through single sign-on: a
+  // local password would let them bypass their organization's provider.
+  // Links go only to confirmed addresses (AUTH-001). Unverified accounts
+  // recover through the recover-account CLI.
   return sql.begin(async (tx) => {
-    // Retention (migration 0040): links older than 30 days are all spent or
-    // expired; delete them on every request, account or not.
-    await tx`
-      DELETE FROM password_reset_tokens
-      WHERE created_at < now() - interval '30 days'`;
-    // Accounts without a password sign in only through single sign-on: a
-    // local password would let them bypass their organization's provider.
-    // Links go only to confirmed addresses (AUTH-001): a mistyped, unverified
-    // address must not hand the account to whoever owns it. Unverified
-    // accounts recover through the recover-account CLI.
-    // FOR UPDATE serializes requests for one account (users row first, then
-    // tokens: the same order as librehr_auth_reset_password).
+    // Retention (migration 0040), on every request, account or not.
+    await tx`SELECT public.librehr_sweep_password_reset_tokens(30)`;
     const [observed] = await tx<{ id: string; password_hash: string }[]>`
       SELECT id, password_hash FROM users
       WHERE email = ${email} AND password_hash IS NOT NULL AND email_verified
       LIMIT 1`;
     if (!observed) return null;
-    // A request already in flight cannot issue a link after recovery changes
-    // the password while it waits for this account lock.
-    const [account] = await tx<{ id: string }[]>`
-      SELECT id FROM users
-      WHERE id = ${observed.id} AND email = ${email}
-        AND password_hash = ${observed.password_hash} AND email_verified
-      FOR UPDATE`;
-    if (!account) return null;
-    const [recent] = await tx<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM password_reset_tokens
-      WHERE user_id = ${account.id}
-        AND created_at > now() - interval '1 hour'`;
-    if ((recent?.count ?? 0) >= maxPerHour) return null;
-    await tx`
-      UPDATE password_reset_tokens SET used_at = now()
-      WHERE user_id = ${account.id} AND used_at IS NULL`;
-    await tx`
-      INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
-      VALUES (${account.id}, ${hashBearerToken(token)}, now() + interval '1 hour')`;
-    return { userId: account.id, token };
+    // TEN-1 (D-10): the function takes the account lock, re-checks the
+    // observed hash (a recovery that committed meanwhile wins), applies the
+    // per-account cap and inserts the link (migration 0058).
+    const [row] = await tx<{ userId: string | null }[]>`
+      SELECT public.librehr_auth_issue_password_reset(
+        ${observed.id}::uuid, ${email}, ${observed.password_hash},
+        ${hashBearerToken(token)}, ${maxPerHour}::int) AS "userId"`;
+    return row?.userId ? { userId: row.userId, token } : null;
   });
 }
 

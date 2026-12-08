@@ -87,11 +87,13 @@ describe("email_verification_tokens and librehr_auth_verify_email (0043)", () =>
     if (base) await base.close();
   });
 
-  it("is a global table usable by the runtime role, and the function is hardened", async () => {
+  it("is a global table with no direct runtime-role access (TEN-1, 0058), and the function is hardened", async () => {
     const [table] = await db.adminSql<{ rls: boolean }[]>`
       SELECT relrowsecurity AS rls FROM pg_class
       WHERE relname = 'email_verification_tokens'`;
     expect(table).toEqual({ rls: false });
+    // Issued, read and swept only through librehr_auth_* and librehr_sweep_*
+    // functions (migration 0058).
     const [grants] = await db.adminSql<Record<string, boolean>[]>`
       SELECT
         has_table_privilege(${APP_ROLE}, 'email_verification_tokens', 'SELECT') AS s,
@@ -99,7 +101,7 @@ describe("email_verification_tokens and librehr_auth_verify_email (0043)", () =>
         has_table_privilege(${APP_ROLE}, 'email_verification_tokens', 'UPDATE') AS u,
         has_table_privilege(${APP_ROLE}, 'email_verification_tokens', 'DELETE') AS d,
         has_table_privilege(${APP_ROLE}, 'email_verification_tokens', 'TRUNCATE') AS t`;
-    expect(grants).toEqual({ s: true, i: true, u: true, d: true, t: false });
+    expect(grants).toEqual({ s: false, i: false, u: false, d: false, t: false });
 
     const [fn] = await db.adminSql<
       {

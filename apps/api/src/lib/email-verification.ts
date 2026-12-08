@@ -48,34 +48,14 @@ export async function createEmailVerificationToken(
     throw new RangeError("ttlMs must be a positive integer");
   }
   const token = crypto.randomBytes(32).toString("base64url");
-  return sql.begin(async (tx) => {
-    // Retention (migration 0043): links older than 30 days are all spent or
-    // expired; delete them on every request.
-    await tx`
-      DELETE FROM email_verification_tokens
-      WHERE created_at < now() - interval '30 days'`;
-    // FOR UPDATE serializes requests for one account (users row first, then
-    // tokens: the same order as librehr_auth_verify_email).
-    const [account] = await tx<{ email: string }[]>`
-      SELECT email FROM users
-      WHERE id = ${userId} AND NOT email_verified
-      FOR UPDATE`;
-    if (!account) return null;
-    const [recent] = await tx<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM email_verification_tokens
-      WHERE user_id = ${userId}
-        AND created_at > now() - interval '1 hour'`;
-    if ((recent?.count ?? 0) >= maxPerHour) return null;
-    await tx`
-      UPDATE email_verification_tokens SET used_at = now()
-      WHERE user_id = ${userId} AND used_at IS NULL`;
-    await tx`
-      INSERT INTO email_verification_tokens
-        (user_id, email, token_hash, expires_at)
-      VALUES (${userId}, ${account.email}, ${hashBearerToken(token)},
-        now() + make_interval(secs => ${ttlMs / 1000}))`;
-    return { email: account.email, token };
-  });
+  // TEN-1 (D-10): one function call does the retention sweep, the account
+  // lock, the per-account cap and the link insert (migration 0058). Nothing
+  // is issued for a verified or unknown account.
+  const [row] = await sql<{ email: string | null }[]>`
+    SELECT public.librehr_auth_issue_email_verification(
+      ${userId}::uuid, ${hashBearerToken(token)}, ${ttlMs / 1000}::double precision,
+      ${maxPerHour}::int) AS email`;
+  return row?.email ? { email: row.email, token } : null;
 }
 
 export type EmailVerificationResult =
@@ -138,13 +118,8 @@ export async function verifyEmailWithToken(
 ): Promise<EmailVerificationResult> {
   const tokenHash = hashBearerToken(token);
   const [link] = await sql<{ userId: string; passwordHash: string | null }[]>`
-    SELECT t.user_id AS "userId", u.password_hash AS "passwordHash"
-    FROM email_verification_tokens t
-    JOIN users u ON u.id = t.user_id
-    WHERE t.token_hash = ${tokenHash}
-      AND t.used_at IS NULL
-      AND t.expires_at > now()
-      AND t.email = u.email`;
+    SELECT user_id AS "userId", password_hash AS "passwordHash"
+    FROM public.librehr_auth_email_verification_link(${tokenHash}::text)`;
   if (!link) return { status: "invalid_token" };
   if (!(await verifyPassword(password, link.passwordHash))) {
     return { status: "invalid_password" };

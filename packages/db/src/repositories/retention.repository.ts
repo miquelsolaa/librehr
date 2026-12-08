@@ -164,11 +164,10 @@ export async function sweepPasswordResetTokens(
   if (!Number.isInteger(olderThanDays) || olderThanDays < 1) {
     throw new RangeError("olderThanDays must be a positive integer");
   }
-  const result = await sql`
-    DELETE FROM password_reset_tokens
-    WHERE created_at < now() - make_interval(days => ${olderThanDays}::int)
-  `;
-  return result.count;
+  // TEN-1 (D-10): the sweep runs in the function (migration 0058).
+  const [result] = await sql<{ deleted: number }[]>`
+    SELECT public.librehr_sweep_password_reset_tokens(${olderThanDays}::int) AS deleted`;
+  return result?.deleted ?? 0;
 }
 
 /**
@@ -183,11 +182,10 @@ export async function sweepEmailVerificationTokens(
   if (!Number.isInteger(olderThanDays) || olderThanDays < 1) {
     throw new RangeError("olderThanDays must be a positive integer");
   }
-  const result = await sql`
-    DELETE FROM email_verification_tokens
-    WHERE created_at < now() - make_interval(days => ${olderThanDays}::int)
-  `;
-  return result.count;
+  // TEN-1 (D-10): the sweep runs in the function (migration 0058).
+  const [result] = await sql<{ deleted: number }[]>`
+    SELECT public.librehr_sweep_email_verification_tokens(${olderThanDays}::int) AS deleted`;
+  return result?.deleted ?? 0;
 }
 
 /** Delete login email change links once they expire, regardless of use. */
