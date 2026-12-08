@@ -35,6 +35,12 @@ import {
 } from "../policies/approvals.js";
 import { permissionScope, roleContext } from "../policies/can.js";
 import { toTimeCorrectionResponse } from "../lib/approval-items.js";
+import { deliverNotices } from "../lib/notice-mail.js";
+import {
+  notifyCorrectionApprovers,
+  type OutboundNotice,
+} from "../lib/personal-notice-dispatch.js";
+import type { MailPort } from "../ports/mail.js";
 import {
   inEmployeeFilter,
   resolvePolicyContext,
@@ -43,7 +49,13 @@ import {
 
 export function createTimeCorrectionRoutes(
   sql: Sql,
-  options: { sign: TimeChainSigner },
+  options: {
+    sign: TimeChainSigner;
+    /** NOT-001: mail for approvers; absent in tests without SMTP. */
+    mailPort?: MailPort | undefined;
+    /** Absolute links in emails; without it no email is sent. */
+    appUrl?: string | undefined;
+  },
 ) {
   const router = new Hono();
   const correctionRepo = new TimeCorrectionRepository();
@@ -92,6 +104,10 @@ export function createTimeCorrectionRoutes(
     const data = await parseJsonBody(c, CreateTimeCorrectionSchema);
     requireMatchingClockActor(user, data.expectedActor);
 
+    // NOT-001 (a): approvers are those `/v1/approvals/pending` lists this
+    // correction to. Notices and mail go out only when this request created it,
+    // so a replayed request notifies nobody again.
+    let outbound: OutboundNotice[] = [];
     const created = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -121,22 +137,20 @@ export function createTimeCorrectionRoutes(
           reason: data.reason,
         });
 
-        if (corr.created && emp.managerId) {
-          const mgr = await employeeRepo.findById(tx, emp.managerId);
-          if (mgr?.userId) {
-            await notificationRepo.create(tx, {
-              userId: mgr.userId,
-              title: "Timesheet Correction Request",
-              body: `${emp.firstName} ${emp.lastName} requested a timesheet correction (${data.proposedEventType}).`,
-              category: "time_correction",
-              link: "/approvals",
-            });
-          }
+        if (corr.created) {
+          outbound = await notifyCorrectionApprovers(tx, {
+            employeeId: emp.id,
+            employeeName: `${emp.firstName} ${emp.lastName}`,
+            occurredAt: corr.correction.proposedOccurredAt,
+            appUrl: options.appUrl,
+          });
         }
 
         return corr;
       },
     );
+
+    await deliverNotices(options.mailPort, outbound);
 
     if (!created) {
       const problem = createProblemDetails({

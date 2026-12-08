@@ -1,0 +1,100 @@
+import {
+  EmployeeRepository,
+  NotificationRepository,
+  OrganizationRepository,
+  type TenantTx,
+} from "@librehr/db";
+import {
+  correctionNoticeRecipients,
+  emailOfUser,
+  userIdOfEmployee,
+} from "../policies/notice-recipients.js";
+import {
+  correctionEmail,
+  correctionNotice,
+  documentEmail,
+  documentNotice,
+  localDate,
+  noticeLocale,
+  type NoticeEmail,
+} from "./personal-notices.js";
+
+/** A notice email with its recipient, sent after the transaction commits. */
+export type OutboundNotice = NoticeEmail & { to: string };
+
+const employeeRepo = new EmployeeRepository();
+const notificationRepo = new NotificationRepository();
+const orgRepo = new OrganizationRepository();
+
+/**
+ * NOT-001 (a): notifies everyone `/v1/approvals/pending` lists a new time
+ * correction to, in the app and by email. Call only when the correction was
+ * created by this request, so a replay notifies nobody again.
+ *
+ * Email is returned, not sent: the caller sends it after commit. Without an
+ * `appUrl` (no absolute links) only the in-app notices are written.
+ */
+export async function notifyCorrectionApprovers(
+  tx: TenantTx,
+  input: {
+    employeeId: string;
+    employeeName: string;
+    occurredAt: Date;
+    appUrl: string | undefined;
+  },
+): Promise<OutboundNotice[]> {
+  const target = (await employeeRepo.findScopeByIds(tx, [input.employeeId]))[0];
+  if (!target) return [];
+  const org = await orgRepo.findById(tx, target.organizationId);
+  const locale = noticeLocale(org?.defaultLocale);
+  const date = localDate(input.occurredAt, org?.timezone);
+  const notice = correctionNotice(locale, input.employeeName, date);
+  const outbound: OutboundNotice[] = [];
+  for (const userId of await correctionNoticeRecipients(tx, target)) {
+    await notificationRepo.create(tx, {
+      userId,
+      title: notice.title,
+      body: notice.body,
+      category: "time_correction",
+      link: "/approvals",
+    });
+    const to = await emailOfUser(tx, userId);
+    if (to && input.appUrl) {
+      outbound.push({
+        ...correctionEmail(input.appUrl, locale, input.employeeName, date),
+        to,
+      });
+    }
+  }
+  return outbound;
+}
+
+/**
+ * NOT-001 (b): tells the employee an individual document was uploaded for
+ * them. The title and category are never part of the notice or the email.
+ * Company, department and location documents notify nobody (not done).
+ */
+export async function notifyDocumentEmployee(
+  tx: TenantTx,
+  input: {
+    organizationId: string;
+    employeeId: string;
+    appUrl: string | undefined;
+  },
+): Promise<OutboundNotice[]> {
+  const userId = await userIdOfEmployee(tx, input.employeeId);
+  if (!userId) return [];
+  const org = await orgRepo.findById(tx, input.organizationId);
+  const locale = noticeLocale(org?.defaultLocale);
+  const notice = documentNotice(locale);
+  await notificationRepo.create(tx, {
+    userId,
+    title: notice.title,
+    body: notice.body,
+    category: "document",
+    link: "/documents",
+  });
+  const to = await emailOfUser(tx, userId);
+  if (!to || !input.appUrl) return [];
+  return [{ ...documentEmail(input.appUrl, locale), to }];
+}

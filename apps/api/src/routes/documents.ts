@@ -30,6 +30,12 @@ import {
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
 import { decodeDocumentUpload } from "../lib/document-upload.js";
+import { deliverNotices } from "../lib/notice-mail.js";
+import {
+  notifyDocumentEmployee,
+  type OutboundNotice,
+} from "../lib/personal-notice-dispatch.js";
+import type { MailPort } from "../ports/mail.js";
 import {
   IdParamSchema,
   parseJsonBody,
@@ -70,6 +76,10 @@ export interface DocumentRouteOptions {
   rateLimits?: Partial<DocumentRateLimits> | undefined;
   /** DOC-004: scans each file before it is accepted. */
   malwareScanner: MalwareScannerPort;
+  /** NOT-001 (b): mail to the employee a document is uploaded for. */
+  mailPort?: MailPort | undefined;
+  /** Absolute links in emails; without it no email is sent. */
+  appUrl?: string | undefined;
 }
 
 export function createDocumentRoutes(
@@ -211,6 +221,9 @@ export function createDocumentRoutes(
       .update(fileBuffer)
       .digest("hex");
 
+    // NOT-001 (b): only an individual upload notifies anyone. Company, department
+    // and location documents notify nobody (not done in this batch).
+    let outbound: OutboundNotice[] = [];
     const document = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -257,9 +270,19 @@ export function createDocumentRoutes(
           },
         });
 
+        if (data.audienceType === "individual" && data.employeeId) {
+          outbound = await notifyDocumentEmployee(tx, {
+            organizationId: user.organizationId,
+            employeeId: data.employeeId,
+            appUrl: options.appUrl,
+          });
+        }
+
         return created;
       },
     );
+
+    await deliverNotices(options.mailPort, outbound);
 
     return c.json(
       {

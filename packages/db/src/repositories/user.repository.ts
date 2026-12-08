@@ -72,6 +72,22 @@ function decodeRow(row: RawUserRow | undefined): UserRow | null {
 }
 
 export class UserRepository {
+  /**
+   * Active members of the tenant (membership not expired) as user id and role
+   * only. Used to find who may decide a request, so no contact data is read.
+   */
+  async listActiveMemberRoles(
+    tx: TenantTx,
+  ): Promise<{ userId: string; role: string }[]> {
+    const orgId = tx.__tenantContext.organizationId;
+    return tx<{ userId: string; role: string }[]>`
+      SELECT user_id AS "userId", role
+      FROM memberships
+      WHERE organization_id = ${orgId}
+        AND (access_expires_at IS NULL OR access_expires_at > now())
+    `;
+  }
+
   async findById(tx: TenantTx | Sql, id: string): Promise<UserRow | null> {
     const rows = await tx<RawUserRow[]>`
       SELECT
