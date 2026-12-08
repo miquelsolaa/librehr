@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Every package in the repository shares one product version. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+Entries record changes when they were made; later entries can supersede earlier behavior. For the current implementation and open release gates, see [status](docs/status.md) and [functionality](docs/functionality.md).
+
 ## [Unreleased]
 
 ### Added

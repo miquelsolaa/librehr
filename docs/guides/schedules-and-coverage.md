@@ -8,7 +8,7 @@ The time and leave calculations require explicit organization settings. Existing
 
 Schedule assignments are effective-dated. This first version rejects a new assignment that overlaps an existing assignment, rather than rewriting history. Editing or closing an existing open-ended assignment is not yet available in this screen. The administrator must choose working-time settings appropriate to the organization and applicable agreements; the form does not determine legal compliance.
 
-Coverage and schedule changes are recorded in the audit log. Authorization is enforced by the API. Work-time reporting still has known timezone and period-boundary limitations and should not be treated as a complete payroll export; see the redesign plan for outstanding report work.
+Coverage and schedule changes are recorded in the audit log. Authorization is enforced by the API. Working-time exports use each employee location’s time zone, falling back to the organization time zone, and read the adjacent day on either side of the requested period. Longer shifts crossing a period edge can be truncated at the edge of that window. Exports do not calculate payroll; see the [working-time export guide](time-exports.md) for limits.
 
 ## Blackout periods (LEA-007)
 

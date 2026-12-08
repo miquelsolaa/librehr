@@ -104,6 +104,8 @@ crossTenant: [
 
 ## Route inventory
 
+As of the 8 December 2026 snapshot, `BACKLOG_CEILING` is zero: every authenticated route in the inventory has registered matrix coverage. Public routes retain explicit exemptions. This ratchet checks registered coverage, not whether every possible scenario has been tested.
+
 `apps/api/test/route-inventory.test.ts` is a unit test with no database. It
 builds the app on stub dependencies and lists every `/v1` route Hono
 registers. It runs once for Community, and once more for Business through
@@ -135,11 +137,10 @@ Exemption policy:
 - **Public routes** (`public: true`) answer without a session by design:
   sign-in, password reset, invitation acceptance, first-run setup, SSO
   callbacks, the OpenAPI document. They need a reason, but no issue.
-- **Backlog routes** are authenticated routes that had no matrix when the
-  inventory landed. They have older scope tests but not the full matrix.
-  Each group links the tracking issue
-  ([#289](https://github.com/miquelsolaa/librehr/issues/289)). When you add
-  a matrix for one, delete it from the list in the same PR.
+- **Historical backlog:** [#289](https://github.com/miquelsolaa/librehr/issues/289)
+  tracked authenticated routes that lacked registered matrix coverage. It is
+  closed after the backlog reached zero. A future non-public exemption still
+  needs a reason and issue link, and must not raise the ceiling.
 - **New routes are never added to the backlog.** A new authenticated route
   ships with its matrix suite. `BACKLOG_CEILING` enforces this.
 - The suites migrated in [#296](https://github.com/miquelsolaa/librehr/issues/296)

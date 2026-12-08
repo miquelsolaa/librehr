@@ -47,7 +47,8 @@ because older API replicas can still create sessions through the previous flow.
    upgrades need the API stopped or a quiet window.
 
 3. **Update the checkout** (compose file, Caddyfile, scripts) to the new
-   release, and set the new version in `.env`:
+   release, and set the new version in `.env`. The version below is a
+   placeholder; use an actual published tag and image version:
 
    ```bash
    git fetch --tags && git checkout v0.2.0
