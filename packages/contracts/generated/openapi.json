@@ -333,6 +333,31 @@
           "timezone": {
             "type": "string"
           },
+          "workingWeek": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "hours": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 24
+                }
+              },
+              "required": [
+                "weekday",
+                "hours"
+              ]
+            }
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -348,6 +373,7 @@
           "slug",
           "defaultLocale",
           "timezone",
+          "workingWeek",
           "createdAt",
           "updatedAt"
         ]
@@ -370,6 +396,28 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "workingWeek": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "hours": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 24
+                }
+              },
+              "required": [
+                "weekday",
+                "hours"
+              ]
+            }
           }
         }
       },
@@ -640,6 +688,28 @@
           "timezone": {
             "type": "string",
             "default": "Europe/Madrid"
+          },
+          "workingWeek": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "hours": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 24
+                }
+              },
+              "required": [
+                "weekday",
+                "hours"
+              ]
+            }
           },
           "legalEntityName": {
             "type": "string",
@@ -10042,6 +10112,31 @@
                     "timezone": {
                       "type": "string"
                     },
+                    "workingWeek": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weekday": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 7
+                          },
+                          "hours": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 24
+                          }
+                        },
+                        "required": [
+                          "weekday",
+                          "hours"
+                        ]
+                      }
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -10057,6 +10152,7 @@
                     "slug",
                     "defaultLocale",
                     "timezone",
+                    "workingWeek",
                     "createdAt",
                     "updatedAt"
                   ]
@@ -10145,6 +10241,28 @@
                   },
                   "timezone": {
                     "type": "string"
+                  },
+                  "workingWeek": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 7
+                        },
+                        "hours": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 24
+                        }
+                      },
+                      "required": [
+                        "weekday",
+                        "hours"
+                      ]
+                    }
                   }
                 }
               }
@@ -10180,6 +10298,31 @@
                     "timezone": {
                       "type": "string"
                     },
+                    "workingWeek": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weekday": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 7
+                          },
+                          "hours": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 24
+                          }
+                        },
+                        "required": [
+                          "weekday",
+                          "hours"
+                        ]
+                      }
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -10195,6 +10338,7 @@
                     "slug",
                     "defaultLocale",
                     "timezone",
+                    "workingWeek",
                     "createdAt",
                     "updatedAt"
                   ]
@@ -16555,6 +16699,28 @@
                   "timezone": {
                     "type": "string",
                     "default": "Europe/Madrid"
+                  },
+                  "workingWeek": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 7
+                        },
+                        "hours": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 24
+                        }
+                      },
+                      "required": [
+                        "weekday",
+                        "hours"
+                      ]
+                    }
                   },
                   "legalEntityName": {
                     "type": "string",
