@@ -76,6 +76,7 @@ import type {
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
+import type { AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -1210,6 +1211,17 @@ export class LibreHrApiClient {
     return this.request<{ success: boolean }>(`/v1/documents/templates/${templateId}`, {
       method: 'DELETE',
     });
+  }
+
+  // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<AuditLogListResponse>(`/v1/audit?${params}`);
+  }
+
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<string>(`/v1/audit/export?${params}`, undefined, true);
   }
 
   // Webhooks (ADM-006)

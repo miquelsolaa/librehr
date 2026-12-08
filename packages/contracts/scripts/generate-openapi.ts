@@ -66,7 +66,10 @@ import {
   UpdateOrgGroupRequestSchema,
   OrgGroupKindSchema,
 } from "../src/org-groups.js";
-import { ListAuditLogQuerySchema } from "../src/audit.js";
+import {
+  AuditLogListResponseSchema,
+  ListAuditLogQuerySchema,
+} from "../src/audit.js";
 import {
   EmployeeMembershipSchema,
   CreateEmployeeMembershipRequestSchema,
@@ -2883,6 +2886,32 @@ registry.registerPath({
 });
 registry.registerPath({
   method: "get",
+  path: "/v1/audit",
+  summary:
+    "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+  request: { query: ListAuditLogQuerySchema },
+  responses: {
+    200: {
+      description: "Audit log rows",
+      content: { "application/json": { schema: AuditLogListResponseSchema } },
+    },
+    400: {
+      description: "Invalid filter",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    401: {
+      description: "Not authenticated",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: requires audit.read (admin or auditor)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/v1/audit/export",
   summary:
     "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
@@ -3495,6 +3524,7 @@ import type {
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
+import type { AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -4629,6 +4659,17 @@ export class LibreHrApiClient {
     return this.request<{ success: boolean }>(\`/v1/documents/templates/\${templateId}\`, {
       method: 'DELETE',
     });
+  }
+
+  // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<AuditLogListResponse>(\`/v1/audit?\${params}\`);
+  }
+
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+    const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
+    return this.request<string>(\`/v1/audit/export?\${params}\`, undefined, true);
   }
 
   // Webhooks (ADM-006)
