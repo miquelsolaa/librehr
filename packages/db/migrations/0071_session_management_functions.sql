@@ -8,14 +8,21 @@
 --                                     no addresses, no user agents)
 --   librehr_auth_revoke_user_session  one session of one user, by id
 --
--- Both take the user id from the authenticated session and filter on it, so
--- a user cannot reach another user's session, whatever the id. The current
--- session is identified by its token hash, which never leaves the database:
--- the functions return only a boolean flag.
+-- Both filter on the user id the API passes (taken from the authenticated
+-- session). The functions do not check the caller: the API is the
+-- authorization point, and librehr_app may call them for any user id, the
+-- same trust as librehr_auth_revoke_user_sessions in 0057. Sessions belong to
+-- a person, not to an organization: a session opened in another organization
+-- of the same user is listed and can be ended (D-28). The current session is
+-- identified by its token hash, which never leaves the database: the
+-- functions return only a boolean flag.
 --
--- Safe on a populated database: no rows change and no privileges change
--- beyond EXECUTE on the two new functions. Re-running is harmless.
--- Rollback: DROP both functions.
+-- Safe on a populated database: no rows change and no existing privilege
+-- changes. EXECUTE is granted to librehr_app on the two new functions and
+-- revoked from PUBLIC. Re-running is harmless.
+-- Rollback: revert the API routes that call these functions first (GET and
+-- DELETE /v1/auth/sessions), then DROP both functions. Dropping them while the
+-- routes are deployed makes those requests fail.
 
 CREATE OR REPLACE FUNCTION public.librehr_auth_list_user_sessions(
   p_user_id uuid,

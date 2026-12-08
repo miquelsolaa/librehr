@@ -64,8 +64,10 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
   });
 
   // 2. DELETE /sessions/:id - end one of the user's sessions. Revoking the
-  // current one signs the user out. Another user's session, or one in
-  // another organization, is simply not found and stays valid.
+  // current one signs the user out. Another user's session is simply not
+  // found and stays valid. A session of another organization that the same
+  // user belongs to is theirs and can be ended (D-28): sessions belong to the
+  // person, not to an organization.
   router.delete("/sessions/:id", requireAuth, limit, async (c) => {
     requireInteractiveSession(c);
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;

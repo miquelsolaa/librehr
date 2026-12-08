@@ -44,9 +44,9 @@ describe("sessions are reached only through functions (TEN-1)", () => {
       app`INSERT INTO sessions (user_id, token, expires_at)
         VALUES (${user}, ${randomBytes(8).toString("hex")}, now() + interval '1 day')`,
     ).rejects.toThrow(/permission denied for table sessions/);
-    await expect(
-      app`UPDATE sessions SET auth_method = 'sso'`,
-    ).rejects.toThrow(/permission denied for table sessions/);
+    await expect(app`UPDATE sessions SET auth_method = 'sso'`).rejects.toThrow(
+      /permission denied for table sessions/,
+    );
     await expect(app`DELETE FROM sessions`).rejects.toThrow(
       /permission denied for table sessions/,
     );
@@ -95,9 +95,80 @@ describe("sessions are reached only through functions (TEN-1)", () => {
     ).rejects.toThrow(/organization context required/);
   });
 
+  it("lists and ends only the given user's sessions, across organizations (AUTH-002)", async () => {
+    const app = db.appSql;
+    const otherOrg = "d5000000-0000-0000-0000-00000000000b";
+    const stranger = "d5000000-0000-0000-0000-0000000000a2";
+    await db.adminSql`INSERT INTO organizations (id, name, slug)
+      VALUES (${otherOrg}, 'Session Access Two', 'session-access-two')
+      ON CONFLICT (id) DO NOTHING`;
+    await db.adminSql`INSERT INTO users (id, email, name)
+      VALUES (${stranger}, 'stranger@example.invalid', 'Stranger')
+      ON CONFLICT (id) DO NOTHING`;
+
+    const expiresAt = new Date(Date.now() + 60_000);
+    const tokens = [
+      randomBytes(32).toString("hex"),
+      randomBytes(32).toString("hex"),
+    ];
+    const hashes = tokens.map((t) => hashBearerToken(t));
+    for (const [i, orgId] of [org, otherOrg].entries()) {
+      const [created] = await app<{ created: number }[]>`
+        SELECT public.librehr_auth_create_session(
+          ${user}::uuid, 'session-access@example.invalid', NULL::text, ${hashes[i]!},
+          ${expiresAt}::timestamptz, ${orgId}::uuid, 'sso', NULL::text) AS created`;
+      expect(created?.created).toBe(1);
+    }
+
+    const listed = await app<{ id: string; is_current: boolean }[]>`
+      SELECT id, is_current FROM public.librehr_auth_list_user_sessions(${user}::uuid, ${hashes[0]!}::text)`;
+    expect(listed).toHaveLength(2);
+    expect(listed.find((r) => r.is_current)).toBeDefined();
+    const [first] = listed.map((r) => r.id);
+    const ownOtherOrg = listed.find((r) => !r.is_current)!.id;
+
+    // Another user sees and ends nothing of this user's sessions.
+    const none = await app`
+      SELECT id FROM public.librehr_auth_list_user_sessions(${stranger}::uuid, ${hashes[0]!}::text)`;
+    expect(none).toHaveLength(0);
+    const [foreign] = await app<{ revoked: boolean }[]>`
+      SELECT revoked FROM public.librehr_auth_revoke_user_session(
+        ${stranger}::uuid, ${first!}::uuid, ${hashes[0]!}::text)`;
+    expect(foreign?.revoked).toBe(false);
+    const [stillLive] = await app<{ live: boolean }[]>`
+      SELECT public.librehr_auth_session_is_live(${user}::uuid, ${hashes[0]!}::text) AS live`;
+    expect(stillLive?.live).toBe(true);
+
+    // The user can end their session in the other organization.
+    const [own] = await app<{ revoked: boolean; was_current: boolean }[]>`
+      SELECT revoked, was_current FROM public.librehr_auth_revoke_user_session(
+        ${user}::uuid, ${ownOtherOrg}::uuid, ${hashes[0]!}::text)`;
+    expect(own).toEqual({ revoked: true, was_current: false });
+  });
+
+  it("grants the session functions to the runtime role only, never to PUBLIC", async () => {
+    const acls = await db.adminSql<{ proacl: string | null }[]>`
+      SELECT proacl::text AS proacl FROM pg_proc
+      WHERE proname IN ('librehr_auth_list_user_sessions', 'librehr_auth_revoke_user_session')`;
+    expect(acls).toHaveLength(2);
+    for (const { proacl } of acls) {
+      // A NULL ACL is the default, which grants EXECUTE to PUBLIC.
+      expect(proacl).not.toBeNull();
+      // A PUBLIC execute grant appears as "=X/" in the ACL text.
+      expect(proacl).not.toMatch(/(^|[{,])=X\//);
+    }
+    const [{ ok }] = await db.adminSql<{ ok: boolean }[]>`
+      SELECT has_function_privilege('librehr_app',
+        'public.librehr_auth_list_user_sessions(uuid,text)', 'EXECUTE') AS ok`;
+    expect(ok).toBe(true);
+  });
+
   it("refuses direct access to the reset and verification token tables", async () => {
     const app = db.appSql;
-    for (const table of ["password_reset_tokens", "email_verification_tokens"]) {
+    for (const table of [
+      "password_reset_tokens",
+      "email_verification_tokens",
+    ]) {
       await expect(app.unsafe(`SELECT id FROM ${table}`)).rejects.toThrow(
         new RegExp(`permission denied for table ${table}`),
       );
