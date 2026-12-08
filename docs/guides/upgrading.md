@@ -258,7 +258,8 @@ backup (values entered since the upgrade are then lost).
 ## Re-encrypting stored secrets (`crypto-rewrap`)
 
 A new operator command rewrites every stored national id, IBAN, SSO client
-secret and two-factor secret as a version 2 envelope under the active key:
+secret, two-factor secret and webhook signing secret as a version 2 envelope
+under the active key:
 values written by earlier releases (version 1), values under a rotated-out key
 and legacy plaintext SSO client secrets and two-factor secrets. Run it once
 after upgrading, and after every key rotation, from the API container:
