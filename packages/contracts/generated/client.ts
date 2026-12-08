@@ -891,6 +891,15 @@ export class LibreHrApiClient {
     });
   }
 
+  // Retries with the same key return the document it created (see the route).
+  async uploadDocumentWithKey(data: CreateDocumentRequest, idempotencyKey: string): Promise<DocumentItem> {
+    return this.request<DocumentItem>('/v1/documents', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(data),
+    });
+  }
+
   async downloadDocument(id: string): Promise<DocumentDownload> {
     return this.request(`/v1/documents/${id}/download`);
   }

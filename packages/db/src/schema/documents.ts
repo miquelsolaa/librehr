@@ -29,6 +29,8 @@ export const documents = pgTable(
     targetDepartmentId: uuid("target_department_id"),
     targetLocationId: uuid("target_location_id"),
     createdById: uuid("created_by_id").notNull(),
+    // Client Idempotency-Key for the upload (migration 0070); null when none was sent.
+    idempotencyKey: text("idempotency_key"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .defaultNow()
       .notNull(),

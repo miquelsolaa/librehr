@@ -264,6 +264,7 @@ export function createApp(deps: AppDependencies) {
         "Content-Type",
         "Authorization",
         "X-Request-ID",
+        "Idempotency-Key",
         SETUP_TOKEN_HEADER,
       ],
       exposeHeaders: [
@@ -394,7 +395,10 @@ export function createApp(deps: AppDependencies) {
     }),
   );
   app.route("/v1", createAuditRoutes(deps.sql));
-  app.route("/v1", createLeaveRoutes(deps.sql, deps.mailPort));
+  app.route(
+    "/v1",
+    createLeaveRoutes(deps.sql, deps.mailPort, { appUrl: config.appUrl }),
+  );
   app.route("/v1", createLeavePolicyRoutes(deps.sql));
   app.route("/v1", createApprovalRoutes(deps.sql));
   app.route("/v1", createCalendarRoutes(deps.sql));

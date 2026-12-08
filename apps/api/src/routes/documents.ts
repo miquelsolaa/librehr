@@ -30,6 +30,10 @@ import {
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
 import { decodeDocumentUpload } from "../lib/document-upload.js";
+import {
+  isUniqueViolation,
+  readIdempotencyKey,
+} from "../lib/upload-idempotency.js";
 import { deliverNotices } from "../lib/notice-mail.js";
 import {
   notifyDocumentEmployee,
@@ -80,6 +84,20 @@ export interface DocumentRouteOptions {
   mailPort?: MailPort | undefined;
   /** Absolute links in emails; without it no email is sent. */
   appUrl?: string | undefined;
+}
+
+/** The JSON shape of a document: dates as ISO strings. */
+function serializeDocument<T extends { createdAt: Date; updatedAt: Date }>(
+  document: T,
+): Omit<T, "createdAt" | "updatedAt"> & {
+  createdAt: string;
+  updatedAt: string;
+} {
+  return {
+    ...document,
+    createdAt: document.createdAt.toISOString(),
+    updatedAt: document.updatedAt.toISOString(),
+  };
 }
 
 export function createDocumentRoutes(
@@ -190,10 +208,36 @@ export function createDocumentRoutes(
       );
     }
 
+    const idem = readIdempotencyKey(c.req.header("Idempotency-Key"));
+    if (!idem.ok) {
+      return c.json(
+        createProblemDetails({
+          status: 400,
+          title: "Bad Request",
+          detail:
+            "Idempotency-Key must be 8 to 128 letters, digits, dots, colons, underscores or hyphens",
+          code: "INVALID_IDEMPOTENCY_KEY",
+        }),
+        400,
+        { "Content-Type": "application/problem+json" },
+      );
+    }
+
     const data = await parseJsonBody(c, CreateDocumentRequestSchema, {
       status: 422,
       detail: "Invalid document payload",
     });
+
+    // A replay of a key this uploader already used returns the document it
+    // created: no second file, audit entry or notice.
+    if (idem.key !== null) {
+      const prior = await withTenant(
+        sql,
+        { organizationId: user.organizationId, userId: user.id },
+        (tx) => docRepo.findByIdempotencyKey(tx, user.id, idem.key!),
+      );
+      if (prior) return c.json(serializeDocument(prior), 200);
+    }
 
     const upload = decodeDocumentUpload(data);
     if (!upload.ok) {
@@ -224,74 +268,86 @@ export function createDocumentRoutes(
     // NOT-001 (b): only an individual upload notifies anyone. Company, department
     // and location documents notify nobody (not done in this batch).
     let outbound: OutboundNotice[] = [];
-    const document = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // Tenancy: targets are checked before the blob is written, so a
-        // foreign or unknown id leaves no orphaned object in storage.
-        if (data.employeeId) await requireEmployeeInTenant(tx, data.employeeId);
-        if (data.targetDepartmentId)
-          await requireDepartmentInTenant(tx, data.targetDepartmentId);
-        if (data.targetLocationId)
-          await requireLocationInTenant(tx, data.targetLocationId);
+    const runCreate = () =>
+      withTenant(
+        sql,
+        { organizationId: user.organizationId, userId: user.id },
+        async (tx) => {
+          // Tenancy: targets are checked before the blob is written, so a
+          // foreign or unknown id leaves no orphaned object in storage.
+          if (data.employeeId)
+            await requireEmployeeInTenant(tx, data.employeeId);
+          if (data.targetDepartmentId)
+            await requireDepartmentInTenant(tx, data.targetDepartmentId);
+          if (data.targetLocationId)
+            await requireLocationInTenant(tx, data.targetLocationId);
 
-        await storagePort.put(
-          storageKey,
-          Buffer.from(encryptedPayload, "utf-8"),
-          "application/octet-stream",
-        );
+          await storagePort.put(
+            storageKey,
+            Buffer.from(encryptedPayload, "utf-8"),
+            "application/octet-stream",
+          );
 
-        const created = await docRepo.createDocument(tx, {
-          employeeId: data.employeeId,
-          title: data.title,
-          category: data.category,
-          description: data.description,
-          audienceType: data.audienceType,
-          targetDepartmentId: data.targetDepartmentId,
-          targetLocationId: data.targetLocationId,
-          createdById: user.id,
-          filename: sanitizedFilename,
-          mimeType: upload.mimeType,
-          sizeBytes: fileBuffer.length,
-          sha256Hash,
-          storageKey,
-        });
-
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "document.create",
-          resourceType: "document",
-          resourceId: created.id,
-          metadata: {
-            title: created.title,
-            category: created.category,
-            filename: sanitizedFilename,
-          },
-        });
-
-        if (data.audienceType === "individual" && data.employeeId) {
-          outbound = await notifyDocumentEmployee(tx, {
-            organizationId: user.organizationId,
+          const created = await docRepo.createDocument(tx, {
             employeeId: data.employeeId,
-            appUrl: options.appUrl,
+            title: data.title,
+            category: data.category,
+            description: data.description,
+            audienceType: data.audienceType,
+            targetDepartmentId: data.targetDepartmentId,
+            targetLocationId: data.targetLocationId,
+            createdById: user.id,
+            filename: sanitizedFilename,
+            mimeType: upload.mimeType,
+            sizeBytes: fileBuffer.length,
+            sha256Hash,
+            storageKey,
+            idempotencyKey: idem.key,
           });
-        }
 
-        return created;
-      },
-    );
+          await auditRepo.log(tx, {
+            actorId: user.id,
+            action: "document.create",
+            resourceType: "document",
+            resourceId: created.id,
+            metadata: {
+              title: created.title,
+              category: created.category,
+              filename: sanitizedFilename,
+            },
+          });
+
+          if (data.audienceType === "individual" && data.employeeId) {
+            outbound = await notifyDocumentEmployee(tx, {
+              organizationId: user.organizationId,
+              employeeId: data.employeeId,
+              appUrl: options.appUrl,
+            });
+          }
+
+          return created;
+        },
+      );
+    let document;
+    try {
+      document = await runCreate();
+    } catch (err) {
+      // Two requests with one key raced: the other one's row won the unique
+      // index. Drop this request's blob and return the winner's document.
+      if (idem.key === null || !isUniqueViolation(err)) throw err;
+      await storagePort.delete(storageKey).catch(() => undefined);
+      const winner = await withTenant(
+        sql,
+        { organizationId: user.organizationId, userId: user.id },
+        (tx) => docRepo.findByIdempotencyKey(tx, user.id, idem.key!),
+      );
+      if (!winner) throw err;
+      return c.json(serializeDocument(winner), 200);
+    }
 
     await deliverNotices(options.mailPort, outbound);
 
-    return c.json(
-      {
-        ...document,
-        createdAt: document.createdAt.toISOString(),
-        updatedAt: document.updatedAt.toISOString(),
-      },
-      201,
-    );
+    return c.json(serializeDocument(document), 201);
   });
 
   // 3. GET /documents/:id/download - Download and decrypt document

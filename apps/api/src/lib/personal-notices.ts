@@ -132,7 +132,7 @@ export interface NoticeEmail {
   text: string;
 }
 
-function buildEmail(
+export function buildEmail(
   intro: string,
   action: string,
   outro: string,
@@ -147,7 +147,11 @@ function buildEmail(
 }
 
 /** Absolute link into the locale's route, as the invitation email builds it. */
-function pageUrl(appUrl: string, locale: NoticeLocale, path: string): string {
+export function pageUrl(
+  appUrl: string,
+  locale: NoticeLocale,
+  path: string,
+): string {
   return `${appUrl.replace(/\/+$/, "")}/${locale}${path}`;
 }
 
