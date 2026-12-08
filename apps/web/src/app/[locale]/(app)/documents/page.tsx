@@ -295,6 +295,15 @@ export default function DocumentsPage() {
     }
   };
 
+  // One Idempotency-Key per upload attempt. It is kept only after a network
+  // failure, where the outcome is unknown, and only while the file and the
+  // fields are unchanged: a retry then returns the document already stored
+  // instead of a second copy, and an edited form never replays an old upload.
+  const uploadAttemptRef = React.useRef<{
+    key: string;
+    fingerprint: string;
+  } | null>(null);
+
   const handleFileUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadFile || !title) return;
@@ -317,14 +326,30 @@ export default function DocumentsPage() {
     try {
       setUploading(true);
       const fileDataBase64 = await readFileAsBase64(uploadFile);
-      await getApiClient().uploadDocument({
+      const fingerprint = JSON.stringify([
+        uploadFile.name,
+        uploadFile.size,
         title,
         category,
         audienceType,
-        filename: uploadFile.name,
-        mimeType: precheck.mimeType,
-        fileDataBase64,
-      });
+      ]);
+      const attempt =
+        uploadAttemptRef.current?.fingerprint === fingerprint
+          ? uploadAttemptRef.current
+          : { key: crypto.randomUUID(), fingerprint };
+      uploadAttemptRef.current = attempt;
+      await getApiClient().uploadDocumentWithKey(
+        {
+          title,
+          category,
+          audienceType,
+          filename: uploadFile.name,
+          mimeType: precheck.mimeType,
+          fileDataBase64,
+        },
+        attempt.key,
+      );
+      uploadAttemptRef.current = null;
 
       setSuccessMsg(t("uploadSuccess"));
       setTitle("");
@@ -332,6 +357,10 @@ export default function DocumentsPage() {
       setActiveTab("list");
       void fetchDocuments();
     } catch (err) {
+      // A TypeError is a failed fetch: the upload may or may not have stored
+      // the file, so the key stays and a retry replays it. Any other error
+      // means nothing was stored, so the next attempt gets a fresh key.
+      if (!(err instanceof TypeError)) uploadAttemptRef.current = null;
       setErrorMsg(t(uploadErrorKey(err) ?? "uploadError"));
     } finally {
       setUploading(false);

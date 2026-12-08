@@ -66,13 +66,15 @@ export class DocumentRepository {
       sizeBytes: number;
       sha256Hash: string;
       storageKey: string;
+      /** Client Idempotency-Key (migration 0070); the same key by the same uploader is refused. */
+      idempotencyKey?: string | null | undefined;
     },
   ): Promise<DocumentRow> {
     const docRows = await tx<{ id: string }[]>`
       INSERT INTO documents (
         employee_id, title, category, description,
         audience_type, target_department_id, target_location_id,
-        created_by_id
+        created_by_id, idempotency_key
       ) VALUES (
         ${data.employeeId ?? null},
         ${data.title},
@@ -81,7 +83,8 @@ export class DocumentRepository {
         ${data.audienceType ?? "individual"},
         ${data.targetDepartmentId ?? null},
         ${data.targetLocationId ?? null},
-        ${data.createdById}
+        ${data.createdById},
+        ${data.idempotencyKey ?? null}
       )
       RETURNING id
     `;
@@ -107,6 +110,20 @@ export class DocumentRepository {
 
     const doc = await this.findById(tx, docId);
     return doc!;
+  }
+
+  /** The document an uploader's Idempotency-Key created, if any (replays). */
+  async findByIdempotencyKey(
+    tx: TenantTx,
+    createdById: string,
+    key: string,
+  ): Promise<DocumentRow | null> {
+    const rows = await tx<{ id: string }[]>`
+      SELECT id FROM documents
+      WHERE created_by_id = ${createdById} AND idempotency_key = ${key}
+      LIMIT 1
+    `;
+    return rows[0] ? this.findById(tx, rows[0].id) : null;
   }
 
   async findById(tx: TenantTx, id: string): Promise<DocumentRow | null> {

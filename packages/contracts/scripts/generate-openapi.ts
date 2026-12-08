@@ -2036,7 +2036,12 @@ registry.registerPath({
   method: "post",
   path: "/v1/documents",
   summary: "Upload a new document or version",
+  description:
+    "Optional `Idempotency-Key` header (8 to 128 letters, digits, `._:-`). Retrying the same key by the same uploader returns the document that key created (200) instead of storing a second copy; without a key every upload is stored (201).",
   request: {
+    headers: z.object({
+      "Idempotency-Key": z.string().optional(),
+    }),
     body: {
       content: { "application/json": { schema: CreateDocumentRequestSchema } },
     },
@@ -4202,6 +4207,15 @@ export class LibreHrApiClient {
   async uploadDocument(data: CreateDocumentRequest): Promise<DocumentItem> {
     return this.request<DocumentItem>('/v1/documents', {
       method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // Retries with the same key return the document it created (see the route).
+  async uploadDocumentWithKey(data: CreateDocumentRequest, idempotencyKey: string): Promise<DocumentItem> {
+    return this.request<DocumentItem>('/v1/documents', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(data),
     });
   }

@@ -22429,6 +22429,17 @@
       },
       "post": {
         "summary": "Upload a new document or version",
+        "description": "Optional `Idempotency-Key` header (8 to 128 letters, digits, `._:-`). Retrying the same key by the same uploader returns the document that key created (200) instead of storing a second copy; without a key every upload is stored (201).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "Idempotency-Key",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

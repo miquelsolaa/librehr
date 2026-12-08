@@ -265,6 +265,7 @@ export function createApp(deps: AppDependencies) {
         "Content-Type",
         "Authorization",
         "X-Request-ID",
+        "Idempotency-Key",
         SETUP_TOKEN_HEADER,
       ],
       exposeHeaders: [
@@ -410,7 +411,10 @@ export function createApp(deps: AppDependencies) {
       exportRateLimit: limits.reportExport,
     }),
   );
-  app.route("/v1", createLeaveRoutes(deps.sql, deps.mailPort));
+  app.route(
+    "/v1",
+    createLeaveRoutes(deps.sql, deps.mailPort, { appUrl: config.appUrl }),
+  );
   app.route("/v1", createLeavePolicyRoutes(deps.sql));
   app.route("/v1", createApprovalRoutes(deps.sql));
   app.route("/v1", createCalendarRoutes(deps.sql));
@@ -458,7 +462,11 @@ export function createApp(deps: AppDependencies) {
   );
   app.route(
     "/v1",
-    createTimeCorrectionRoutes(deps.sql, { sign: signTimeEvent }),
+    createTimeCorrectionRoutes(deps.sql, {
+      sign: signTimeEvent,
+      mailPort: deps.mailPort,
+      appUrl: config.appUrl,
+    }),
   );
   app.route("/v1", createTimeClosureRoutes(deps.sql));
   app.route("/v1", createScheduleRoutes(deps.sql));
@@ -469,6 +477,8 @@ export function createApp(deps: AppDependencies) {
     ...limited,
     rateLimits: limits.documents,
     malwareScanner: deps.malwareScanner ?? new NoopMalwareScanner(),
+    mailPort: deps.mailPort,
+    appUrl: config.appUrl,
   };
   app.route(
     "/v1",
