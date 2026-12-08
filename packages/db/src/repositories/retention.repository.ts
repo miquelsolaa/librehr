@@ -171,6 +171,25 @@ export async function sweepPasswordResetTokens(
   return result.count;
 }
 
+/**
+ * Delete email verification links older than `olderThanDays` (migration 0043,
+ * COMPLIANCE.md section 5). The API also sweeps on each new request; this
+ * covers instances where nobody requests a verification (PRIV-5).
+ */
+export async function sweepEmailVerificationTokens(
+  sql: Sql,
+  olderThanDays: number,
+): Promise<number> {
+  if (!Number.isInteger(olderThanDays) || olderThanDays < 1) {
+    throw new RangeError("olderThanDays must be a positive integer");
+  }
+  const result = await sql`
+    DELETE FROM email_verification_tokens
+    WHERE created_at < now() - make_interval(days => ${olderThanDays}::int)
+  `;
+  return result.count;
+}
+
 /** Delete login email change links once they expire, regardless of use. */
 export async function sweepExpiredLoginEmailChanges(sql: Sql): Promise<number> {
   const [result] = await sql<{ deleted: number }[]>`

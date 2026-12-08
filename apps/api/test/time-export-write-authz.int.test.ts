@@ -64,6 +64,9 @@ describe("time export authorization matrix", () => {
       startDate: "2026-11-02",
       endDate: "2026-11-04",
     };
+    // Each organization caps its active exports (EXPORT_IN_PROGRESS), so the
+    // cross-tenant case reuses the admin job queued by the case above.
+    const queuedBy: Partial<Record<"admin" | "auditor", string>> = {};
     it("queues only for admins and auditors and rejects a foreign organization id", async () => {
       const send = (headers: Record<string, string>, payload: unknown = body) =>
         f.app.request("/v1/time/exports", {
@@ -90,6 +93,7 @@ describe("time export authorization matrix", () => {
         const response = await send(as(f.a[role]));
         expect(response.status).toBe(202);
         const job = (await response.json()) as { exportId: string };
+        queuedBy[role] = job.exportId;
         const [row] = await f.db.sql<
           { organization_id: string; requested_by: string }[]
         >`SELECT organization_id, requested_by FROM time_exports WHERE id = ${job.exportId}`;
@@ -98,6 +102,27 @@ describe("time export authorization matrix", () => {
           requested_by: f.a[role].id,
         });
       }
+    });
+    it("hides tenant A's queued export from tenant B's admin (404, absent from the list)", async () => {
+      const exportId = queuedBy.admin;
+      if (!exportId) throw new Error("the admin export was not queued");
+      for (const path of [
+        `/v1/time/exports/${exportId}`,
+        `/v1/time/exports/${exportId}/download`,
+      ]) {
+        const res = await f.app.request(path, { headers: as(f.b.admin) });
+        expect(res.status).toBe(404);
+        const text = await res.text();
+        expect(text).not.toContain(f.a.admin.email);
+        expect(text).not.toContain(f.a.orgId);
+      }
+      const list = await f.app.request("/v1/time/exports", {
+        headers: as(f.b.admin),
+      });
+      expect(list.status).toBe(200);
+      const listText = await list.text();
+      expect(listText).not.toContain(exportId);
+      expect(listText).not.toContain(f.a.orgId);
     });
   });
 });

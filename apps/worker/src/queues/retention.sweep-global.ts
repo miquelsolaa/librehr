@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  sweepEmailVerificationTokens,
   sweepExpiredLoginEmailChanges,
   sweepPasswordResetTokens,
   type Sql,
@@ -22,6 +23,9 @@ export const retentionSweepGlobalSingletonKey = (
 /** Retention of password reset links (migration 0040, COMPLIANCE.md §5). */
 export const PASSWORD_RESET_TOKEN_RETENTION_DAYS = 30;
 
+/** Retention of email verification links (migration 0043, COMPLIANCE.md §5). */
+export const EMAIL_VERIFICATION_TOKEN_RETENTION_DAYS = 30;
+
 export interface RetentionSweepGlobalDeps {
   sql: Sql;
   logger: { info(obj: object): void };
@@ -30,6 +34,7 @@ export interface RetentionSweepGlobalDeps {
 export interface RetentionSweepGlobalReport {
   runDate: string;
   passwordResetTokensDeleted: number;
+  emailVerificationTokensDeleted: number;
   loginEmailChangeTokensDeleted: number;
 }
 
@@ -55,12 +60,17 @@ export async function handleRetentionSweepGlobal(
     deps.sql,
     PASSWORD_RESET_TOKEN_RETENTION_DAYS,
   );
+  const emailVerificationTokensDeleted = await sweepEmailVerificationTokens(
+    deps.sql,
+    EMAIL_VERIFICATION_TOKEN_RETENTION_DAYS,
+  );
   const loginEmailChangeTokensDeleted = await sweepExpiredLoginEmailChanges(
     deps.sql,
   );
   const report = {
     runDate: data.runDate,
     passwordResetTokensDeleted,
+    emailVerificationTokensDeleted,
     loginEmailChangeTokensDeleted,
   };
   deps.logger.info({
