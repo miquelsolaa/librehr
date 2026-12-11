@@ -320,7 +320,16 @@
       "pinActive": "El PIN de quiosc està configurat i actiu per fitxar des de tauleta.",
       "pinHint": "Permet que aquesta persona empleada fitxi l'entrada i la sortida a les tauletes compartides del centre amb un PIN numèric segur.",
       "homeAddress": "Domicili",
-      "pinSaveError": "No s'ha pogut desar el PIN. Torna-ho a provar."
+      "pinSaveError": "No s'ha pogut desar el PIN. Torna-ho a provar.",
+      "notFound": "No s'ha trobat aquesta persona. Pot ser que s'hagi eliminat o que no tinguis accés al seu perfil.",
+      "revealError": "No s'ha pogut mostrar el valor. Torna-ho a provar.",
+      "terminateError": "No s'ha pogut donar de baixa la persona. Revisa la data i torna-ho a provar.",
+      "selfSaveError": "No s'han pogut desar els canvis. Torna-ho a provar.",
+      "contactSaveError": "No s'ha pogut desar el contacte. Torna-ho a provar.",
+      "contactDeleteError": "No s'ha pogut eliminar el contacte. Torna-ho a provar.",
+      "deleteContactTitle": "Vols eliminar aquest contacte d'emergència?",
+      "deleteContactDescription": "{name} s'eliminarà d'aquest perfil.",
+      "fieldSaveError": "No s'ha pogut desar el valor. Torna-ho a provar."
     },
     "allGroups": "Tots els grups",
     "projects": "Projectes",

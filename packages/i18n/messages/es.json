@@ -320,7 +320,16 @@
       "pinActive": "El PIN de quiosco está configurado y activo para fichar desde tablet.",
       "pinHint": "Permite que esta persona empleada fiche la entrada y la salida en las tablets compartidas del centro con un PIN numérico seguro.",
       "homeAddress": "Domicilio",
-      "pinSaveError": "No se ha podido guardar el PIN. Inténtalo de nuevo."
+      "pinSaveError": "No se ha podido guardar el PIN. Inténtalo de nuevo.",
+      "notFound": "No se ha encontrado a esta persona. Puede que se haya eliminado o que no tengas acceso a su perfil.",
+      "revealError": "No se ha podido mostrar el valor. Inténtalo de nuevo.",
+      "terminateError": "No se ha podido dar de baja a la persona. Revisa la fecha e inténtalo de nuevo.",
+      "selfSaveError": "No se han podido guardar los cambios. Inténtalo de nuevo.",
+      "contactSaveError": "No se ha podido guardar el contacto. Inténtalo de nuevo.",
+      "contactDeleteError": "No se ha podido eliminar el contacto. Inténtalo de nuevo.",
+      "deleteContactTitle": "¿Quieres eliminar este contacto de emergencia?",
+      "deleteContactDescription": "{name} se eliminará de este perfil.",
+      "fieldSaveError": "No se ha podido guardar el valor. Inténtalo de nuevo."
     },
     "allGroups": "Todos los grupos",
     "projects": "Proyectos",

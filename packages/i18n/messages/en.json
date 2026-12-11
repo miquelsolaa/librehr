@@ -320,7 +320,16 @@
       "pinActive": "The kiosk PIN is configured and active for tablet clocking.",
       "pinHint": "Allow this employee to clock in and out on shared on-site tablets with a secure numeric PIN.",
       "homeAddress": "Home address",
-      "pinSaveError": "The PIN could not be saved. Try again."
+      "pinSaveError": "The PIN could not be saved. Try again.",
+      "notFound": "This employee was not found. They may have been removed, or you may not have access to their profile.",
+      "revealError": "The value could not be revealed. Try again.",
+      "terminateError": "The employee could not be offboarded. Check the date and try again.",
+      "selfSaveError": "Your changes could not be saved. Try again.",
+      "contactSaveError": "The contact could not be saved. Try again.",
+      "contactDeleteError": "The contact could not be deleted. Try again.",
+      "deleteContactTitle": "Delete this emergency contact?",
+      "deleteContactDescription": "{name} will be removed from this profile.",
+      "fieldSaveError": "The value could not be saved. Try again."
     },
     "allGroups": "All groups",
     "projects": "Projects",

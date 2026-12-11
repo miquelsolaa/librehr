@@ -33,12 +33,14 @@ import {
   DialogDescription,
   DialogFooter,
   PageHeader,
+  ConfirmDialog,
 } from "@librehr/ui";
 import { apiClient } from "../../../../../lib/api-client.js";
 import { EmploymentHistory } from "@/components/employment-history";
 import { EmployeeMemberships } from "@/components/employee-memberships";
 import { AssignChecklistDialog } from "@/components/assign-checklist-dialog";
 import { KioskPinDialog } from "@/components/kiosk-pin-dialog";
+import { LoadError } from "@/components/load-error";
 import { localIsoDate } from "@/lib/format";
 import { getStoredSession } from "@/lib/auth";
 import { BadgeIdSchema } from "@librehr/contracts";
@@ -98,6 +100,20 @@ export default function EmployeeDetailPage() {
 
   const [employee, setEmployee] = React.useState<EmployeeProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
+  // "We could not ask" (retry) is not "there is no such employee" (404).
+  const [loadFailure, setLoadFailure] = React.useState<
+    "notFound" | "error" | null
+  >(null);
+  const [reloadKey, setReloadKey] = React.useState(0);
+  const [revealError, setRevealError] = React.useState(false);
+  const [termError, setTermError] = React.useState(false);
+  const [selfError, setSelfError] = React.useState(false);
+  const [contactError, setContactError] = React.useState(false);
+  const [contactDeleteError, setContactDeleteError] = React.useState(false);
+  const [pendingContactDelete, setPendingContactDelete] =
+    React.useState<EmergencyContact | null>(null);
+  const [contactDeleting, setContactDeleting] = React.useState(false);
+  const [cfError, setCfError] = React.useState(false);
   const activeEmployeeId = React.useRef<string | null>(null);
   const profileGeneration = React.useRef(0);
   const [revealedDni, setRevealedDni] = React.useState<string | null>(null);
@@ -217,6 +233,9 @@ export default function EmployeeDetailPage() {
     const generation = ++profileGeneration.current;
     activeEmployeeId.current = id;
     setLoading(true);
+    setLoadFailure(null);
+    setRevealError(false);
+    setContactDeleteError(false);
     setEmployee(null);
     setContacts([]);
     setContactsError(false);
@@ -233,9 +252,14 @@ export default function EmployeeDetailPage() {
         setSelfPhone(emp.phone ?? "");
         setSelfAddress(emp.address ?? "");
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (profileGeneration.current !== generation) return;
         setEmployee(null);
+        const status =
+          typeof err === "object" && err !== null && "status" in err
+            ? err.status
+            : null;
+        setLoadFailure(status === 404 ? "notFound" : "error");
       })
       .finally(() => {
         if (profileGeneration.current === generation) setLoading(false);
@@ -248,7 +272,7 @@ export default function EmployeeDetailPage() {
         profileGeneration.current++;
       }
     };
-  }, [id, loadExtraData]);
+  }, [id, loadExtraData, reloadKey]);
 
   // A new employment period changes the job data shown here (#131).
   const refreshEmployee = React.useCallback(() => {
@@ -267,6 +291,7 @@ export default function EmployeeDetailPage() {
 
   const handleRevealDni = async () => {
     if (!employee || revealedDni) return;
+    setRevealError(false);
     try {
       const res = await apiClient.revealEmployeeField(
         employee.id,
@@ -274,17 +299,18 @@ export default function EmployeeDetailPage() {
       );
       setRevealedDni(res.value);
     } catch {
-      // reveal failure handled
+      setRevealError(true);
     }
   };
 
   const handleRevealIban = async () => {
     if (!employee || revealedIban) return;
+    setRevealError(false);
     try {
       const res = await apiClient.revealEmployeeField(employee.id, "iban");
       setRevealedIban(res.value);
     } catch {
-      // reveal failure handled
+      setRevealError(true);
     }
   };
 
@@ -292,6 +318,7 @@ export default function EmployeeDetailPage() {
     e.preventDefault();
     if (!employee) return;
     setTermSubmitting(true);
+    setTermError(false);
     try {
       const updated = await apiClient.terminateEmployee(employee.id, {
         terminationDate: termDate,
@@ -300,7 +327,7 @@ export default function EmployeeDetailPage() {
       setEmployee(updated);
       setTermOpen(false);
     } catch {
-      // termination error handled
+      setTermError(true);
     } finally {
       setTermSubmitting(false);
     }
@@ -310,6 +337,7 @@ export default function EmployeeDetailPage() {
     e.preventDefault();
     if (!employee) return;
     setSelfSubmitting(true);
+    setSelfError(false);
     try {
       const updated = await apiClient.selfServiceUpdate(employee.id, {
         preferredName: selfPreferredName || null,
@@ -319,7 +347,7 @@ export default function EmployeeDetailPage() {
       setEmployee(updated);
       setSelfEditOpen(false);
     } catch {
-      // error handled
+      setSelfError(true);
     } finally {
       setSelfSubmitting(false);
     }
@@ -329,6 +357,7 @@ export default function EmployeeDetailPage() {
     e.preventDefault();
     if (!employee) return;
     setContactSubmitting(true);
+    setContactError(false);
     try {
       await apiClient.createEmergencyContact(employee.id, {
         fullName: contactFullName,
@@ -345,19 +374,26 @@ export default function EmployeeDetailPage() {
       setContactOpen(false);
       loadExtraData(employee.id);
     } catch {
-      // error handled
+      setContactError(true);
     } finally {
       setContactSubmitting(false);
     }
   };
 
-  const handleDeleteEmergencyContact = async (contactId: string) => {
-    if (!employee) return;
+  const handleDeleteEmergencyContact = async () => {
+    if (!employee || !pendingContactDelete || contactDeleting) return;
+    setContactDeleting(true);
+    setContactDeleteError(false);
     try {
-      await apiClient.deleteEmergencyContact(employee.id, contactId);
+      await apiClient.deleteEmergencyContact(
+        employee.id,
+        pendingContactDelete.id,
+      );
       loadExtraData(employee.id);
     } catch {
-      // error handled
+      setContactDeleteError(true);
+    } finally {
+      setContactDeleting(false);
     }
   };
 
@@ -365,6 +401,7 @@ export default function EmployeeDetailPage() {
     e.preventDefault();
     if (!employee || !selectedFieldDefId) return;
     setCfSubmitting(true);
+    setCfError(false);
     try {
       await apiClient.setEmployeeCustomField(employee.id, {
         fieldDefinitionId: selectedFieldDefId,
@@ -375,7 +412,7 @@ export default function EmployeeDetailPage() {
       setCfModalOpen(false);
       loadExtraData(employee.id);
     } catch {
-      // error handled
+      setCfError(true);
     } finally {
       setCfSubmitting(false);
     }
@@ -401,9 +438,17 @@ export default function EmployeeDetailPage() {
           <ArrowLeft className="h-4 w-4" />
           <span>{t("title")}</span>
         </Link>
-        <p role="alert" className="text-sm text-danger">
-          {tProfile("loadError")}
-        </p>
+        {loadFailure === "notFound" ? (
+          <p role="alert" className="text-sm text-foreground">
+            {tProfile("notFound")}
+          </p>
+        ) : (
+          <LoadError
+            message={tProfile("loadError")}
+            retryLabel={t("retry")}
+            onRetry={() => setReloadKey((key) => key + 1)}
+          />
+        )}
       </div>
     );
   }
@@ -529,6 +574,11 @@ export default function EmployeeDetailPage() {
                       </select>
                     </div>
 
+                    {termError && (
+                      <p role="alert" className="text-sm text-danger">
+                        {tProfile("terminateError")}
+                      </p>
+                    )}
                     <DialogFooter>
                       <Button
                         type="button"
@@ -628,6 +678,11 @@ export default function EmployeeDetailPage() {
                     />
                   </div>
 
+                  {selfError && (
+                    <p role="alert" className="text-sm text-danger">
+                      {tProfile("selfSaveError")}
+                    </p>
+                  )}
                   <DialogFooter>
                     <Button
                       type="button"
@@ -833,6 +888,11 @@ export default function EmployeeDetailPage() {
             />
           </div>
         </div>
+        {revealError && (
+          <p role="alert" className="text-sm text-danger">
+            {tProfile("revealError")}
+          </p>
+        )}
       </div>
 
       {/* Emergency Contacts & Custom Fields Grid */}
@@ -962,6 +1022,11 @@ export default function EmployeeDetailPage() {
                     </label>
                   </div>
 
+                  {contactError && (
+                    <p role="alert" className="text-sm text-danger">
+                      {tProfile("contactSaveError")}
+                    </p>
+                  )}
                   <DialogFooter>
                     <Button
                       type="button"
@@ -985,6 +1050,11 @@ export default function EmployeeDetailPage() {
             {contactsError && (
               <p role="alert" className="text-sm text-danger">
                 {tProfile("contactsLoadError")}
+              </p>
+            )}
+            {contactDeleteError && (
+              <p role="alert" className="text-sm text-danger">
+                {tProfile("contactDeleteError")}
               </p>
             )}
             {!contactsError && contacts.length === 0 ? (
@@ -1026,7 +1096,8 @@ export default function EmployeeDetailPage() {
                     size="sm"
                     variant="outline"
                     className="h-8 w-8 p-0 text-danger hover:bg-danger/10 hover:text-danger"
-                    onClick={() => handleDeleteEmergencyContact(c.id)}
+                    disabled={contactDeleting}
+                    onClick={() => setPendingContactDelete(c)}
                     aria-label={tProfile("deleteContact", { name: c.fullName })}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -1035,6 +1106,20 @@ export default function EmployeeDetailPage() {
               ))
             )}
           </div>
+          <ConfirmDialog
+            open={pendingContactDelete !== null}
+            onOpenChange={(open) => {
+              if (!open) setPendingContactDelete(null);
+            }}
+            title={tProfile("deleteContactTitle")}
+            description={tProfile("deleteContactDescription", {
+              name: pendingContactDelete?.fullName ?? "",
+            })}
+            confirmText={tCommon("delete")}
+            cancelText={tCommon("cancel")}
+            isLoading={contactDeleting}
+            onConfirm={handleDeleteEmergencyContact}
+          />
         </div>
 
         {/* Custom Profile Fields (ORG-005) */}
@@ -1112,6 +1197,11 @@ export default function EmployeeDetailPage() {
                       />
                     </div>
 
+                    {cfError && (
+                      <p role="alert" className="text-sm text-danger">
+                        {tProfile("fieldSaveError")}
+                      </p>
+                    )}
                     <DialogFooter>
                       <Button
                         type="button"
