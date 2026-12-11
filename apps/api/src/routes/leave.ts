@@ -74,6 +74,9 @@ const blackoutForbidden = () =>
     detail: "You cannot manage blackout periods for this scope",
   });
 
+/** Longest leave request, in calendar years between its first and last day. */
+const MAX_REQUEST_SPAN_YEARS = 10;
+
 export function createLeaveRoutes(
   sql: Sql,
   mailPort?: MailPort,
@@ -374,17 +377,28 @@ export function createLeaveRoutes(
           };
         }
 
-        // Fetch location holidays for working days computation
-        const startYear = parseInt(reqData.startDate.slice(0, 4), 10);
-        let holidaysSet = new Set<string>();
+        // Holidays of every year the request touches (LEA-003): a December
+        // to January request must not count 1 and 6 January as working days.
+        const startYear = Number(reqData.startDate.slice(0, 4));
+        const endYear = Number(reqData.endDate.slice(0, 4));
+        // One calendar read per year, so an absurd span is refused up front.
+        if (endYear - startYear > MAX_REQUEST_SPAN_YEARS) {
+          return {
+            error: "INVALID_DATES" as const,
+            message: "Invalid date range",
+          };
+        }
+        const holidaysSet = new Set<string>();
         if (targetEmp.locationId) {
           // Read only (LEA-003): a location with no calendar has no holidays.
-          const holidays = await holidayRepo.getHolidaysForLocation(
-            tx,
-            targetEmp.locationId,
-            startYear,
-          );
-          holidaysSet = new Set(holidays.map((h) => h.date));
+          for (let year = startYear; year <= endYear; year++) {
+            const holidays = await holidayRepo.getHolidaysForLocation(
+              tx,
+              targetEmp.locationId,
+              year,
+            );
+            for (const h of holidays) holidaysSet.add(h.date);
+          }
         }
 
         // Calculate working days
