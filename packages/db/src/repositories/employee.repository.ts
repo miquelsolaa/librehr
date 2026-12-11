@@ -133,7 +133,6 @@ export interface UpdateEmployeeData {
   phone?: string | null | undefined;
   address?: string | null | undefined;
   birthDate?: string | null | undefined;
-  status?: string | undefined;
   nationalId?: string | null | undefined;
   iban?: string | null | undefined;
 }
@@ -595,6 +594,7 @@ export class EmployeeRepository {
     return full!;
   }
 
+  /** Never writes `status`: that changes only through `terminate`. */
   async update(
     tx: TenantTx,
     id: string,
@@ -614,7 +614,6 @@ export class EmployeeRepository {
       updates["department_id"] = data.departmentId;
     if (data.managerId !== undefined) updates["manager_id"] = data.managerId;
     if (data.locationId !== undefined) updates["location_id"] = data.locationId;
-    if (data.status !== undefined) updates["status"] = data.status;
     const organizationId = tx.__tenantContext.organizationId;
     for (const [column, value] of [
       ["national_id_encrypted", data.nationalId],
