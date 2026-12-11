@@ -466,6 +466,17 @@ export class LeaveRepository {
     `;
   }
 
+  /**
+   * Serializes the writers of one employee's leave requests until the
+   * transaction ends (LEA-004): the overlap and balance checks of a new
+   * request and its insert then see every earlier request. Other employees
+   * are not blocked.
+   */
+  async lockEmployeeRequests(tx: TenantTx, employeeId: string): Promise<void> {
+    const lockKey = `leave_requests:${tx.__tenantContext.organizationId}:${employeeId}`;
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+  }
+
   async getLeaveRequestById(
     tx: TenantTx,
     id: string,

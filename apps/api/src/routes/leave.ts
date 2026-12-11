@@ -368,6 +368,10 @@ export function createLeaveRoutes(
           return { error: "TARGET_EMPLOYEE_NOT_FOUND" as const };
         }
 
+        // One submission per employee at a time: everything read below
+        // (requests, ledger) stays true until this request is inserted.
+        await leaveRepo.lockEmployeeRequests(tx, employeeId);
+
         // The leave type must belong to this tenant: its ledger entries
         // reference it (LEA-005, same-tenant foreign key since 0033).
         if (!(await leaveRepo.findLeaveTypeById(tx, reqData.leaveTypeId))) {
