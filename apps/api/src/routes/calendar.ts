@@ -24,13 +24,50 @@ import {
 } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { canSeeLeaveType } from "../policies/calendar-visibility.js";
-import { can } from "../policies/can.js";
+import { can, permissionScope, roleContext } from "../policies/can.js";
+import { ForbiddenError, ValidationError } from "../errors/index.js";
 
 const canConfigureOrg = (user: AuthUser) =>
   can(
     { userId: user.id, organizationId: user.organizationId, role: user.role },
     "org.write",
   );
+
+/** Longest team-absences window, in days after the start date. */
+const MAX_ABSENCE_RANGE_DAYS = 366;
+
+/**
+ * The absence calendar shows names and absence dates of the whole
+ * organization (leave types masked per viewer), so it is for roles that
+ * read leave at some scope. The external auditor role holds none.
+ */
+function assertReadsAbsenceCalendar(user: AuthUser): void {
+  if (!permissionScope(roleContext(user), "leave.request.read")) {
+    throw new ForbiddenError({
+      detail: "You do not have permission to view the absence calendar",
+    });
+  }
+}
+
+const invalidRange = () =>
+  new ValidationError({
+    code: "INVALID_DATE_RANGE",
+    detail: `The date range must be valid and cover at most ${MAX_ABSENCE_RANGE_DAYS} days`,
+    issues: [{ field: "endDate", message: "Out of range" }],
+  });
+
+/** Throws unless start..end is a real, ordered range within the cap. */
+function assertAbsenceRange(startDate: string, endDate: string): void {
+  let latest: string;
+  try {
+    // Temporal rejects impossible dates (2028-13-40); addDays is the check.
+    latest = addDays(startDate, MAX_ABSENCE_RANGE_DAYS);
+    addDays(endDate, 0);
+  } catch {
+    throw invalidRange();
+  }
+  if (endDate < startDate || endDate > latest) throw invalidRange();
+}
 
 export function createCalendarRoutes(sql: Sql) {
   const router = new Hono();
@@ -224,6 +261,7 @@ export function createCalendarRoutes(sql: Sql) {
   // 2. GET /calendar/team-absences - Team calendar with GDPR Art. 9 privacy masking
   router.get("/calendar/team-absences", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    assertReadsAbsenceCalendar(user);
     const query = parseQuery(c, TeamAbsencesQuerySchema);
     const departmentId = query.departmentId;
 
@@ -233,6 +271,7 @@ export function createCalendarRoutes(sql: Sql) {
       async (tx) => {
         const startDate = query.startDate ?? (await businessToday(c, tx));
         const endDate = query.endDate ?? addDays(startDate, 30);
+        assertAbsenceRange(startDate, endDate);
         // ORG-007: filters also match memberships overlapping the absence,
         // so a person shows under every department or group they belong to.
         return leaveRepo.getTeamAbsences(tx, {
@@ -266,6 +305,7 @@ export function createCalendarRoutes(sql: Sql) {
   // 3. GET /calendar/feed.ics - iCalendar (RFC 5545) subscription feed (LEA-009)
   router.get("/calendar/feed.ics", requireAuth, async (c) => {
     const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    assertReadsAbsenceCalendar(user);
 
     const icsContent = await withTenant(
       sql,

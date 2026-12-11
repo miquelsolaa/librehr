@@ -7,6 +7,8 @@ import {
 } from "./support/authz-matrix.js";
 import { as } from "./support/fixture-app.js";
 
+const CALENDAR_READERS = PERSONAS.filter((p) => p !== "auditor");
+
 // LEA-004/008/009: approvals, delegations and calendars are tenant scoped.
 describe("leave calendar and approval read authorization", () => {
   let ctx: TwoTenantContext;
@@ -120,10 +122,11 @@ describe("leave calendar and approval read authorization", () => {
   describeEndpoint(get, {
     method: "GET",
     route: "/v1/calendar/team-absences",
-    path: () =>
-      "/v1/calendar/team-absences?startDate=2000-01-01&endDate=2099-12-31",
-    allow: PERSONAS,
-    deny: [],
+    // The default window (today and the next 30 days) holds the fixtures.
+    path: () => "/v1/calendar/team-absences",
+    // The external auditor holds no leave.request.read at any scope.
+    allow: CALENDAR_READERS,
+    deny: ["auditor"],
     success: {
       status: 200,
       assert: (body, c, who) => {
@@ -142,7 +145,7 @@ describe("leave calendar and approval read authorization", () => {
       {
         label: "department of another tenant",
         request: (c) => ({
-          path: `/v1/calendar/team-absences?startDate=2000-01-01&endDate=2099-12-31&departmentId=${c.rb.departmentId}`,
+          path: `/v1/calendar/team-absences?departmentId=${c.rb.departmentId}`,
         }),
         expect: 200,
       },
@@ -151,11 +154,37 @@ describe("leave calendar and approval read authorization", () => {
 
   it("does not return absences when filtering by another tenant's department", async () => {
     const response = await ctx.app.request(
-      `/v1/calendar/team-absences?startDate=2000-01-01&endDate=2099-12-31&departmentId=${ctx.rb.departmentId}`,
+      `/v1/calendar/team-absences?departmentId=${ctx.rb.departmentId}`,
       { headers: as(ctx.a.admin) },
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([]);
+  });
+
+  describe("GET /v1/calendar/team-absences date range", () => {
+    const status = async (query: string) =>
+      (
+        await ctx.app.request(`/v1/calendar/team-absences?${query}`, {
+          headers: as(ctx.a.admin),
+        })
+      ).status;
+
+    it("accepts a range of 366 days", async () => {
+      expect(await status("startDate=2028-01-01&endDate=2029-01-01")).toBe(200);
+    });
+    it("rejects a longer range with 400", async () => {
+      expect(await status("startDate=2028-01-01&endDate=2029-01-02")).toBe(400);
+      expect(await status("startDate=2000-01-01&endDate=2099-12-31")).toBe(400);
+    });
+    it("rejects an end date far from the default start with 400", async () => {
+      expect(await status("endDate=2099-12-31")).toBe(400);
+    });
+    it("rejects an end date before the start date with 400", async () => {
+      expect(await status("startDate=2028-03-10&endDate=2028-03-01")).toBe(400);
+    });
+    it("rejects an impossible date with 400", async () => {
+      expect(await status("startDate=2028-13-40&endDate=2028-03-01")).toBe(400);
+    });
   });
 
   describe("GET /v1/calendar/feed.ics", () => {
@@ -163,7 +192,18 @@ describe("leave calendar and approval read authorization", () => {
       expect((await ctx.app.request("/v1/calendar/feed.ics")).status).toBe(401);
     });
 
-    it.each(PERSONAS)(
+    it("forbids the auditor, who holds no leave.request.read", async () => {
+      const response = await ctx.app.request("/v1/calendar/feed.ics", {
+        headers: as(ctx.a.auditor),
+      });
+      expect(response.status).toBe(403);
+      expect(response.headers.get("content-type")).toContain(
+        "application/problem+json",
+      );
+      expect(await response.text()).not.toContain(absenceA);
+    });
+
+    it.each(CALENDAR_READERS)(
       "returns only the caller's tenant and masks leave type for %s",
       async (who) => {
         const response = await ctx.app.request("/v1/calendar/feed.ics", {
@@ -174,7 +214,7 @@ describe("leave calendar and approval read authorization", () => {
         const text = await response.text();
         expect(text).toContain(absenceA);
         expect(text).not.toContain(absenceB);
-        if (who === "peer" || who === "auditor") {
+        if (who === "peer") {
           expect(text).toContain("Away");
           expect(text).not.toContain("Fixture leave");
         }

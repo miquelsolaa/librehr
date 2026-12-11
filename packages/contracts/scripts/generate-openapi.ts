@@ -2014,13 +2014,17 @@ registry.registerPath({
   method: "get",
   path: "/v1/calendar/team-absences",
   summary:
-    "Get team absence schedule respecting GDPR privacy rules. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
+    "Get team absence schedule respecting GDPR privacy rules, for roles holding leave.request.read at any scope. The range defaults to today and the next 30 days and covers at most 366 days. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
   request: { query: TeamAbsencesQuerySchema },
   responses: {
     200: {
       description: "Team absence schedule",
       content: { "application/json": { schema: z.array(TeamAbsenceSchema) } },
     },
+    400: problem(
+      "INVALID_DATE_RANGE: impossible dates, end before start, or more than 366 days",
+    ),
+    403: problem("The role holds no leave.request.read (external auditor)"),
   },
 });
 
