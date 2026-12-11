@@ -45,8 +45,8 @@ describe("role gates use permissions", () => {
           await new LeaveRepository().createLeaveRequest(tx, {
             employeeId,
             leaveTypeId,
-            startDate: "2026-12-14",
-            endDate: "2026-12-14",
+            startDate: "2031-12-15",
+            endDate: "2031-12-15",
             workingDays: 1,
           })
         ).id,

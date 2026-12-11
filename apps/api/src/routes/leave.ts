@@ -12,6 +12,7 @@ import {
   CreateApprovalDelegationSchema,
   LeaveBalanceQuerySchema,
   ListLeaveRequestsQuerySchema,
+  LEAVE_REQUESTS_MAX_PAGE_SIZE,
   ListBlackoutPeriodsQuerySchema,
   ListDelegationsQuerySchema,
 } from "@librehr/contracts";
@@ -21,6 +22,7 @@ import {
   balancesByLeaveType,
   runningBalancesByLeaveType,
   availableForLeaveType,
+  totalLedger,
 } from "@librehr/core";
 import {
   withTenant,
@@ -200,8 +202,9 @@ export function createLeaveRoutes(
           return "FORBIDDEN";
         }
 
-        const balance = await leaveRepo.calculateBalance(tx, targetEmployeeId);
+        // The ledger is read once; every figure below is derived from it.
         const entries = await leaveRepo.getLedgerEntries(tx, targetEmployeeId);
+        const balance = totalLedger(entries);
         // LEA-005: every figure is per leave type; untyped legacy entries
         // form their own "unassigned" bucket (leaveTypeId null).
         const balances = runningBalancesByLeaveType(entries);
@@ -283,6 +286,8 @@ export function createLeaveRoutes(
       employeeId: requestedEmployeeId,
       status,
       year,
+      page = 1,
+      pageSize = LEAVE_REQUESTS_MAX_PAGE_SIZE,
     } = parseQuery(c, ListLeaveRequestsQuerySchema);
 
     const result = await withTenant(
@@ -302,6 +307,8 @@ export function createLeaveRoutes(
           managerEmployeeId: reports ? currentEmp?.id : undefined,
           status,
           year,
+          // Never the whole table: a page, newest start date first.
+          page: { limit: pageSize, offset: (page - 1) * pageSize },
         });
       },
     );

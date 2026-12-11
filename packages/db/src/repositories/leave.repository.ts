@@ -407,9 +407,19 @@ export class LeaveRepository {
       employeeId?: string | undefined;
       managerEmployeeId?: string | undefined;
       status?: string | undefined;
+      /** Requests whose start date falls in this calendar year. */
       year?: number | undefined;
+      /**
+       * Page of the result, newest start date first. Without it every
+       * matching row is returned: only for callers already bounded to one
+       * employee or to pending requests.
+       */
+      page?: { limit: number; offset: number } | undefined;
     } = {},
   ): Promise<LeaveRequestRow[]> {
+    // A date range, not EXTRACT(YEAR ...), so leave_requests_dates_idx applies.
+    const yearStart = filters.year ? `${filters.year}-01-01` : null;
+    const yearEnd = filters.year ? `${filters.year + 1}-01-01` : null;
     return tx<LeaveRequestRow[]>`
       SELECT r.id, r.organization_id as "organizationId", r.employee_id as "employeeId",
              CONCAT(e.first_name, ' ', e.last_name) as "employeeName",
@@ -433,8 +443,9 @@ export class LeaveRepository {
         AND (${filters.managerEmployeeId ?? null}::uuid IS NULL OR e.manager_id = ${filters.managerEmployeeId ?? null} OR e.id = ${filters.managerEmployeeId ?? null})
         AND (${filters.employeeId ?? null}::uuid IS NULL OR r.employee_id = ${filters.employeeId ?? null})
         AND (${filters.status ?? null}::text IS NULL OR r.status = ${filters.status ?? null})
-        AND (${filters.year ?? null}::int IS NULL OR EXTRACT(YEAR FROM r.start_date) = ${filters.year ?? null})
-      ORDER BY r.start_date DESC, r.created_at DESC
+        AND (${yearStart}::date IS NULL OR (r.start_date >= ${yearStart}::date AND r.start_date < ${yearEnd}::date))
+      ORDER BY r.start_date DESC, r.created_at DESC, r.id DESC
+      LIMIT ${filters.page?.limit ?? null} OFFSET ${filters.page?.offset ?? 0}
     `;
   }
 
