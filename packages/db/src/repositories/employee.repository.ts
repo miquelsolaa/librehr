@@ -183,6 +183,8 @@ export class EmployeeRepository {
              ) as "reports"
       FROM employees e
       WHERE e.user_id = ${userId} AND e.organization_id = ${orgId}
+      -- At most one row (employees_org_user_uidx, 0074); ordered anyway.
+      ORDER BY e.created_at, e.id
       LIMIT 1
     `;
     const row = rows[0];
@@ -223,7 +225,11 @@ export class EmployeeRepository {
     userId: string,
   ): Promise<EmployeeProfile | null> {
     const rows = await tx<{ id: string }[]>`
-      SELECT id FROM employees WHERE user_id = ${userId} AND organization_id = ${tx.__tenantContext.organizationId} LIMIT 1
+      SELECT id FROM employees
+      WHERE user_id = ${userId} AND organization_id = ${tx.__tenantContext.organizationId}
+      -- At most one row (employees_org_user_uidx, 0074); ordered anyway.
+      ORDER BY created_at, id
+      LIMIT 1
     `;
     if (!rows[0]) return null;
     return this.findById(tx, rows[0].id);

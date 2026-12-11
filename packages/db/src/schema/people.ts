@@ -82,6 +82,11 @@ export const employees = pgTable(
     index("employees_dept_idx").on(table.departmentId),
     index("employees_manager_idx").on(table.managerId),
     index("employees_status_idx").on(table.organizationId, table.status),
+    // AUTH-005 (migration 0074): a user is linked to at most one employee
+    // record per organization; the sign-in lookups use this index.
+    uniqueIndex("employees_org_user_uidx")
+      .on(table.organizationId, table.userId)
+      .where(sql`${table.userId} IS NOT NULL`),
     // TIM-010 (migration 0050): one badge per employee within an org, never
     // shaped like an email or an id; the kiosk lookup uses this index.
     uniqueIndex("employees_org_badge_uidx")
