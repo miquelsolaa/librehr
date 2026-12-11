@@ -147,6 +147,20 @@ export class ShiftRepository {
     `;
   }
 
+  /** Steps of every pattern of the tenant, in one query. */
+  async listShiftPatternSteps(tx: TenantTx): Promise<ShiftPatternStepRow[]> {
+    return tx<ShiftPatternStepRow[]>`
+      SELECT s.id, s.organization_id as "organizationId", s.pattern_id as "patternId",
+             s.step_order as "stepOrder", s.shift_template_id as "shiftTemplateId",
+             s.is_rest as "isRest",
+             t.code as "shiftCode", t.name as "shiftName"
+      FROM shift_pattern_steps s
+      LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+      WHERE s.organization_id = ${tx.__tenantContext.organizationId}
+      ORDER BY s.pattern_id, s.step_order ASC
+    `;
+  }
+
   async createShiftPattern(
     tx: TenantTx,
     data: {

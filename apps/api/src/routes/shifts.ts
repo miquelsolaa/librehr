@@ -11,6 +11,8 @@ import {
   DecideShiftSwapRequestSchema,
   ShiftAssignmentsQuerySchema,
   ListShiftSwapsQuerySchema,
+  ROSTER_MAX_DAYS,
+  rosterPeriodDays,
 } from "@librehr/contracts";
 import {
   addDays,
@@ -31,6 +33,7 @@ import {
   ValidationError,
 } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
+import { withNightMinutes } from "../lib/shift-night-minutes.js";
 import { requireShiftTemplatesInTenant } from "../lib/tenant-refs.js";
 import {
   IdParamSchema,
@@ -123,12 +126,11 @@ export function createShiftRoutes(sql: Sql) {
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         const list = await shiftRepo.getShiftPatterns(tx);
-        const detailed = [];
-        for (const p of list) {
-          const steps = await shiftRepo.getShiftPatternSteps(tx, p.id);
-          detailed.push({ ...p, steps });
-        }
-        return detailed;
+        const steps = await shiftRepo.listShiftPatternSteps(tx);
+        return list.map((p) => ({
+          ...p,
+          steps: steps.filter((s) => s.patternId === p.id),
+        }));
       },
     );
     return c.json(patterns);
@@ -188,6 +190,15 @@ export function createShiftRoutes(sql: Sql) {
       async (tx) => {
         const startDate = query.startDate ?? (await businessToday(c, tx));
         const endDate = query.endDate ?? addDays(startDate, 30);
+        if (
+          endDate < startDate ||
+          rosterPeriodDays(startDate, endDate) > ROSTER_MAX_DAYS
+        ) {
+          throw new ValidationError({
+            code: "INVALID_PERIOD",
+            detail: `The period must end on or after its start and cover at most ${ROSTER_MAX_DAYS} days`,
+          });
+        }
         // Employees see their own roster, managers theirs and their reports'.
         const filter = scopedEmployeeFilter(
           await resolvePolicyContext(c, tx),
@@ -199,7 +210,9 @@ export function createShiftRoutes(sql: Sql) {
           endDate,
           employeeId: filter.employeeId,
         });
-        return rows.filter((r) => inEmployeeFilter(filter, r.employeeId));
+        return withNightMinutes(
+          rows.filter((r) => inEmployeeFilter(filter, r.employeeId)),
+        );
       },
     );
     return c.json(assignments);
