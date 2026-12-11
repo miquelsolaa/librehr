@@ -112,6 +112,73 @@ stack that was built from source:
   `localhost/librehr`); the version only tags your local images. For a Business edition build,
   set `LIBREHR_EDITION=business` in `.env`.
 
+## One employee record per user and organization (migration 0074)
+
+Before this release, accepting a second invitation to the same organization
+(after a role change or a re-invite) added another employee record for the
+same person. Accepting now reuses the existing record, and migration 0074
+(AUTH-005) adds the unique index `employees_org_user_uidx` so that a user
+account is linked to at most one employee record per organization.
+
+Where a user already has several records in one organization, the migration
+keeps one linked to the account and unlinks the others. Nothing is deleted
+and no other field changes: the unlinked records stay in the directory, with
+their history, but no longer belong to a sign-in. The record that stays
+linked is, in this order: a terminated one (so access that was withdrawn is
+never given back by the upgrade), then the one most other data refers to
+(time events, leave, employment periods, documents), then the oldest.
+
+For each unlinked record the audit log gets one entry
+`employee.user_unlinked_by_migration` (the unlinked employee as the resource,
+the kept employee's id in the metadata), and the migration output prints the
+totals. After upgrading, list them and decide per person whether to move
+data by hand, terminate the extra record or leave it:
+
+```sql
+SELECT organization_id, resource_id AS unlinked_employee_id,
+       metadata->>'keptEmployeeId' AS kept_employee_id
+FROM audit_log
+WHERE action = 'employee.user_unlinked_by_migration';
+```
+
+If the person signs in and sees an empty history, the data is on the
+unlinked record. If someone who was rehired by a new invitation still cannot
+sign in, their linked record is the terminated one: this was already the case
+before the upgrade and needs an admin decision.
+
+Writes to `employees` wait until the migration commits. Installs without
+duplicates only get the index. Rollback: see the header of
+`packages/db/migrations/0074_employees_org_user_unique.sql`.
+
+## Employee CSV import no longer fills in missing values
+
+Earlier releases stored made-up values for cells the CSV left empty: the
+national ID `00000000T`, the job title `Employee`, the contract type
+`indefinido` and the organization's first location (by name). The import now
+stores only what the file holds. New optional columns `contract_type`
+(`employmentType`) and `location_name` (`location`); a row with a job title
+must give its contract type, and the reverse, and a location name must match
+exactly one location. Such rows are reported per row and nothing is imported.
+
+Records imported before this release keep the made-up values, and the
+upgrade cannot remove them: the national ID is encrypted per row, so the
+database cannot tell `00000000T` from a real ID, and an invented job title or
+location is indistinguishable from a real one. Until corrected, the
+placeholder ID appears in the gestoría export and in data-subject exports.
+Review the employees created by CSV import (audit action
+`employee.bulk_import` gives the dates) and correct their national ID,
+employment period and location from each profile.
+
+## Employee status is no longer writable through `PATCH /v1/employees/:id`
+
+API clients and personal access tokens that sent `status` in
+`PATCH /v1/employees/:id` now get `400 VALIDATION_FAILED`, as does any field
+the endpoint does not know. End an employment with
+`POST /v1/employees/:id/terminate`, which checks the last break-glass admin
+of an SSO-required organization, revokes access and writes its own audit
+entry. There is no API to set `on_leave` or to reinstate a terminated
+employee in this release. The web app never used the removed field.
+
 ## Legacy teams (migration 0055)
 
 Upgrade during a quiet window if you populated the legacy `teams` table
