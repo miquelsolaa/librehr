@@ -1904,21 +1904,14 @@
             ],
             "format": "uuid"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "active",
-              "on_leave",
-              "terminated"
-            ]
-          },
           "nationalId": {
             "type": "string"
           },
           "iban": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "TerminateEmployeeRequest": {
         "type": "object",
@@ -11720,21 +11713,14 @@
                     ],
                     "format": "uuid"
                   },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "active",
-                      "on_leave",
-                      "terminated"
-                    ]
-                  },
                   "nationalId": {
                     "type": "string"
                   },
                   "iban": {
                     "type": "string"
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
