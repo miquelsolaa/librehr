@@ -892,6 +892,20 @@ export function createLeaveRoutes(
           : await employeeRepo.findById(tx, req.employeeId);
         const today = await businessToday(c, tx, owner?.locationId);
 
+        // LEA-004: once the leave has started, cancelling it hands back days
+        // already taken. The requester cannot do that alone, whatever their
+        // role (same rule as self-approval): it takes an organization-wide
+        // approver who is not the requester. Already final requests fall
+        // through to the state conflict below.
+        const open = req.status === "pending" || req.status === "approved";
+        if (isSelf && open && req.startDate <= today) {
+          throw new ConflictError({
+            code: "LEAVE_ALREADY_STARTED",
+            detail:
+              "Leave that has already started can only be cancelled by an approver",
+          });
+        }
+
         // The repository locks the row and re-reads its status, so a
         // concurrent cancel or decision is seen here. Anything unexpected
         // (database, audit) propagates to the 500 handler, which hides it.

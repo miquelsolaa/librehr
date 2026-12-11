@@ -694,6 +694,7 @@
     "days": "días",
     "cancelError": "No se ha podido cancelar la solicitud. Inténtalo de nuevo.",
     "cancelling": "Cancelando…",
+    "cancelStarted": "Ya ha comenzado. Pide a RR. HH. que la cancele.",
     "noBlackouts": "No hay periodos restringidos.",
     "noDelegations": "No hay delegaciones de aprobación.",
     "delegate": "Delegar",

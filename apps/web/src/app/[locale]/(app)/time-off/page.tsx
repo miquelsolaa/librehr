@@ -12,7 +12,7 @@ import {
   PageHeader,
   ConfirmDialog,
 } from "@librehr/ui";
-import { formatCalendarDate, formatNumber } from "@/lib/format";
+import { formatCalendarDate, formatNumber, localIsoDate } from "@/lib/format";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import type {
@@ -88,6 +88,12 @@ export default function TimeOffPage() {
   );
   const dateRange = (start: string, end: string) =>
     `${formatCalendarDate(start, locale)} – ${formatCalendarDate(end, locale)}`;
+
+  // LEA-004: the API refuses the requester once the leave has started (the
+  // business date of their location decides; this is the viewer's day).
+  const today = localIsoDate();
+  const isOpen = (request: LeaveRequest) =>
+    request.status === "pending" || request.status === "approved";
 
   const handleCancel = async (id: string) => {
     const session = getStoredSession();
@@ -386,8 +392,12 @@ export default function TimeOffPage() {
                           status={pillStatus(request.status)}
                           label={statusLabel(request.status)}
                         />
-                        {(request.status === "pending" ||
-                          request.status === "approved") && (
+                        {isOpen(request) && request.startDate <= today && (
+                          <p className="text-sm text-muted-foreground">
+                            {t("cancelStarted")}
+                          </p>
+                        )}
+                        {isOpen(request) && request.startDate > today && (
                           <Button
                             size="sm"
                             variant="outline"

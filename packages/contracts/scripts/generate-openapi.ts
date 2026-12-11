@@ -1826,7 +1826,7 @@ registry.registerPath({
     403: problem("Not the requester and not an administrator"),
     404: problem("Leave request not found"),
     409: problem(
-      "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+      "INVALID_REQUEST_STATE: the request is already rejected or cancelled. LEAVE_ALREADY_STARTED: the requester cannot cancel leave whose start date has been reached; an organization-wide approver other than the requester can",
     ),
   },
 });

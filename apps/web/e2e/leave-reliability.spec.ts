@@ -166,8 +166,8 @@ test("a cancellation failure is visible and retains the request", async ({
         {
           id: "request-1",
           leaveTypeName: "Vacation",
-          startDate: "2026-12-01",
-          endDate: "2026-12-02",
+          startDate: "2099-12-01",
+          endDate: "2099-12-02",
           workingDays: 2,
           status: "pending",
         },
@@ -193,6 +193,33 @@ test("a cancellation failure is visible and retains the request", async ({
   await expect(page.getByText("Vacation", { exact: true })).toBeVisible();
 });
 
+test("leave that has already started offers no cancel action", async ({
+  page,
+}) => {
+  await mockRoute(page, "**/v1/leave/requests", async (route) => {
+    return route.fulfill({
+      json: [
+        {
+          id: "request-1",
+          leaveTypeName: "Vacation",
+          startDate: "2020-01-07",
+          endDate: "2020-01-08",
+          workingDays: 2,
+          status: "approved",
+        },
+      ],
+    });
+  });
+  await page.goto("/en/time-off");
+  await expect(page.getByText("Vacation", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Already started. Ask HR to cancel it."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Cancel Request" }),
+  ).toHaveCount(0);
+});
+
 test("an employee can cancel a leave request using the keyboard", async ({
   page,
 }) => {
@@ -204,8 +231,8 @@ test("an employee can cancel a leave request using the keyboard", async ({
         {
           id: "request-1",
           leaveTypeName: "Vacation",
-          startDate: "2026-12-01",
-          endDate: "2026-12-02",
+          startDate: "2099-12-01",
+          endDate: "2099-12-02",
           workingDays: 2,
           status: cancelled ? "cancelled" : "pending",
         },

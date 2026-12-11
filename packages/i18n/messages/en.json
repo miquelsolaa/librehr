@@ -694,6 +694,7 @@
     "days": "days",
     "cancelError": "The request could not be cancelled. Try again.",
     "cancelling": "Cancelling…",
+    "cancelStarted": "Already started. Ask HR to cancel it.",
     "noBlackouts": "No blackout periods found.",
     "noDelegations": "No approval delegations found.",
     "delegate": "Delegate",
