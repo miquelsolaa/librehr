@@ -63,9 +63,15 @@ export function AuditLogList({ filters }: { filters: AuditLogFilterValues }) {
   }, [load]);
 
   return (
-    <section aria-label={t("listTitle")} className="space-y-3">
+    <div className="space-y-3">
       {entries.length > 0 && (
-        <div className="overflow-x-auto rounded-md border border-border">
+        // Focusable so a keyboard user can scroll the table sideways at 360 px.
+        <div
+          role="region"
+          aria-label={t("listTitle")}
+          tabIndex={0}
+          className="overflow-x-auto rounded-md border border-border"
+        >
           <table className="w-full text-left text-sm">
             <thead className="text-muted-foreground">
               <tr>
@@ -126,6 +132,6 @@ export function AuditLogList({ filters }: { filters: AuditLogFilterValues }) {
           {failed ? t("retry") : t("loadMore")}
         </Button>
       )}
-    </section>
+    </div>
   );
 }
