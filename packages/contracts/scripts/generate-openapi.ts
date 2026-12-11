@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   OpenAPIRegistry,
   OpenApiGeneratorV31,
+  zodToOpenAPIRegistry,
 } from "@asteasolutions/zod-to-openapi";
 import { ProblemDetailsSchema } from "../src/errors.js";
 import { EditionResponseSchema } from "../src/edition.js";
@@ -354,6 +355,12 @@ registry.register("SetCustomFieldValue", SetCustomFieldValueSchema);
 registry.register("EmergencyContact", EmergencyContactSchema);
 registry.register("CreateEmergencyContact", CreateEmergencyContactSchema);
 registry.register("UpdateEmergencyContact", UpdateEmergencyContactSchema);
+// A recursive (lazy) schema cannot be expanded, so it is described here
+// instead of in the schema file, which the web app also imports.
+zodToOpenAPIRegistry.add(OrgChartNodeSchema, {
+  type: "object",
+  description: "Org chart hierarchy node",
+});
 registry.register("OrgChartNode", OrgChartNodeSchema);
 registry.register("OrgChartResponse", OrgChartResponseSchema);
 registry.register("SelfServiceUpdate", SelfServiceUpdateSchema);
