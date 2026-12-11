@@ -78,6 +78,8 @@ services:
       API_RATE_LIMIT_IP_PER_MIN: ${API_RATE_LIMIT_IP_PER_MIN:-300}
       # RPT-001: departments below this size have absence figures suppressed.
       REPORT_MIN_GROUP_SIZE: ${REPORT_MIN_GROUP_SIZE:-5}
+      # Postgres connections per API process; replicas x this < max_connections.
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
       SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST (your SMTP relay)}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

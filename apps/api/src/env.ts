@@ -265,6 +265,12 @@ const RawEnvSchema = z
         .max(1000)
         .default(DEFAULT_REPORT_MIN_GROUP_SIZE),
     ),
+    // Connections this API process keeps to Postgres at most. Every replica
+    // has its own pool: replicas x this value must fit max_connections.
+    DATABASE_POOL_MAX: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.coerce.number().int().min(1).max(500).default(20),
+    ),
     // DOC-004 document storage (local disk or S3-compatible), env-storage.ts.
     ...storageEnvShape,
     // DOC-004 malware scan hook (off by default), env-malware-scan.ts.
@@ -395,6 +401,7 @@ export interface ApiEnv {
   WEBHOOKS_ALLOW_PRIVATE: boolean;
   TRUST_PROXY: number;
   REPORT_MIN_GROUP_SIZE: number;
+  DATABASE_POOL_MAX: number;
   API_RATE_LIMIT_USER_PER_MIN: number;
   API_RATE_LIMIT_IP_PER_MIN: number;
   STORAGE_DRIVER: "local" | "s3";
@@ -471,6 +478,7 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     WEBHOOKS_ALLOW_PRIVATE: parsed.WEBHOOKS_ALLOW_PRIVATE,
     TRUST_PROXY: parsed.TRUST_PROXY,
     REPORT_MIN_GROUP_SIZE: parsed.REPORT_MIN_GROUP_SIZE,
+    DATABASE_POOL_MAX: parsed.DATABASE_POOL_MAX,
     API_RATE_LIMIT_USER_PER_MIN: parsed.API_RATE_LIMIT_USER_PER_MIN,
     API_RATE_LIMIT_IP_PER_MIN: parsed.API_RATE_LIMIT_IP_PER_MIN,
     STORAGE_DRIVER: parsed.STORAGE_DRIVER,
