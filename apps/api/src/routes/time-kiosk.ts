@@ -36,7 +36,8 @@ function genericInvalid() {
  * TIM-010: shared-device kiosk clocking by identifier + PIN.
  *
  * The device session must hold `time.kiosk`. Attempts are rate limited per IP
- * and failed PINs lock out both the identifier and the IP. Responses do not
+ * and failed PINs lock out both the employee (or the unknown identifier)
+ * and the IP. Responses do not
  * reveal whether an identifier exists, and the employee's display name is
  * only returned after a successful PIN check.
  */
@@ -105,7 +106,6 @@ export function createTimeKioskRoutes(
         KioskClockRequestSchema,
       );
 
-      const identifierKey = `id:${user.organizationId}:${identifier.trim().toLowerCase()}`;
       const ipKey = `ip:${user.organizationId}:${rateLimitAddress(clientIp(c, trustProxy))}`;
 
       // A fresh lock may be one a correct PIN in flight set and is about to
@@ -130,30 +130,41 @@ export function createTimeKioskRoutes(
 
       // Both limits are reserved atomically before the PIN is checked
       // (issues #35, #178), so whatever the concurrency across replicas, at
-      // most maxFailuresPerIdentifier PINs per identifier and
-      // maxFailuresPerIp PINs per IP are checked per window. The IP goes
-      // first so a locked IP cannot use up identifiers' attempts.
+      // most maxFailuresPerIdentifier PINs per employee and maxFailuresPerIp
+      // PINs per IP are checked per window. The IP goes first so a locked IP
+      // cannot use up employees' attempts.
       const ipReservation = await lockout.reserve(
         ipKey,
         kiosk.maxFailuresPerIp,
       );
       if (!ipReservation.allowed) return locked(ipReservation.lockedMs);
-      const reservation = await lockout.reserve(
-        identifierKey,
-        kiosk.maxFailuresPerIdentifier,
-      );
-      if (!reservation.allowed) {
-        // No PIN was checked: give the IP its attempt back, so one locked
-        // identifier cannot lock the whole kiosk.
-        await lockout.release(ipKey, kiosk.maxFailuresPerIp, ipReservation);
-        return locked(reservation.lockedMs);
-      }
 
       const found = await withTenant(
         sql,
         { organizationId: user.organizationId, userId: user.id },
         (tx) => employeeRepo.findByIdentifier(tx, identifier.trim()),
       );
+      // The budget belongs to the employee, not to each way of typing them:
+      // keyed on the identifier, an employee with an id, a badge and an email
+      // had three budgets. An identifier that does not resolve keeps a budget
+      // of its own, with the same limit and the same refusal, so a 429 is not
+      // an existence oracle for a single identifier. (Sharing the budget does
+      // let a device session see that two identifiers lock together; that is
+      // inherent to counting per employee.)
+      const identifierKey = found
+        ? `emp:${user.organizationId}:${found.id}`
+        : `id:${user.organizationId}:${identifier.trim().toLowerCase()}`;
+      const reservation = await lockout.reserve(
+        identifierKey,
+        kiosk.maxFailuresPerIdentifier,
+      );
+      if (!reservation.allowed) {
+        // No PIN was checked: give the IP its attempt back, so one locked
+        // employee cannot lock the whole kiosk.
+        await lockout.release(ipKey, kiosk.maxFailuresPerIp, ipReservation);
+        return locked(reservation.lockedMs);
+      }
+
       const check = found?.pinHash
         ? await verifyKioskPin(pin, found.pinHash, found.pinSalt)
         : { valid: false, needsRehash: false };
@@ -165,7 +176,7 @@ export function createTimeKioskRoutes(
           "Content-Type": "application/problem+json",
         });
       }
-      // A correct PIN: clear the identifier's failures, and give back the
+      // A correct PIN: clear the employee's failures, and give back the
       // IP's attempt without clearing the site's other failures, so a shared
       // kiosk's clock-ins never use its failure budget. Done before the clock
       // event, so a later conflict or error does not leave it counted.
