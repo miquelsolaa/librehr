@@ -694,6 +694,7 @@
     "days": "dies",
     "cancelError": "No s’ha pogut cancel·lar la sol·licitud. Torna-ho a provar.",
     "cancelling": "Cancel·lant…",
+    "cancelStarted": "Ja ha començat. Demana a RH que la cancel·li.",
     "noBlackouts": "No hi ha períodes restringits.",
     "noDelegations": "No hi ha delegacions d’aprovació.",
     "delegate": "Delegar",

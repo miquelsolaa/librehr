@@ -11,6 +11,7 @@ export * from "./employment-history.js";
 export * from "./org-groups.js";
 export * from "./memberships.js";
 export * from "./leave.js";
+export * from "./leave-queries.js";
 export * from "./time.js";
 export * from "./time-queries.js";
 export * from "./kiosk-badge.js";

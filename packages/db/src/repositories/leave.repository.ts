@@ -1,3 +1,4 @@
+import { totalLedger, type LedgerTotals } from "@librehr/core";
 import type { TenantTx } from "../with-tenant.js";
 
 export interface LeaveTypeRow {
@@ -389,44 +390,15 @@ export class LeaveRepository {
     return rows[0]!;
   }
 
+  /**
+   * Whole-ledger totals of one employee. The arithmetic is `totalLedger` in
+   * `@librehr/core` (integer cents of a day); this only loads the entries.
+   */
   async calculateBalance(
     tx: TenantTx,
     employeeId: string,
-  ): Promise<{
-    currentBalance: number;
-    totalAccrued: number;
-    totalUsed: number;
-    totalCarryover: number;
-    totalAdjustments: number;
-    totalExpired: number;
-  }> {
-    const entries = await this.getLedgerEntries(tx, employeeId);
-    let totalAccrued = 0;
-    let totalUsed = 0;
-    let totalCarryover = 0;
-    let totalAdjustments = 0;
-    let totalExpired = 0;
-    let currentBalance = 0;
-
-    for (const e of entries) {
-      currentBalance += e.amount;
-      if (e.entryType === "accrual") totalAccrued += e.amount;
-      else if (e.entryType === "usage") totalUsed += Math.abs(e.amount);
-      else if (e.entryType === "carryover") totalCarryover += e.amount;
-      else if (e.entryType === "adjustment" || e.entryType === "reversal")
-        totalAdjustments += e.amount;
-      else if (e.entryType === "forfeit" || e.entryType === "expiry")
-        totalExpired -= e.amount;
-    }
-
-    return {
-      currentBalance: Math.round(currentBalance * 100) / 100,
-      totalAccrued: Math.round(totalAccrued * 100) / 100,
-      totalUsed: Math.round(totalUsed * 100) / 100,
-      totalCarryover: Math.round(totalCarryover * 100) / 100,
-      totalAdjustments: Math.round(totalAdjustments * 100) / 100,
-      totalExpired: Math.round(totalExpired * 100) / 100,
-    };
+  ): Promise<LedgerTotals> {
+    return totalLedger(await this.getLedgerEntries(tx, employeeId));
   }
 
   async getLeaveRequests(
@@ -435,9 +407,19 @@ export class LeaveRepository {
       employeeId?: string | undefined;
       managerEmployeeId?: string | undefined;
       status?: string | undefined;
+      /** Requests whose start date falls in this calendar year. */
       year?: number | undefined;
+      /**
+       * Page of the result, newest start date first. Without it every
+       * matching row is returned: only for callers already bounded to one
+       * employee or to pending requests.
+       */
+      page?: { limit: number; offset: number } | undefined;
     } = {},
   ): Promise<LeaveRequestRow[]> {
+    // A date range, not EXTRACT(YEAR ...), so leave_requests_dates_idx applies.
+    const yearStart = filters.year ? `${filters.year}-01-01` : null;
+    const yearEnd = filters.year ? `${filters.year + 1}-01-01` : null;
     return tx<LeaveRequestRow[]>`
       SELECT r.id, r.organization_id as "organizationId", r.employee_id as "employeeId",
              CONCAT(e.first_name, ' ', e.last_name) as "employeeName",
@@ -461,9 +443,21 @@ export class LeaveRepository {
         AND (${filters.managerEmployeeId ?? null}::uuid IS NULL OR e.manager_id = ${filters.managerEmployeeId ?? null} OR e.id = ${filters.managerEmployeeId ?? null})
         AND (${filters.employeeId ?? null}::uuid IS NULL OR r.employee_id = ${filters.employeeId ?? null})
         AND (${filters.status ?? null}::text IS NULL OR r.status = ${filters.status ?? null})
-        AND (${filters.year ?? null}::int IS NULL OR EXTRACT(YEAR FROM r.start_date) = ${filters.year ?? null})
-      ORDER BY r.start_date DESC, r.created_at DESC
+        AND (${yearStart}::date IS NULL OR (r.start_date >= ${yearStart}::date AND r.start_date < ${yearEnd}::date))
+      ORDER BY r.start_date DESC, r.created_at DESC, r.id DESC
+      LIMIT ${filters.page?.limit ?? null} OFFSET ${filters.page?.offset ?? 0}
     `;
+  }
+
+  /**
+   * Serializes the writers of one employee's leave requests until the
+   * transaction ends (LEA-004): the overlap and balance checks of a new
+   * request and its insert then see every earlier request. Other employees
+   * are not blocked.
+   */
+  async lockEmployeeRequests(tx: TenantTx, employeeId: string): Promise<void> {
+    const lockKey = `leave_requests:${tx.__tenantContext.organizationId}:${employeeId}`;
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
   }
 
   async getLeaveRequestById(

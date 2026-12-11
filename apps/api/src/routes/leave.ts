@@ -12,6 +12,7 @@ import {
   CreateApprovalDelegationSchema,
   LeaveBalanceQuerySchema,
   ListLeaveRequestsQuerySchema,
+  LEAVE_REQUESTS_MAX_PAGE_SIZE,
   ListBlackoutPeriodsQuerySchema,
   ListDelegationsQuerySchema,
 } from "@librehr/contracts";
@@ -21,6 +22,7 @@ import {
   balancesByLeaveType,
   runningBalancesByLeaveType,
   availableForLeaveType,
+  totalLedger,
 } from "@librehr/core";
 import {
   withTenant,
@@ -73,6 +75,9 @@ const blackoutForbidden = () =>
   new ForbiddenError({
     detail: "You cannot manage blackout periods for this scope",
   });
+
+/** Longest leave request, in calendar years between its first and last day. */
+const MAX_REQUEST_SPAN_YEARS = 10;
 
 export function createLeaveRoutes(
   sql: Sql,
@@ -197,8 +202,9 @@ export function createLeaveRoutes(
           return "FORBIDDEN";
         }
 
-        const balance = await leaveRepo.calculateBalance(tx, targetEmployeeId);
+        // The ledger is read once; every figure below is derived from it.
         const entries = await leaveRepo.getLedgerEntries(tx, targetEmployeeId);
+        const balance = totalLedger(entries);
         // LEA-005: every figure is per leave type; untyped legacy entries
         // form their own "unassigned" bucket (leaveTypeId null).
         const balances = runningBalancesByLeaveType(entries);
@@ -280,6 +286,8 @@ export function createLeaveRoutes(
       employeeId: requestedEmployeeId,
       status,
       year,
+      page = 1,
+      pageSize = LEAVE_REQUESTS_MAX_PAGE_SIZE,
     } = parseQuery(c, ListLeaveRequestsQuerySchema);
 
     const result = await withTenant(
@@ -299,6 +307,8 @@ export function createLeaveRoutes(
           managerEmployeeId: reports ? currentEmp?.id : undefined,
           status,
           year,
+          // Never the whole table: a page, newest start date first.
+          page: { limit: pageSize, offset: (page - 1) * pageSize },
         });
       },
     );
@@ -365,6 +375,10 @@ export function createLeaveRoutes(
           return { error: "TARGET_EMPLOYEE_NOT_FOUND" as const };
         }
 
+        // One submission per employee at a time: everything read below
+        // (requests, ledger) stays true until this request is inserted.
+        await leaveRepo.lockEmployeeRequests(tx, employeeId);
+
         // The leave type must belong to this tenant: its ledger entries
         // reference it (LEA-005, same-tenant foreign key since 0033).
         if (!(await leaveRepo.findLeaveTypeById(tx, reqData.leaveTypeId))) {
@@ -374,17 +388,28 @@ export function createLeaveRoutes(
           };
         }
 
-        // Fetch location holidays for working days computation
-        const startYear = parseInt(reqData.startDate.slice(0, 4), 10);
-        let holidaysSet = new Set<string>();
+        // Holidays of every year the request touches (LEA-003): a December
+        // to January request must not count 1 and 6 January as working days.
+        const startYear = Number(reqData.startDate.slice(0, 4));
+        const endYear = Number(reqData.endDate.slice(0, 4));
+        // One calendar read per year, so an absurd span is refused up front.
+        if (endYear - startYear > MAX_REQUEST_SPAN_YEARS) {
+          return {
+            error: "INVALID_DATES" as const,
+            message: "Invalid date range",
+          };
+        }
+        const holidaysSet = new Set<string>();
         if (targetEmp.locationId) {
           // Read only (LEA-003): a location with no calendar has no holidays.
-          const holidays = await holidayRepo.getHolidaysForLocation(
-            tx,
-            targetEmp.locationId,
-            startYear,
-          );
-          holidaysSet = new Set(holidays.map((h) => h.date));
+          for (let year = startYear; year <= endYear; year++) {
+            const holidays = await holidayRepo.getHolidaysForLocation(
+              tx,
+              targetEmp.locationId,
+              year,
+            );
+            for (const h of holidays) holidaysSet.add(h.date);
+          }
         }
 
         // Calculate working days
@@ -783,9 +808,12 @@ export function createLeaveRoutes(
                 action: `leave.request.${parsed.data.decision}`,
                 resourceType: "leave_request",
                 resourceId: requestId,
+                // Ids and categories only (ADM-002): the reason text stays
+                // on the request.
                 metadata: {
                   decision: parsed.data.decision,
-                  reason: parsed.data.reason ?? null,
+                  employeeId: targetEmp.id,
+                  hasReason: hasDecisionReason(parsed.data.reason),
                 },
               },
         );
@@ -891,6 +919,20 @@ export function createLeaveRoutes(
           ? currentEmp
           : await employeeRepo.findById(tx, req.employeeId);
         const today = await businessToday(c, tx, owner?.locationId);
+
+        // LEA-004: once the leave has started, cancelling it hands back days
+        // already taken. The requester cannot do that alone, whatever their
+        // role (same rule as self-approval): it takes an organization-wide
+        // approver who is not the requester. Already final requests fall
+        // through to the state conflict below.
+        const open = req.status === "pending" || req.status === "approved";
+        if (isSelf && open && req.startDate <= today) {
+          throw new ConflictError({
+            code: "LEAVE_ALREADY_STARTED",
+            detail:
+              "Leave that has already started can only be cancelled by an approver",
+          });
+        }
 
         // The repository locks the row and re-reads its status, so a
         // concurrent cancel or decision is seen here. Anything unexpected
@@ -1048,11 +1090,12 @@ export function createLeaveRoutes(
           action: "leave.balance.adjust",
           resourceType: "leave_ledger",
           resourceId: ledger.id,
+          // The mandatory note (LEA-010) is on the ledger entry this audit
+          // entry points at; free text stays out of the audit log.
           metadata: {
             employeeId: parsed.data.employeeId,
             leaveTypeId,
             amount: parsed.data.amount,
-            note: parsed.data.note,
           },
         });
 
@@ -1146,9 +1189,9 @@ export function createLeaveRoutes(
           resourceId: item.id,
           metadata: {
             departmentId: item.departmentId,
+            // Ids and dates only: the free-text reason stays on the blackout.
             startDate: data.startDate,
             endDate: data.endDate,
-            reason: data.reason,
           },
         });
         return item;

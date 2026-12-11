@@ -105,14 +105,16 @@ import {
   AdjustBalanceRequestSchema,
   HolidaySchema,
   TeamAbsenceSchema,
-  TeamAbsencesQuerySchema,
   BlackoutPeriodSchema,
   CreateBlackoutPeriodSchema,
   ApprovalDelegationSchema,
   CreateApprovalDelegationSchema,
+} from "../src/leave.js";
+import {
+  TeamAbsencesQuerySchema,
   LeaveBalanceQuerySchema,
   ListLeaveRequestsQuerySchema,
-} from "../src/leave.js";
+} from "../src/leave-queries.js";
 import {
   NotificationItemSchema,
   NotificationListResponseSchema,
@@ -1763,7 +1765,8 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/v1/leave/requests",
-  summary: "List leave requests",
+  summary:
+    "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more)",
   request: { query: ListLeaveRequestsQuerySchema },
   responses: {
     200: {
@@ -1826,7 +1829,7 @@ registry.registerPath({
     403: problem("Not the requester and not an administrator"),
     404: problem("Leave request not found"),
     409: problem(
-      "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+      "INVALID_REQUEST_STATE: the request is already rejected or cancelled. LEAVE_ALREADY_STARTED: the requester cannot cancel leave whose start date has been reached; an organization-wide approver other than the requester can",
     ),
   },
 });
@@ -2011,13 +2014,17 @@ registry.registerPath({
   method: "get",
   path: "/v1/calendar/team-absences",
   summary:
-    "Get team absence schedule respecting GDPR privacy rules. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
+    "Get team absence schedule respecting GDPR privacy rules, for roles holding leave.request.read at any scope. The range defaults to today and the next 30 days and covers at most 366 days. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
   request: { query: TeamAbsencesQuerySchema },
   responses: {
     200: {
       description: "Team absence schedule",
       content: { "application/json": { schema: z.array(TeamAbsenceSchema) } },
     },
+    400: problem(
+      "INVALID_DATE_RANGE: impossible dates, end before start, or more than 366 days",
+    ),
+    403: problem("The role holds no leave.request.read (external auditor)"),
   },
 });
 
@@ -3971,11 +3978,13 @@ export class LibreHrApiClient {
     return this.request<LeaveBalanceSummary>(\`/v1/leave/balance\${qs}\`);
   }
 
-  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number }): Promise<LeaveRequest[]> {
+  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number; page?: number; pageSize?: number }): Promise<LeaveRequest[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.status) searchParams.set('status', params.status);
     if (params?.year) searchParams.set('year', String(params.year));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<LeaveRequest[]>(\`/v1/leave/requests\${qs ? '?' + qs : ''}\`);
   }
