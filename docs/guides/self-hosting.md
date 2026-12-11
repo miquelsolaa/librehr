@@ -88,6 +88,14 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser
    (`postgres` or `POSTGRES_USER`): requests must run as `librehr_app`.
+   That check goes by name. At start-up the API and the worker also ask
+   Postgres for the attributes of the role they are connected as
+   (`DATABASE_URL`, `WORKER_DATABASE_URL`) and refuse to start when it is a
+   superuser or has `BYPASSRLS`, whatever its name: such a role ignores
+   row-level security for every organization. The fix is to point the
+   variable at `librehr_app` (API) or `librehr_worker` (worker). Migrations,
+   seeds and pg-boss keep using `librehr_owner` and are not affected. Outside
+   production the same finding is logged as a warning.
 
    The compose file sets `NODE_ENV`, `PORT`, `DATABASE_URL` and
    `DATABASE_MIGRATION_URL` itself from the values above.

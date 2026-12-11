@@ -17,6 +17,7 @@ import {
 import { createSmtpMailer } from "./lib/smtp-mailer.js";
 import { processBatch, type BatchJob } from "./lib/process-batch.js";
 import { createDatabaseClient } from "@librehr/db";
+import { assertRuntimeRole } from "@librehr/db/db-roles";
 import { SystemClock } from "@librehr/core";
 import { enqueue, type QueueName } from "./lib/enqueue.js";
 import { ensureQueues } from "./lib/queue-setup.js";
@@ -45,6 +46,22 @@ export async function startWorker(): Promise<void> {
     logger.warn({
       msg: "SMTP_HOST is not set: email.send jobs will fail and be retried until SMTP is configured",
     });
+  }
+
+  // Handlers run as librehr_worker (NOBYPASSRLS, no UPDATE/DELETE on the
+  // append-only tables). Tenant access goes through withTenant and RLS.
+  const sql = createDatabaseClient(env.RUNTIME_DATABASE_URL);
+  // Before any queue is registered: the name check in loadWorkerEnv cannot
+  // see a superuser with another name, and such a role ignores RLS.
+  try {
+    await assertRuntimeRole(sql, {
+      variable: "WORKER_DATABASE_URL",
+      expectedRole: "librehr_worker",
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (env.NODE_ENV === "production") throw err;
+    logger.warn({ msg: `${message} Production refuses to start like this.` });
   }
 
   // pg-boss alone uses the owner URL: it creates and migrates its schema.
@@ -76,10 +93,6 @@ export async function startWorker(): Promise<void> {
     boss.work<unknown>(queue, { perJobResults: true }, (jobs) =>
       processBatch(queue, jobs, handler, logger),
     );
-
-  // Handlers run as librehr_worker (NOBYPASSRLS, no UPDATE/DELETE on the
-  // append-only tables). Tenant access goes through withTenant and RLS.
-  const sql = createDatabaseClient(env.RUNTIME_DATABASE_URL);
 
   await register("email.send", (job) => handleEmailSend(job, mailer));
   await register("leave.accrue", (job) =>
