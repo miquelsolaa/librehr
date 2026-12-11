@@ -808,9 +808,12 @@ export function createLeaveRoutes(
                 action: `leave.request.${parsed.data.decision}`,
                 resourceType: "leave_request",
                 resourceId: requestId,
+                // Ids and categories only (ADM-002): the reason text stays
+                // on the request.
                 metadata: {
                   decision: parsed.data.decision,
-                  reason: parsed.data.reason ?? null,
+                  employeeId: targetEmp.id,
+                  hasReason: hasDecisionReason(parsed.data.reason),
                 },
               },
         );
@@ -1087,11 +1090,12 @@ export function createLeaveRoutes(
           action: "leave.balance.adjust",
           resourceType: "leave_ledger",
           resourceId: ledger.id,
+          // The mandatory note (LEA-010) is on the ledger entry this audit
+          // entry points at; free text stays out of the audit log.
           metadata: {
             employeeId: parsed.data.employeeId,
             leaveTypeId,
             amount: parsed.data.amount,
-            note: parsed.data.note,
           },
         });
 
@@ -1185,9 +1189,9 @@ export function createLeaveRoutes(
           resourceId: item.id,
           metadata: {
             departmentId: item.departmentId,
+            // Ids and dates only: the free-text reason stays on the blackout.
             startDate: data.startDate,
             endDate: data.endDate,
-            reason: data.reason,
           },
         });
         return item;
