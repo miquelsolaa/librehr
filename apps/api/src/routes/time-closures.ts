@@ -143,21 +143,12 @@ export function createTimeClosureRoutes(sql: Sql) {
 
         let subjects: { id: string; locationId: string | null }[];
         if (body.employeeIds) {
-          const loaded = new Map<
-            string,
-            { id: string; locationId: string | null }
-          >();
-          await requireEmployeesInScope(
+          subjects = await requireEmployeesInScope(
             ctx,
             PERMISSION,
             body.employeeIds,
-            async (id) => {
-              const emp = await employeeRepo.findById(tx, id);
-              if (emp) loaded.set(id, emp);
-              return emp;
-            },
+            (ids) => employeeRepo.findScopeByIds(tx, ids),
           );
-          subjects = [...loaded.values()];
         } else {
           const inScope = employeeIdsInScope(ctx, PERMISSION);
           const allowed = inScope === "all" ? null : new Set(inScope);
