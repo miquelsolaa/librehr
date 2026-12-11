@@ -1,3 +1,4 @@
+import { totalLedger, type LedgerTotals } from "@librehr/core";
 import type { TenantTx } from "../with-tenant.js";
 
 export interface LeaveTypeRow {
@@ -389,44 +390,15 @@ export class LeaveRepository {
     return rows[0]!;
   }
 
+  /**
+   * Whole-ledger totals of one employee. The arithmetic is `totalLedger` in
+   * `@librehr/core` (integer cents of a day); this only loads the entries.
+   */
   async calculateBalance(
     tx: TenantTx,
     employeeId: string,
-  ): Promise<{
-    currentBalance: number;
-    totalAccrued: number;
-    totalUsed: number;
-    totalCarryover: number;
-    totalAdjustments: number;
-    totalExpired: number;
-  }> {
-    const entries = await this.getLedgerEntries(tx, employeeId);
-    let totalAccrued = 0;
-    let totalUsed = 0;
-    let totalCarryover = 0;
-    let totalAdjustments = 0;
-    let totalExpired = 0;
-    let currentBalance = 0;
-
-    for (const e of entries) {
-      currentBalance += e.amount;
-      if (e.entryType === "accrual") totalAccrued += e.amount;
-      else if (e.entryType === "usage") totalUsed += Math.abs(e.amount);
-      else if (e.entryType === "carryover") totalCarryover += e.amount;
-      else if (e.entryType === "adjustment" || e.entryType === "reversal")
-        totalAdjustments += e.amount;
-      else if (e.entryType === "forfeit" || e.entryType === "expiry")
-        totalExpired -= e.amount;
-    }
-
-    return {
-      currentBalance: Math.round(currentBalance * 100) / 100,
-      totalAccrued: Math.round(totalAccrued * 100) / 100,
-      totalUsed: Math.round(totalUsed * 100) / 100,
-      totalCarryover: Math.round(totalCarryover * 100) / 100,
-      totalAdjustments: Math.round(totalAdjustments * 100) / 100,
-      totalExpired: Math.round(totalExpired * 100) / 100,
-    };
+  ): Promise<LedgerTotals> {
+    return totalLedger(await this.getLedgerEntries(tx, employeeId));
   }
 
   async getLeaveRequests(
