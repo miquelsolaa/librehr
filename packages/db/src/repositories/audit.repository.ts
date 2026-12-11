@@ -55,18 +55,9 @@ export class AuditRepository {
                 metadata, created_at as "createdAt"
     `;
     const row = rows[0];
-    if (!row) {
-      return {
-        id: "mock_audit_id",
-        organizationId: "",
-        actorId: data.actorId ?? null,
-        action: data.action,
-        resourceType: data.resourceType,
-        resourceId: data.resourceId ?? null,
-        metadata: data.metadata ?? null,
-        createdAt: new Date(),
-      };
-    }
+    // ADM-002: no entry, no action. Throwing aborts the caller's transaction,
+    // so nothing audited can commit without its audit row.
+    if (!row) throw new Error("Audit log entry was not written");
     return {
       ...row,
       metadata: parseMetadata(row.metadata),
