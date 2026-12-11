@@ -460,6 +460,12 @@ export const shiftAssignments = pgTable(
       table.date,
     ),
     index("shift_assignments_emp_date_idx").on(table.employeeId, table.date),
+    // One roster entry per employee and day (migration 0073).
+    uniqueIndex("shift_assignments_org_emp_date_uidx").on(
+      table.organizationId,
+      table.employeeId,
+      table.date,
+    ),
   ],
 );
 

@@ -71,6 +71,12 @@ export interface ShiftSwapRow {
   updatedAt: Date;
 }
 
+/**
+ * Roster entries written per INSERT. Five parameters each, so a batch stays
+ * far below the 65 535 parameters one Postgres statement accepts.
+ */
+const ASSIGN_BATCH_SIZE = 1000;
+
 export class ShiftRepository {
   async getShiftTemplates(tx: TenantTx): Promise<ShiftTemplateRow[]> {
     return tx<ShiftTemplateRow[]>`
@@ -220,8 +226,8 @@ export class ShiftRepository {
    * TIM-003: the shift each employee is rostered for on calendar `date`
    * (their local business day), with the template's wall-clock times. Days
    * without an assignment, or whose assignment has no template (a day off),
-   * are absent. `assignShifts` keeps one row per employee and date; should
-   * several exist, the most recently updated wins. Every status counts
+   * are absent. There is one row per employee and date (unique index of
+   * migration 0073). Every status counts
    * (scheduled, confirmed, completed): none of them means the shift was
    * dropped. Revisit if a cancelled status is ever added.
    */
@@ -266,23 +272,37 @@ export class ShiftRepository {
       notes?: string | undefined;
     }>,
   ): Promise<void> {
-    for (const a of assignments) {
-      // Remove any existing assignment on that date for that employee
-      await tx`
-        DELETE FROM shift_assignments
-        WHERE employee_id = ${a.employeeId} AND date = ${a.date}::date
-      `;
+    // One statement cannot touch the same row twice: the last entry for an
+    // employee and date wins, as it did when entries were written in order.
+    const byKey = new Map<string, (typeof assignments)[number]>();
+    for (const a of assignments) byKey.set(`${a.employeeId}_${a.date}`, a);
+    // Sorted so concurrent writers take row locks in the same order.
+    const rows = [...byKey.entries()]
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+      .map(([, a]) => ({
+        employee_id: a.employeeId,
+        date: a.date,
+        shift_template_id: a.shiftTemplateId ?? null,
+        status: a.status ?? "scheduled",
+        notes: a.notes ?? null,
+      }));
 
-      // Insert new assignment
+    for (let i = 0; i < rows.length; i += ASSIGN_BATCH_SIZE) {
+      const batch = rows.slice(i, i + ASSIGN_BATCH_SIZE);
       await tx`
-        INSERT INTO shift_assignments (employee_id, date, shift_template_id, status, notes)
-        VALUES (
-          ${a.employeeId},
-          ${a.date}::date,
-          ${a.shiftTemplateId ?? null},
-          ${a.status ?? "scheduled"},
-          ${a.notes ?? null}
-        )
+        INSERT INTO shift_assignments ${tx(
+          batch,
+          "employee_id",
+          "date",
+          "shift_template_id",
+          "status",
+          "notes",
+        )}
+        ON CONFLICT (organization_id, employee_id, date) DO UPDATE
+        SET shift_template_id = EXCLUDED.shift_template_id,
+            status = EXCLUDED.status,
+            notes = EXCLUDED.notes,
+            updated_at = now()
       `;
     }
   }
