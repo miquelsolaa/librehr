@@ -2,6 +2,34 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Personal access tokens reach fewer routes
+
+Token scopes are now an allow-list ([api-tokens.md](api-tokens.md)). Existing
+tokens keep working for the routes on the list, with these changes:
+
+- A `read` or `write` token no longer reaches administration. Creating,
+  editing and terminating employees, memberships, organization structure,
+  leave types, policies and adjustments, month closures, uploading or
+  deleting documents, and the employee and official time exports now need
+  the `admin` scope. Create a new token with `admin` for integrations that
+  do this; scopes of an existing token cannot be changed.
+- No token reaches retention settings, kiosk PINs, the kiosk, or document
+  file downloads any more, whatever its scopes.
+- A route that is not on the list answers `403` with code
+  `TOKEN_SCOPE_INSUFFICIENT`.
+
+Nothing is migrated and no token is revoked.
+
+## Runtime database role is checked at start-up
+
+In production the API and the worker now refuse to start when `DATABASE_URL`
+or `WORKER_DATABASE_URL` connects as a role that is a superuser or has
+`BYPASSRLS`, whatever its name (before, only `librehr_owner`, `postgres` and
+`POSTGRES_USER` were refused, by name). The bundled compose file already
+connects as `librehr_app` and `librehr_worker` and is not affected. If the
+API exits with this message, point the variable at the runtime role; see
+[self-hosting.md](self-hosting.md).
+
 ## Pending password sign-in challenges
 
 A password sign-in waiting for a two-factor code must be restarted if its

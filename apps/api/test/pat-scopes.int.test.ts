@@ -90,6 +90,53 @@ describe("personal access token scope enforcement", () => {
     ).toBe(200);
   });
 
+  it("keeps administration and bulk exports off read and write tokens", async () => {
+    const token = await mint(a.admin, ["read", "write"]);
+    const refused = async (method: string, path: string, body?: unknown) => {
+      const res = await app.request(path, {
+        method,
+        headers: bearer(token, body !== undefined),
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(await res.json()).toMatchObject({
+        code: "TOKEN_SCOPE_INSUFFICIENT",
+      });
+    };
+    const employee = `/v1/employees/${a.report.employeeId}`;
+    await refused("GET", "/v1/employees/export");
+    await refused("GET", "/v1/settings/retention");
+    await refused("PATCH", "/v1/settings/retention", {});
+    await refused("PATCH", employee, { firstName: "Changed" });
+    await refused("POST", `${employee}/memberships`, {});
+    await refused("POST", "/v1/leave/policies", {});
+    await refused("POST", "/v1/time/kiosk/clock", {});
+    const [row] = await db.sql<{ firstName: string }[]>`
+      SELECT first_name AS "firstName" FROM employees
+      WHERE id = ${a.report.employeeId}`;
+    expect(row?.firstName).toBe("Fixture");
+
+    // The integration surface stays open to the same token.
+    expect(
+      (await app.request(employee, { headers: bearer(token) })).status,
+    ).toBe(200);
+    expect(
+      (await app.request("/v1/leave/requests", { headers: bearer(token) }))
+        .status,
+    ).toBe(200);
+
+    // The admin scope reaches people management, never security settings.
+    const admin = await mint(a.admin, ["admin"]);
+    const exported = await app.request("/v1/employees/export", {
+      headers: bearer(admin),
+    });
+    expect(exported.status).toBe(200);
+    const retention = await app.request("/v1/settings/retention", {
+      headers: bearer(admin),
+    });
+    expect(retention.status).toBe(403);
+  });
+
   it("never lets a token manage tokens", async () => {
     const token = await mint(a.admin, ["read", "write", "admin"]);
     expect(
