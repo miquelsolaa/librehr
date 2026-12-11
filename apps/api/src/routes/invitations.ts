@@ -541,10 +541,16 @@ export function createInvitationRoutes(
           SET role = EXCLUDED.role, access_expires_at = EXCLUDED.access_expires_at
         `;
 
-        // 5. Create the Employee record. Auditors (TIM-008) only get read
-        // access: they are not employed, so they must not appear in time
-        // exports or headcount.
-        if (invite.role !== "auditor") {
+        // 5. Create the Employee record, unless this user already has one
+        // in the organization (a role change or a re-invite): that record
+        // is reused untouched, whatever its status, so accepting never
+        // reinstates a terminated employee (employees_org_user_uidx, 0074).
+        // Auditors (TIM-008) only get read access: they are not employed,
+        // so they must not appear in time exports or headcount.
+        if (
+          invite.role !== "auditor" &&
+          !(await employeeRepo.findByUserId(tx, user.id))
+        ) {
           const nameParts = name.trim().split(" ");
           const firstName = nameParts[0] ?? name;
           const lastName = nameParts.slice(1).join(" ") || "Employee";

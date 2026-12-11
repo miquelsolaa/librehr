@@ -354,7 +354,7 @@ export default function OnboardingPage() {
               value={csvContent}
               onChange={(e) => setCsvContent(e.target.value)}
               aria-label={t("csvLabel")}
-              placeholder="first_name,last_name,email,tax_id,hire_date,job_title,department_name&#10;Maria,Garcia,maria@example.com,12345678Z,2026-03-01,Product Designer,Engineering"
+              placeholder="first_name,last_name,email,tax_id,hire_date,job_title,contract_type,department_name&#10;Maria,Garcia,maria@example.com,12345678Z,2026-03-01,Product Designer,indefinido,Engineering"
               className="w-full rounded-md border border-border bg-background p-3 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-primary"
             />
             <p className="text-xs text-muted-foreground">
@@ -364,7 +364,8 @@ export default function OnboardingPage() {
               </code>
               . {t("csvOptionalHeaders")}{" "}
               <code className="bg-surface px-1 py-0.5 rounded-sm">
-                tax_id, iban, hire_date, job_title, department_name
+                tax_id, iban, hire_date, job_title, contract_type,
+                department_name, location_name
               </code>
               .
             </p>

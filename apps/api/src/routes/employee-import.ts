@@ -13,7 +13,6 @@ import {
   LocationRepository,
   AuditRepository,
 } from "@librehr/db";
-import { businessToday } from "../lib/business-date.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
@@ -71,16 +70,25 @@ export function createEmployeeImportRoutes(
     const body = await parseJsonBody(c, EmployeeImportRequestSchema);
     // ORG-007 (ADR 0008 decision 13): every row needs a known primary
     // department, checked in the dry run too.
-    const departments = await withTenant(
+    const [departments, locations] = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
-      (tx) => deptRepo.findMany(tx),
+      async (tx) => [await deptRepo.findMany(tx), await locRepo.findMany(tx)],
     );
     const deptMap = new Map<string, string>(
       departments.map((d) => [departmentNameKey(d.name), d.id]),
     );
+    // A location is optional, but a name must pick exactly one location:
+    // names that two locations share are left out, so such a row fails.
+    const locMap = new Map<string, string | null>();
+    for (const loc of locations) {
+      const key = departmentNameKey(loc.name);
+      locMap.set(key, locMap.has(key) ? null : loc.id);
+    }
+    for (const [key, id] of locMap) if (id === null) locMap.delete(key);
     const validationReport = validateEmployeeCsv(body.csvContent, {
       knownDepartmentNames: new Set(deptMap.keys()),
+      knownLocationNames: new Set(locMap.keys()),
     });
 
     // If invalid or dryRun=true, return report without modifying database
@@ -99,27 +107,33 @@ export function createEmployeeImportRoutes(
       sql,
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
-        const locations = await locRepo.findLocations(tx);
-
-        // Rows without a start date start today in the import location's zone.
-        const locationId = locations[0]?.id ?? null;
-        const today = await businessToday(c, tx, locationId);
-
         for (const row of validationReport.parsedRows) {
           // Validated above: present and known.
           const deptId = deptMap.get(departmentNameKey(row.departmentName!));
 
+          // Empty cells stay empty: no placeholder national id, job title,
+          // contract type or location is stored (they would reach the
+          // gestoría and data-subject exports as if they were real). The
+          // validation pairs jobTitle with employmentType; without them no
+          // employment period is created. A period without a start date
+          // starts today in the employee's location (else organization) zone.
           await empRepo.create(tx, {
             firstName: row.firstName,
             lastName: row.lastName,
             email: row.email,
-            nationalId: row.nationalId ?? "00000000T",
+            nationalId: row.nationalId ?? null,
             iban: row.iban ?? null,
-            jobTitle: row.jobTitle ?? "Employee",
             departmentId: deptId,
-            locationId,
-            startDate: row.startDate ?? today,
-            employmentType: "indefinido",
+            locationId: row.locationName
+              ? (locMap.get(departmentNameKey(row.locationName)) ?? null)
+              : null,
+            ...(row.jobTitle && row.employmentType
+              ? {
+                  jobTitle: row.jobTitle,
+                  employmentType: row.employmentType,
+                  startDate: row.startDate,
+                }
+              : {}),
           });
         }
 

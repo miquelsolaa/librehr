@@ -133,7 +133,6 @@ export interface UpdateEmployeeData {
   phone?: string | null | undefined;
   address?: string | null | undefined;
   birthDate?: string | null | undefined;
-  status?: string | undefined;
   nationalId?: string | null | undefined;
   iban?: string | null | undefined;
 }
@@ -184,6 +183,8 @@ export class EmployeeRepository {
              ) as "reports"
       FROM employees e
       WHERE e.user_id = ${userId} AND e.organization_id = ${orgId}
+      -- At most one row (employees_org_user_uidx, 0074); ordered anyway.
+      ORDER BY e.created_at, e.id
       LIMIT 1
     `;
     const row = rows[0];
@@ -224,7 +225,11 @@ export class EmployeeRepository {
     userId: string,
   ): Promise<EmployeeProfile | null> {
     const rows = await tx<{ id: string }[]>`
-      SELECT id FROM employees WHERE user_id = ${userId} AND organization_id = ${tx.__tenantContext.organizationId} LIMIT 1
+      SELECT id FROM employees
+      WHERE user_id = ${userId} AND organization_id = ${tx.__tenantContext.organizationId}
+      -- At most one row (employees_org_user_uidx, 0074); ordered anyway.
+      ORDER BY created_at, id
+      LIMIT 1
     `;
     if (!rows[0]) return null;
     return this.findById(tx, rows[0].id);
@@ -595,6 +600,7 @@ export class EmployeeRepository {
     return full!;
   }
 
+  /** Never writes `status`: that changes only through `terminate`. */
   async update(
     tx: TenantTx,
     id: string,
@@ -614,7 +620,6 @@ export class EmployeeRepository {
       updates["department_id"] = data.departmentId;
     if (data.managerId !== undefined) updates["manager_id"] = data.managerId;
     if (data.locationId !== undefined) updates["location_id"] = data.locationId;
-    if (data.status !== undefined) updates["status"] = data.status;
     const organizationId = tx.__tenantContext.organizationId;
     for (const [column, value] of [
       ["national_id_encrypted", data.nationalId],
