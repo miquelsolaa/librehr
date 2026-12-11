@@ -3673,6 +3673,19 @@ export class LibreHrApiClient {
     this.getHeaders = options.getHeaders;
   }
 
+  /**
+   * A client whose requests are cancelled when \`signal\` aborts, e.g. when
+   * the screen that asked is closed. The original client is not changed.
+   */
+  withSignal(signal: AbortSignal): LibreHrApiClient {
+    const fetchFn = this.fetchFn;
+    return new LibreHrApiClient({
+      baseUrl: this.baseUrl,
+      fetchFn: (input, init) => fetchFn(input, { ...init, signal }),
+      getHeaders: this.getHeaders,
+    });
+  }
+
   private async request<T>(path: string, init?: RequestInit, responseType: boolean | 'blob' = false): Promise<T> {
     const extraHeaders = this.getHeaders ? await this.getHeaders() : {};
     const res = await this.fetchFn(\`\${this.baseUrl}\${path}\`, {
