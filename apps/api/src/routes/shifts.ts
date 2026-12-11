@@ -18,8 +18,14 @@ import {
   type RotationalPattern,
   type ShiftDefinition,
 } from "@librehr/core";
-import { withTenant, ShiftRepository, EmployeeRepository } from "@librehr/db";
 import {
+  withTenant,
+  AuditRepository,
+  ShiftRepository,
+  EmployeeRepository,
+} from "@librehr/db";
+import {
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -69,6 +75,7 @@ export function createShiftRoutes(sql: Sql) {
   const router = new Hono();
   const shiftRepo = new ShiftRepository();
   const employeeRepo = new EmployeeRepository();
+  const auditRepo = new AuditRepository();
 
   // 1. GET /shifts/templates - List shift templates
   router.get("/shifts/templates", requireAuth, async (c) => {
@@ -468,10 +475,31 @@ export function createShiftRoutes(sql: Sql) {
           [swap.requesterId, swap.targetEmployeeId],
           (empId) => employeeRepo.findById(tx, empId),
         );
-        return shiftRepo.decideShiftSwap(tx, id, {
+        // Decided once: lock the row and re-read its status under the lock,
+        // so a second approval cannot swap the roster back.
+        if ((await shiftRepo.lockShiftSwapForDecision(tx, id)) !== "pending") {
+          throw new ConflictError({
+            code: "ALREADY_DECIDED",
+            detail: "This request has already been decided",
+          });
+        }
+        const decided = await shiftRepo.decideShiftSwap(tx, id, {
           status: data.status,
           approverId: ctx.employeeId ?? user.id,
         });
+        // Ids only: the reason is free text and may be sensitive.
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: `shift.swap.${data.status}`,
+          resourceType: "shift_swap",
+          resourceId: id,
+          metadata: {
+            decision: data.status,
+            requesterId: swap.requesterId,
+            targetEmployeeId: swap.targetEmployeeId,
+          },
+        });
+        return decided;
       },
     );
 

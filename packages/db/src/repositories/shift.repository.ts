@@ -363,6 +363,29 @@ export class ShiftRepository {
     return rows[0] ?? null;
   }
 
+  /**
+   * Locks the swap for the rest of the transaction and returns its status, so
+   * two approvers deciding at once are serialised and the second sees the
+   * first one's decision (TIM-004: decided once).
+   */
+  async lockShiftSwapForDecision(
+    tx: TenantTx,
+    swapId: string,
+  ): Promise<string | null> {
+    const rows = await tx<{ status: string }[]>`
+      SELECT status FROM shift_swaps
+      WHERE id = ${swapId} AND organization_id = ${tx.__tenantContext.organizationId}
+      FOR UPDATE
+    `;
+    return rows[0]?.status ?? null;
+  }
+
+  /**
+   * Decides a pending swap and, on approval, exchanges the two roster
+   * entries. Returns null when the swap does not exist or is no longer
+   * pending: nothing is written in that case. Callers lock the row first
+   * with `lockShiftSwapForDecision`.
+   */
   async decideShiftSwap(
     tx: TenantTx,
     swapId: string,
@@ -371,20 +394,6 @@ export class ShiftRepository {
       approverId: string;
     },
   ): Promise<ShiftSwapRow | null> {
-    const existing = await tx<ShiftSwapRow[]>`
-      SELECT id, organization_id as "organizationId",
-             requester_id as "requesterId", target_employee_id as "targetEmployeeId",
-             requester_date::text as "requesterDate", target_date::text as "targetDate",
-             status, reason, approver_id as "approverId", decided_at as "decidedAt",
-             created_at as "createdAt", updated_at as "updatedAt"
-      FROM shift_swaps
-      WHERE id = ${swapId}
-      LIMIT 1
-    `;
-
-    if (!existing[0]) return null;
-    const swap = existing[0];
-
     const updated = await tx<ShiftSwapRow[]>`
       UPDATE shift_swaps
       SET status = ${decision.status},
@@ -392,6 +401,8 @@ export class ShiftRepository {
           decided_at = now(),
           updated_at = now()
       WHERE id = ${swapId}
+        AND organization_id = ${tx.__tenantContext.organizationId}
+        AND status = 'pending'
       RETURNING id, organization_id as "organizationId",
                 requester_id as "requesterId",
                 target_employee_id as "targetEmployeeId",
@@ -400,6 +411,8 @@ export class ShiftRepository {
                 status, reason, approver_id as "approverId", decided_at as "decidedAt",
                 created_at as "createdAt", updated_at as "updatedAt"
     `;
+    const swap = updated[0];
+    if (!swap) return null;
 
     // If approved, swap the assignments in shift_assignments table
     if (decision.status === "approved") {
@@ -434,6 +447,6 @@ export class ShiftRepository {
       `;
     }
 
-    return updated[0] ?? null;
+    return swap;
   }
 }
