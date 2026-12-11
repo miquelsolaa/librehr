@@ -1020,6 +1020,8 @@
     "requesterFallback": "Sol·licitant",
     "colleagueFallback": "Company/a",
     "swapDates": "Torn de la persona sol·licitant: <b>{requesterDate}</b> · Torn del company/a: <b>{targetDate}</b>",
+    "swapParties": "{requester} i {target}",
+    "generateLimits": "Com a màxim {days} dies i {employees} persones per generació.",
     "kioskIdentifierPlaceholder": "Correu electrònic o ID de targeta",
     "kioskClear": "Esborrar",
     "kioskBackspace": "Esborrar l'últim dígit",

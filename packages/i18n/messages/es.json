@@ -1020,6 +1020,8 @@
     "requesterFallback": "Solicitante",
     "colleagueFallback": "Compañero/a",
     "swapDates": "Turno de la persona solicitante: <b>{requesterDate}</b> · Turno del compañero/a: <b>{targetDate}</b>",
+    "swapParties": "{requester} y {target}",
+    "generateLimits": "Como máximo {days} días y {employees} personas por generación.",
     "kioskIdentifierPlaceholder": "Correo electrónico o ID de tarjeta",
     "kioskClear": "Borrar",
     "kioskBackspace": "Borrar el último dígito",

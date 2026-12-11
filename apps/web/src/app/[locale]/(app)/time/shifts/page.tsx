@@ -38,6 +38,21 @@ import type {
   ShiftSwap,
   EmployeeListItem,
 } from "@librehr/contracts";
+import {
+  ROSTER_GENERATE_MAX_DAYS,
+  ROSTER_MAX_EMPLOYEES,
+  rosterPeriodDays,
+} from "@librehr/contracts";
+import { formatCalendarDate, formatHours } from "@/lib/format";
+import { loadAllEmployees } from "./load-all-employees";
+
+/** What the grid needs of an employee; the directory item satisfies it. */
+type RosterEmployee = Pick<EmployeeListItem, "id" | "firstName" | "lastName">;
+
+const statusOf = (error: unknown) =>
+  typeof error === "object" && error !== null
+    ? (error as { status?: unknown }).status
+    : undefined;
 
 export default function ShiftRosterPage() {
   const params = useParams();
@@ -46,6 +61,7 @@ export default function ShiftRosterPage() {
   const tCommon = useTranslations("common");
   const tNav = useTranslations("nav");
   const tTimeOff = useTranslations("timeOff");
+  const tApprovals = useTranslations("approvals");
 
   const swapStatusLabel = (value: string): string => {
     switch (value) {
@@ -77,11 +93,21 @@ export default function ShiftRosterPage() {
   const [assignments, setAssignments] = React.useState<ShiftAssignment[]>([]);
   const [swaps, setSwaps] = React.useState<ShiftSwap[]>([]);
   const [employees, setEmployees] = React.useState<EmployeeListItem[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  // Each resource loads on its own: `loaded` turns true once per resource
+  // and stays, so a refresh keeps the previous content on screen.
+  const [loaded, setLoaded] = React.useState({
+    definitions: false,
+    assignments: false,
+    swaps: false,
+  });
+  const [refreshing, setRefreshing] = React.useState(false);
   const [loadError, setLoadError] = React.useState(false);
   const [generateError, setGenerateError] = React.useState(false);
   const [swapError, setSwapError] = React.useState(false);
   const [decisionError, setDecisionError] = React.useState(false);
+  const [decisionNotice, setDecisionNotice] = React.useState("");
+  // The swap whose decision is in flight: its buttons wait for the answer.
+  const [decidingId, setDecidingId] = React.useState<string | null>(null);
 
   // Dialog state: Generate Rotational Roster
   const [genOpen, setGenOpen] = React.useState(false);
@@ -138,48 +164,87 @@ export default function ShiftRosterPage() {
     };
   }, [initialDate]);
 
-  const loadData = React.useCallback(async () => {
+  // Templates, patterns and employees do not depend on the month shown.
+  const loadDefinitions = React.useCallback(async () => {
     try {
-      setLoading(true);
-      setLoadError(false);
-      const [tmplRes, patRes, assignRes, swapRes, empRes] = await Promise.all([
+      const [tmplRes, patRes, empRes] = await Promise.all([
         apiClient.listShiftTemplates(),
         apiClient.listShiftPatterns(),
-        apiClient.listShiftAssignments({
-          startDate: startDateStr,
-          endDate: endDateStr,
-        }),
-        apiClient.listShiftSwaps(),
-        apiClient.listEmployees().then((r) => r.items),
+        loadAllEmployees(),
       ]);
-
       setTemplates(tmplRes);
       setPatterns(patRes);
-      if (patRes[0]) {
-        setSelectedPatternId(patRes[0].id);
-      }
-      setAssignments(assignRes);
-      setSwaps(swapRes);
+      if (patRes[0]) setSelectedPatternId(patRes[0].id);
       setEmployees(empRes);
       if (empRes.length > 0) {
         setSelectedEmpIds(empRes.map((e) => e.id));
         if (empRes[1]) setTargetEmpId(empRes[1].id);
       }
+      setLoaded((l) => ({ ...l, definitions: true }));
     } catch {
       setLoadError(true);
+    }
+  }, []);
+
+  const loadSwaps = React.useCallback(async () => {
+    try {
+      setSwaps(await apiClient.listShiftSwaps());
+      setLoaded((l) => ({ ...l, swaps: true }));
+    } catch {
+      setLoadError(true);
+    }
+  }, []);
+
+  // Only the newest request may write: a slow answer for a month the user
+  // has already left must not replace the month on screen.
+  const assignmentsRequest = React.useRef(0);
+  const loadAssignments = React.useCallback(async () => {
+    const request = ++assignmentsRequest.current;
+    setRefreshing(true);
+    try {
+      const rows = await apiClient.listShiftAssignments({
+        startDate: startDateStr,
+        endDate: endDateStr,
+      });
+      if (request !== assignmentsRequest.current) return;
+      setAssignments(rows);
+      setLoaded((l) => ({ ...l, assignments: true }));
+    } catch {
+      if (request === assignmentsRequest.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (request === assignmentsRequest.current) setRefreshing(false);
     }
   }, [startDateStr, endDateStr]);
 
   React.useEffect(() => {
-    if (periodReady) loadData();
-  }, [loadData, periodReady]);
+    if (!periodReady) return;
+    void loadDefinitions();
+    void loadSwaps();
+  }, [periodReady, loadDefinitions, loadSwaps]);
+
+  React.useEffect(() => {
+    if (periodReady) void loadAssignments();
+  }, [periodReady, loadAssignments]);
+
+  const retryLoad = () => {
+    setLoadError(false);
+    void loadDefinitions();
+    void loadSwaps();
+    void loadAssignments();
+  };
+
+  // The API refuses a larger generation; say so before sending it.
+  const generateOverLimit =
+    selectedEmpIds.length > ROSTER_MAX_EMPLOYEES ||
+    (genStartDate !== "" &&
+      genEndDate !== "" &&
+      rosterPeriodDays(genStartDate, genEndDate) > ROSTER_GENERATE_MAX_DAYS);
 
   // Handle Roster Generation
   const handleGenerateRoster = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPatternId || selectedEmpIds.length === 0) return;
+    if (generateOverLimit) return;
     try {
       setGenerating(true);
       setGenerateError(false);
@@ -191,7 +256,7 @@ export default function ShiftRosterPage() {
         employeeIds: selectedEmpIds,
       });
       setGenOpen(false);
-      loadData();
+      void loadAssignments();
     } catch {
       setGenerateError(true);
     } finally {
@@ -214,7 +279,7 @@ export default function ShiftRosterPage() {
       });
       setSwapOpen(false);
       setSwapReason("");
-      loadData();
+      void loadSwaps();
     } catch {
       setSwapError(true);
     } finally {
@@ -227,12 +292,27 @@ export default function ShiftRosterPage() {
     id: string,
     status: "approved" | "rejected",
   ) => {
+    if (decidingId) return;
+    setDecidingId(id);
+    setDecisionError(false);
+    setDecisionNotice("");
     try {
-      setDecisionError(false);
-      await apiClient.decideShiftSwap(id, { status });
-      loadData();
-    } catch {
-      setDecisionError(true);
+      const decided = await apiClient.decideShiftSwap(id, { status });
+      // The answer carries no names: keep the ones already on screen.
+      setSwaps((current) =>
+        current.map((s) => (s.id === id ? { ...s, ...decided } : s)),
+      );
+      if (status === "approved") void loadAssignments();
+    } catch (e) {
+      if (statusOf(e) === 409) {
+        // Decided elsewhere (TIM-004: decided once).
+        setSwaps((current) => current.filter((s) => s.id !== id));
+        setDecisionNotice(tApprovals("gone"));
+      } else {
+        setDecisionError(true);
+      }
+    } finally {
+      setDecidingId(null);
     }
   };
 
@@ -241,7 +321,12 @@ export default function ShiftRosterPage() {
   const nightShiftsCount = assignments.filter(
     (a) => a.shiftType === "night" || a.shiftCode === "N",
   ).length;
-  const totalNightHours = nightShiftsCount * 8; // 8h night shift (22:00-06:00) per ET art. 36
+  // Statutory night time (22:00 to 06:00, ET art. 36) of each shift's real
+  // times, as the API computes it.
+  const totalNightMinutes = assignments.reduce(
+    (sum, a) => sum + (a.nightMinutes ?? 0),
+    0,
+  );
   const pendingSwaps = swaps.filter((s) => s.status === "pending").length;
 
   // Build grid data: Employee -> Day (1..monthLength) -> Assignment
@@ -254,7 +339,7 @@ export default function ShiftRosterPage() {
   }
 
   // Get unique employees present in roster or employee list
-  const rosterEmployees =
+  const rosterEmployees: RosterEmployee[] =
     employees.length > 0
       ? employees
       : Array.from(new Set(assignments.map((a) => a.employeeId))).map((id) => {
@@ -263,10 +348,7 @@ export default function ShiftRosterPage() {
             id,
             firstName: item?.employeeName?.split(" ")[0] ?? t("colEmployee"),
             lastName: item?.employeeName?.split(" ").slice(1).join(" ") ?? "",
-            email: "",
-            departmentName: null,
-            status: "active",
-          } as EmployeeListItem;
+          };
         });
 
   const getShiftBadge = (assign?: ShiftAssignment) => {
@@ -324,13 +406,19 @@ export default function ShiftRosterPage() {
         title={t("shiftsLoadError")}
         description={t("shiftsLoadErrorDescription")}
         retryLabel={t("retry")}
-        onRetry={() => void loadData()}
+        onRetry={retryLoad}
       />
     );
   }
 
-  const figure = (value: React.ReactNode) =>
-    loading ? <Skeleton className="h-7 w-16" /> : value;
+  const swapSubject = (s: ShiftSwap) =>
+    t("swapParties", {
+      requester: s.requesterName ?? t("requesterFallback"),
+      target: s.targetEmployeeName ?? t("colleagueFallback"),
+    });
+
+  const figure = (ready: boolean, value: React.ReactNode) =>
+    ready ? value : <Skeleton className="h-7 w-16" />;
 
   return (
     <div className="space-y-6">
@@ -353,7 +441,10 @@ export default function ShiftRosterPage() {
             <Dialog open={swapOpen} onOpenChange={setSwapOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline" className="gap-2">
-                  <ArrowLeftRight className="h-4 w-4 text-primary" />
+                  <ArrowLeftRight
+                    className="h-4 w-4 text-primary"
+                    aria-hidden="true"
+                  />
                   <span>{t("requestSwapButton")}</span>
                 </Button>
               </DialogTrigger>
@@ -461,7 +552,7 @@ export default function ShiftRosterPage() {
             <Dialog open={genOpen} onOpenChange={setGenOpen}>
               <DialogTrigger asChild>
                 <Button className="gap-2">
-                  <Repeat className="h-4 w-4" />
+                  <Repeat className="h-4 w-4" aria-hidden="true" />
                   <span>{t("generateRosterButton")}</span>
                 </Button>
               </DialogTrigger>
@@ -589,6 +680,19 @@ export default function ShiftRosterPage() {
                     </div>
                   </div>
 
+                  <p
+                    {...(generateOverLimit ? { role: "alert" } : {})}
+                    className={
+                      generateOverLimit
+                        ? "text-sm text-danger"
+                        : "text-xs text-muted-foreground"
+                    }
+                  >
+                    {t("generateLimits", {
+                      days: ROSTER_GENERATE_MAX_DAYS,
+                      employees: ROSTER_MAX_EMPLOYEES,
+                    })}
+                  </p>
                   {generateError && (
                     <p role="alert" className="text-sm text-danger">
                       {t("shiftGenerateError")}
@@ -602,7 +706,10 @@ export default function ShiftRosterPage() {
                     >
                       {tCommon("cancel")}
                     </Button>
-                    <Button type="submit" disabled={generating}>
+                    <Button
+                      type="submit"
+                      disabled={generating || generateOverLimit}
+                    >
                       {generating ? tCommon("loading") : tCommon("confirm")}
                     </Button>
                   </DialogFooter>
@@ -615,17 +722,23 @@ export default function ShiftRosterPage() {
 
       {/* The roster period in one strip. */}
       <StatStrip
-        aria-busy={loading || undefined}
+        aria-busy={refreshing || !loaded.swaps || undefined}
         items={[
-          { label: t("shiftsTotal"), value: figure(totalAssigned) },
+          {
+            label: t("shiftsTotal"),
+            value: figure(loaded.assignments, totalAssigned),
+          },
           {
             label: t("shiftsNightHours"),
-            value: figure(`${totalNightHours}h`),
+            value: figure(
+              loaded.assignments,
+              formatHours(totalNightMinutes / 60, locale),
+            ),
             hint: t("nightShiftsCount", { count: nightShiftsCount }),
           },
           {
             label: t("shiftsPendingSwaps"),
-            value: figure(pendingSwaps),
+            value: figure(loaded.swaps, pendingSwaps),
             hint: t("restValidation"),
           },
           {
@@ -670,6 +783,11 @@ export default function ShiftRosterPage() {
         </button>
       </div>
 
+      {decisionNotice && (
+        <p role="alert" className="text-sm text-danger">
+          {decisionNotice}
+        </p>
+      )}
       {decisionError && (
         <p role="alert" className="text-sm text-danger">
           {t("shiftDecisionError")}
@@ -698,14 +816,11 @@ export default function ShiftRosterPage() {
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </Button>
                 <span className="font-semibold text-sm text-foreground px-1">
-                  {new Date(currentYear, currentMonth - 1, 1).toLocaleString(
-                    locale === "ca"
-                      ? "ca-ES"
-                      : locale === "es"
-                        ? "es-ES"
-                        : "en-US",
-                    { month: "long", year: "numeric" },
-                  )}
+                  {formatCalendarDate(startDateStr, locale, {
+                    dateStyle: undefined,
+                    month: "long",
+                    year: "numeric",
+                  })}
                 </span>
                 <Button
                   size="sm"
@@ -761,6 +876,7 @@ export default function ShiftRosterPage() {
             className="overflow-x-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
             role="region"
             aria-label={t("tabRoster")}
+            aria-busy={refreshing || undefined}
             tabIndex={0}
           >
             <table className="w-full text-left text-xs border-collapse">
@@ -875,22 +991,38 @@ export default function ShiftRosterPage() {
                 </div>
 
                 {s.status === "pending" && (
-                  <div className="flex items-center gap-2">
+                  <div
+                    className="flex items-center gap-2"
+                    aria-busy={decidingId === s.id || undefined}
+                  >
                     <Button
                       size="sm"
                       variant="outline"
                       className="gap-1 text-danger hover:bg-danger/10"
+                      disabled={decidingId !== null}
+                      aria-label={tApprovals("actionFor", {
+                        action: t("rejectSwap"),
+                        subject: swapSubject(s),
+                      })}
                       onClick={() => handleDecideSwap(s.id, "rejected")}
                     >
-                      <XCircle className="h-3.5 w-3.5" />
+                      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{t("rejectSwap")}</span>
                     </Button>
                     <Button
                       size="sm"
                       className="gap-1 bg-success hover:bg-success/90"
+                      disabled={decidingId !== null}
+                      aria-label={tApprovals("actionFor", {
+                        action: t("approveSwap"),
+                        subject: swapSubject(s),
+                      })}
                       onClick={() => handleDecideSwap(s.id, "approved")}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <CheckCircle2
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
                       <span>{t("approveSwap")}</span>
                     </Button>
                   </div>

@@ -1020,6 +1020,8 @@
     "requesterFallback": "Requester",
     "colleagueFallback": "Colleague",
     "swapDates": "Requester shift: <b>{requesterDate}</b> · Colleague shift: <b>{targetDate}</b>",
+    "swapParties": "{requester} and {target}",
+    "generateLimits": "At most {days} days and {employees} employees per generation.",
     "kioskIdentifierPlaceholder": "Email or badge ID",
     "kioskClear": "Clear",
     "kioskBackspace": "Delete last digit",
