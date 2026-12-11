@@ -398,7 +398,7 @@
   },
   "auditExport": {
     "title": "Audit log",
-    "description": "Download the organization's audit log as CSV. Optionally narrow it to one resource type or resource.",
+    "description": "View the organization's audit log or download it as CSV. Optionally narrow it to a date range, one resource type or one resource. The CSV contains every entry that matches.",
     "linkTitle": "Audit log",
     "linkDescription": "Download the audit log as CSV.",
     "download": "Download audit log (CSV)",
@@ -406,7 +406,23 @@
     "downloadError": "The audit log could not be downloaded. Try again.",
     "resourceType": "Resource type (optional)",
     "resourceId": "Resource ID (optional)",
-    "forbidden": "Only administrators and auditors can download the audit log."
+    "forbidden": "Only administrators and auditors can download the audit log.",
+    "from": "From (optional)",
+    "to": "To (optional)",
+    "rangeError": "The end date must be on or after the start date.",
+    "show": "Show entries",
+    "listTitle": "Audit log entries",
+    "columnDate": "Date",
+    "columnAction": "Action",
+    "columnResource": "Resource",
+    "columnActor": "User ID",
+    "noActor": "System",
+    "loading": "Loading entries...",
+    "empty": "No entries match these filters.",
+    "shown": "{count, plural, one {# entry shown} other {# entries shown}}",
+    "loadMore": "Load older entries",
+    "retry": "Try again",
+    "listError": "The audit log could not be loaded."
   },
   "settings": {
     "coverageLabel": "Minimum presence (%)",

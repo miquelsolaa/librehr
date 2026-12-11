@@ -68,6 +68,7 @@ import {
 } from "../src/org-groups.js";
 import {
   AuditLogListResponseSchema,
+  ExportAuditLogQuerySchema,
   ListAuditLogQuerySchema,
 } from "../src/audit.js";
 import {
@@ -2888,7 +2889,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/audit",
   summary:
-    "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+    "The organization's audit log, newest first (ADM-002): up to `limit` rows (default 50, at most 100) per page; send the last row's `cursor` to read older entries. `from`/`to` are calendar days in the organization's time zone. Admins and auditors only (audit.read)",
   request: { query: ListAuditLogQuerySchema },
   responses: {
     200: {
@@ -2914,8 +2915,8 @@ registry.registerPath({
   method: "get",
   path: "/v1/audit/export",
   summary:
-    "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
-  request: { query: ListAuditLogQuerySchema },
+    "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export with filter ids, dates and row count only",
+  request: { query: ExportAuditLogQuerySchema },
   responses: {
     200: {
       description: "Audit log CSV",
@@ -4662,12 +4663,12 @@ export class LibreHrApiClient {
   }
 
   // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
-  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<AuditLogListResponse> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<AuditLogListResponse>(\`/v1/audit?\${params}\`);
   }
 
-  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string } = {}): Promise<string> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<string>(\`/v1/audit/export?\${params}\`, undefined, true);
   }
