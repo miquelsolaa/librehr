@@ -31,6 +31,8 @@ export const notifications = pgTable(
   (table) => [
     index("notifications_org_user_idx").on(table.organizationId, table.userId),
     index("notifications_read_idx").on(table.userId, table.read),
+    // NOT-002: a user's notifications, newest first (migration 0075).
+    index("notifications_user_created_idx").on(table.userId, table.createdAt),
     // TIM-003: one missing clock-out reminder per user and day (migration 0032).
     uniqueIndex("notifications_missing_clock_out_once")
       .on(table.organizationId, table.userId, table.category, table.link)

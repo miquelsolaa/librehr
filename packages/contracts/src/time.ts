@@ -133,13 +133,6 @@ export type PeriodTimesheetResponse = z.infer<
   typeof PeriodTimesheetResponseSchema
 >;
 
-export const TimesheetQuerySchema = z.object({
-  employeeId: z.guid().optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
-
 /**
  * Correction request (TIM-003). Proposing the same type, time and referenced
  * event while an identical request is pending or approved answers 200 with
@@ -251,6 +244,22 @@ export const OfficialExportQuerySchema = z
     refineExportPeriod(value, ctx);
   });
 export type OfficialExportQuery = z.input<typeof OfficialExportQuerySchema>;
+
+/** Longest range one timesheet request may cover (a leap year). */
+export const TIMESHEET_MAX_DAYS = OFFICIAL_EXPORT_MAX_DAYS;
+
+/**
+ * Timesheet query. The timesheet is built day by day, so the range is capped
+ * like the official export: end on or after start, at most 366 days.
+ */
+export const TimesheetQuerySchema = z
+  .object({
+    employeeId: z.guid().optional(),
+    startDate: z.string().date(),
+    endDate: z.string().date(),
+  })
+  .superRefine(refineExportPeriod);
+export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
 
 /**
  * TIM-006/TIM-008 employee picker of the export: the period whose employees

@@ -398,7 +398,7 @@
   },
   "auditExport": {
     "title": "Registro de auditoría",
-    "description": "Descarga el registro de auditoría de la organización en CSV. Opcionalmente, limítalo a un tipo de recurso o a un recurso.",
+    "description": "Consulta el registro de auditoría de la organización o descárgalo en CSV. Opcionalmente, limítalo a un intervalo de fechas, a un tipo de recurso o a un recurso. El CSV contiene todas las entradas que coinciden.",
     "linkTitle": "Registro de auditoría",
     "linkDescription": "Descarga el registro de auditoría en CSV.",
     "download": "Descargar registro de auditoría (CSV)",
@@ -406,7 +406,23 @@
     "downloadError": "No se pudo descargar el registro de auditoría. Inténtalo de nuevo.",
     "resourceType": "Tipo de recurso (opcional)",
     "resourceId": "ID del recurso (opcional)",
-    "forbidden": "Solo los administradores y los auditores pueden descargar el registro de auditoría."
+    "forbidden": "Solo los administradores y los auditores pueden descargar el registro de auditoría.",
+    "from": "Desde (opcional)",
+    "to": "Hasta (opcional)",
+    "rangeError": "La fecha final debe ser igual o posterior a la inicial.",
+    "show": "Mostrar entradas",
+    "listTitle": "Entradas del registro de auditoría",
+    "columnDate": "Fecha",
+    "columnAction": "Acción",
+    "columnResource": "Recurso",
+    "columnActor": "ID de usuario",
+    "noActor": "Sistema",
+    "loading": "Cargando entradas...",
+    "empty": "Ninguna entrada coincide con estos filtros.",
+    "shown": "{count, plural, one {# entrada mostrada} other {# entradas mostradas}}",
+    "loadMore": "Cargar entradas anteriores",
+    "retry": "Reintentar",
+    "listError": "No se pudo cargar el registro de auditoría."
   },
   "settings": {
     "coverageLabel": "Presencia mínima (%)",

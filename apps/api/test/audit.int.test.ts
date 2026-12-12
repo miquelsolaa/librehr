@@ -75,9 +75,77 @@ describe("GET /v1/audit", () => {
   });
 
   it("rejects invalid filters", async () => {
-    const res = await app.request("/v1/audit?limit=abc", {
-      headers: as(a.admin),
+    for (const query of [
+      "limit=abc",
+      "cursor=not-a-cursor",
+      "cursor=%25%25",
+      "from=2026-02-30",
+      "from=2026-03-02&to=2026-03-01",
+    ]) {
+      const res = await app.request(`/v1/audit?${query}`, {
+        headers: as(a.admin),
+      });
+      expect(res.status, query).toBe(400);
+    }
+  });
+
+  describe("paging and date range", () => {
+    type Row = { id: string; createdAt: string; cursor: string };
+    const list = async (query: string): Promise<Row[]> => {
+      const res = await app.request(`/v1/audit?resourceType=page${query}`, {
+        headers: as(a.auditor),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as Row[];
+    };
+
+    beforeAll(async () => {
+      // 250 entries, two per microsecond-distinct instant pair sharing one
+      // created_at, so the id tie-break is exercised too. Days are 2025-03-01
+      // to 2025-03-05 (50 a day), at noon UTC.
+      await db.sql`
+        INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, created_at)
+        SELECT ${a.orgId}, ${a.admin.id}, 'fixture.page', 'page', n::text,
+               '2025-03-01T12:00:00Z'::timestamptz
+                 + ((n / 50) || ' days')::interval
+                 + ((n / 2) || ' microseconds')::interval
+        FROM generate_series(0, 249) AS n`;
+      await db.sql`
+        INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, created_at)
+        VALUES (${b.orgId}, ${b.admin.id}, 'fixture.page', 'page', 'other-tenant', '2025-03-02T12:00:00Z')`;
     });
-    expect(res.status).toBe(400);
+
+    it("reaches every entry past the first 100 by following the cursor", async () => {
+      const seen: Row[] = [];
+      let cursor = "";
+      for (let pages = 0; pages < 10; pages++) {
+        const page = await list(`&limit=100${cursor}`);
+        seen.push(...page);
+        if (page.length < 100) break;
+        cursor = `&cursor=${page.at(-1)!.cursor}`;
+      }
+      expect(seen).toHaveLength(250);
+      expect(new Set(seen.map((row) => row.id)).size).toBe(250);
+      const times = seen.map((row) => row.createdAt);
+      expect(times).toEqual([...times].sort().reverse());
+    });
+
+    it("filters by calendar day in the organization's time zone", async () => {
+      expect(
+        await list("&limit=100&from=2025-03-02&to=2025-03-02"),
+      ).toHaveLength(50);
+      const firstTwoDays = await list("&limit=100&to=2025-03-02");
+      expect(firstTwoDays).toHaveLength(100);
+      const fromDayFour = await list("&limit=100&from=2025-03-04");
+      expect(fromDayFour).toHaveLength(100);
+      expect(await list("&from=2030-01-01")).toHaveLength(0);
+    });
+
+    it("never lists another organization's entries", async () => {
+      const res = await app.request("/v1/audit?resourceType=page&limit=100", {
+        headers: as(a.admin),
+      });
+      expect(await res.text()).not.toContain("other-tenant");
+    });
   });
 });

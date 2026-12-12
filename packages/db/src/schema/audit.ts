@@ -26,7 +26,10 @@ export const auditLog = pgTable(
     metadata: jsonb("metadata"),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
-    prevHash: text("prev_hash"), // SHA-256 tamper-evident chain
+    // Unused: nothing writes these two columns and nothing verifies them. The
+    // audit log is append-only (trigger and privileges), not a hash chain;
+    // only time_events is chained (TIM-002).
+    prevHash: text("prev_hash"),
     hash: text("hash"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .defaultNow()
@@ -36,5 +39,16 @@ export const auditLog = pgTable(
     index("audit_log_org_idx").on(table.organizationId),
     index("audit_log_created_idx").on(table.createdAt),
     index("audit_log_entity_idx").on(table.entityType, table.entityId),
+    // ADM-002 (migration 0075): the list's keyset order and resource filter.
+    index("audit_log_org_created_id_idx").on(
+      table.organizationId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("audit_log_org_resource_idx").on(
+      table.organizationId,
+      table.resourceType,
+      table.resourceId,
+    ),
   ],
 );

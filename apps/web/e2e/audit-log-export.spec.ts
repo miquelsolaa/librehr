@@ -187,7 +187,84 @@ test.describe("ADM-002 audit log filters", () => {
     const params = new URL(request.url()).searchParams;
     expect(params.get("resourceType")).toBe("employee");
     expect(params.has("resourceId")).toBe(false);
-    expect(params.get("limit")).toBe("100");
+    // The export covers the whole filtered range: no page size is sent.
+    expect(params.has("limit")).toBe(false);
+  });
+
+  test("the export carries the chosen date range", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+
+    await page.getByLabel("From (optional)").fill("2026-01-01");
+    await page.getByLabel("To (optional)").fill("2026-01-31");
+    const requestPromise = page.waitForRequest(/\/v1\/audit\/export/);
+    await page.getByRole("button", { name: DOWNLOAD_BUTTON }).click();
+
+    const params = new URL((await requestPromise).url()).searchParams;
+    expect(params.get("from")).toBe("2026-01-01");
+    expect(params.get("to")).toBe("2026-01-31");
+  });
+
+  test("an end date before the start date blocks the export", async ({
+    page,
+  }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+
+    await page.getByLabel("From (optional)").fill("2026-02-01");
+    await page.getByLabel("To (optional)").fill("2026-01-31");
+
+    await expect(
+      page.getByText("The end date must be on or after the start date."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: DOWNLOAD_BUTTON }),
+    ).toBeDisabled();
+  });
+
+  test("the list loads older entries with the last row's cursor", async ({
+    page,
+  }) => {
+    const entry = (n: number) => ({
+      id: `00000000-0000-4000-8000-${String(1000 + n).padStart(12, "0")}`,
+      organizationId: ORG_ID,
+      actorId: USER_ID,
+      action: `fixture.event.${n}`,
+      resourceType: "employee",
+      resourceId: null,
+      metadata: null,
+      createdAt: TIMESTAMP,
+      cursor: `cursor-${n}`,
+    });
+    const cursors: (string | null)[] = [];
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await mockRoute(page, /\/v1\/audit\?/, (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      cursors.push(cursor);
+      const rows = cursor
+        ? [entry(50)]
+        : Array.from({ length: 50 }, (_, n) => entry(n));
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(rows),
+      });
+    });
+    await openAuditSettings(page);
+
+    await page.getByRole("button", { name: "Show entries" }).click();
+    await expect(page.getByText("50 entries shown")).toBeVisible();
+    await page.getByRole("button", { name: "Load older entries" }).click();
+    await expect(page.getByText("51 entries shown")).toBeVisible();
+    await expect(page.getByText("fixture.event.50")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Load older entries" }),
+    ).toHaveCount(0);
+    expect(cursors).toEqual([null, "cursor-49"]);
+    await expectNoAxeViolations(page);
   });
 
   test("the filter fields pass axe", async ({ page }) => {

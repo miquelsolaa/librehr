@@ -49,6 +49,22 @@ export interface DocumentTemplateRow {
   updatedAt: Date;
 }
 
+/**
+ * Which documents a caller may see in a listing (DOC-003), as data the query
+ * can apply. Built by the API's document policy; "all" means no restriction
+ * of that kind. A document is matched by exactly one rule: payslips first,
+ * then company-wide documents (no employee), then personal ones.
+ */
+export interface DocumentVisibility {
+  /** Employees whose payslips are visible. */
+  payslipsOf: "all" | readonly string[];
+  /** Employees whose personal (non-payslip) documents are visible. */
+  personalOf: "all" | readonly string[];
+  /** Company-wide documents: all, or those addressed to these audiences. */
+  companyWide:
+    "all" | { departmentIds: readonly string[]; locationId: string | null };
+}
+
 export class DocumentRepository {
   async createDocument(
     tx: TenantTx,
@@ -164,8 +180,29 @@ export class DocumentRepository {
       isCompanyWide?: boolean | undefined;
       /** Data-subject exports (ADM-004) include soft-deleted documents still held. */
       includeDeleted?: boolean | undefined;
+      /** DOC-003: restricts the rows to what the caller may list. */
+      visibility?: "all" | DocumentVisibility | undefined;
     } = {},
   ): Promise<DocumentRow[]> {
+    const v = filters.visibility === "all" ? undefined : filters.visibility;
+    const ids = (list: "all" | readonly string[]) =>
+      list === "all" ? [] : [...list];
+    const audiences = v && v.companyWide !== "all" ? v.companyWide : null;
+    const visible = v
+      ? tx`AND CASE
+          WHEN d.category = 'payslips' THEN
+            ${v.payslipsOf === "all"} OR d.employee_id = ANY(${ids(v.payslipsOf)}::uuid[])
+          WHEN d.employee_id IS NULL THEN
+            ${v.companyWide === "all"}
+            OR d.audience_type = 'company'
+            OR (d.audience_type = 'department'
+                AND d.target_department_id = ANY(${[...(audiences?.departmentIds ?? [])]}::uuid[]))
+            OR (d.audience_type = 'location'
+                AND d.target_location_id = ${audiences?.locationId ?? null}::uuid)
+          ELSE
+            ${v.personalOf === "all"} OR d.employee_id = ANY(${ids(v.personalOf)}::uuid[])
+        END`
+      : tx``;
     return tx<DocumentRow[]>`
       SELECT d.id, d.organization_id as "organizationId", d.employee_id as "employeeId",
              CONCAT(e.first_name, ' ', e.last_name) as "employeeName",
@@ -197,6 +234,7 @@ export class DocumentRepository {
           OR (${filters.isCompanyWide ?? false} = true AND d.employee_id IS NULL)
           OR (${filters.isCompanyWide ?? false} = false AND d.employee_id IS NOT NULL)
         )
+        ${visible}
       ORDER BY d.created_at DESC
     `;
   }

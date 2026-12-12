@@ -24,9 +24,14 @@ import {
   EmployeeRepository,
   OrganizationRepository,
   AuditRepository,
-  encryptEnvelope,
   decryptEnvelope,
+  type TenantTx,
 } from "@librehr/db";
+import {
+  discardStoredDocuments,
+  recordStoredDocuments,
+  storeEncryptedDocument,
+} from "../lib/document-storage.js";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
 import { decodeDocumentUpload } from "../lib/document-upload.js";
@@ -57,6 +62,7 @@ import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import {
   canListDocument,
   canReadDocument,
+  documentListVisibility,
   isInDocumentAudience,
 } from "../policies/documents.js";
 import type { StoragePort } from "../ports/storage.js";
@@ -153,8 +159,12 @@ export function createDocumentRoutes(
           employeeId: isCompanyWide ? undefined : folder,
           category,
           isCompanyWide,
+          // DOC-003 in the query, so documents the caller may not see are
+          // never loaded.
+          visibility: documentListVisibility(ctx),
         });
 
+        // The policy stays the authority: the query filter only narrows.
         return results.filter((doc) => canListDocument(ctx, doc));
       },
     );
@@ -256,90 +266,87 @@ export function createDocumentRoutes(
     // DOC-004: a flagged file is audited and refused before it is stored.
     await assertUploadClean(sql, user, options.malwareScanner, fileBuffer);
 
-    // Envelope encrypt file buffer (AES-256-GCM) per DOC-004
-    const encryptedPayload = encryptEnvelope(fileBuffer.toString("base64"));
-    const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${sanitizedFilename}`;
+    const tenant = { organizationId: user.organizationId, userId: user.id };
+    const requireTargets = async (tx: TenantTx) => {
+      if (data.employeeId) await requireEmployeeInTenant(tx, data.employeeId);
+      if (data.targetDepartmentId)
+        await requireDepartmentInTenant(tx, data.targetDepartmentId);
+      if (data.targetLocationId)
+        await requireLocationInTenant(tx, data.targetLocationId);
+    };
+    // Tenancy: targets are checked before the file is written, so a foreign
+    // or unknown id stores nothing.
+    await withTenant(sql, tenant, requireTargets);
 
-    const sha256Hash = crypto
-      .createHash("sha256")
-      .update(fileBuffer)
-      .digest("hex");
+    // Encrypted and stored with no transaction open: a pooled connection is
+    // not held during encryption and the storage write.
+    const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${sanitizedFilename}`;
+    const sha256Hash = await storeEncryptedDocument(
+      storagePort,
+      storageKey,
+      fileBuffer,
+    );
 
     // NOT-001 (b): only an individual upload notifies anyone. Company, department
     // and location documents notify nobody (not done in this batch).
     let outbound: OutboundNotice[] = [];
     const runCreate = () =>
-      withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          // Tenancy: targets are checked before the blob is written, so a
-          // foreign or unknown id leaves no orphaned object in storage.
-          if (data.employeeId)
-            await requireEmployeeInTenant(tx, data.employeeId);
-          if (data.targetDepartmentId)
-            await requireDepartmentInTenant(tx, data.targetDepartmentId);
-          if (data.targetLocationId)
-            await requireLocationInTenant(tx, data.targetLocationId);
+      withTenant(sql, tenant, async (tx) => {
+        // Checked again: a target may have gone while the file was stored.
+        await requireTargets(tx);
 
-          await storagePort.put(
-            storageKey,
-            Buffer.from(encryptedPayload, "utf-8"),
-            "application/octet-stream",
-          );
+        const created = await docRepo.createDocument(tx, {
+          employeeId: data.employeeId,
+          title: data.title,
+          category: data.category,
+          description: data.description,
+          audienceType: data.audienceType,
+          targetDepartmentId: data.targetDepartmentId,
+          targetLocationId: data.targetLocationId,
+          createdById: user.id,
+          filename: sanitizedFilename,
+          mimeType: upload.mimeType,
+          sizeBytes: fileBuffer.length,
+          sha256Hash,
+          storageKey,
+          idempotencyKey: idem.key,
+        });
 
-          const created = await docRepo.createDocument(tx, {
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "document.create",
+          resourceType: "document",
+          resourceId: created.id,
+          // Ids and the category only: titles and filenames are free text
+          // (they can name a person or a condition), and audit rows are read
+          // by external auditors and cannot be erased.
+          metadata: {
+            employeeId: created.employeeId,
+            category: created.category,
+          },
+        });
+
+        if (data.audienceType === "individual" && data.employeeId) {
+          outbound = await notifyDocumentEmployee(tx, {
+            organizationId: user.organizationId,
             employeeId: data.employeeId,
-            title: data.title,
-            category: data.category,
-            description: data.description,
-            audienceType: data.audienceType,
-            targetDepartmentId: data.targetDepartmentId,
-            targetLocationId: data.targetLocationId,
-            createdById: user.id,
-            filename: sanitizedFilename,
-            mimeType: upload.mimeType,
-            sizeBytes: fileBuffer.length,
-            sha256Hash,
-            storageKey,
-            idempotencyKey: idem.key,
+            appUrl: options.appUrl,
           });
+        }
 
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "document.create",
-            resourceType: "document",
-            resourceId: created.id,
-            metadata: {
-              title: created.title,
-              category: created.category,
-              filename: sanitizedFilename,
-            },
-          });
-
-          if (data.audienceType === "individual" && data.employeeId) {
-            outbound = await notifyDocumentEmployee(tx, {
-              organizationId: user.organizationId,
-              employeeId: data.employeeId,
-              appUrl: options.appUrl,
-            });
-          }
-
-          return created;
-        },
-      );
+        return created;
+      });
     let document;
     try {
       document = await runCreate();
     } catch (err) {
+      // Nothing was committed, so the stored file belongs to no document.
+      await discardStoredDocuments(storagePort, [storageKey]);
       // Two requests with one key raced: the other one's row won the unique
-      // index. Drop this request's blob and return the winner's document.
+      // index. Return the winner's document.
       if (idem.key === null || !isUniqueViolation(err)) throw err;
-      await storagePort.delete(storageKey).catch(() => undefined);
-      const winner = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        (tx) => docRepo.findByIdempotencyKey(tx, user.id, idem.key!),
+      const winner = await withTenant(sql, tenant, (tx) =>
+        docRepo.findByIdempotencyKey(tx, user.id, idem.key!),
       );
       if (!winner) throw err;
       return c.json(serializeDocument(winner), 200);
@@ -556,78 +563,82 @@ export function createDocumentRoutes(
       files.map((f) => decodeDocumentUpload(f)),
     );
 
-    const report = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const employeeTargets = await empRepo.listPayslipMatchTargets(tx);
-
-        const filenames = files.map((f) => f.filename);
-        const matchReport = rejectBulkPayslips(
-          matchBulkPayslips(filenames, employeeTargets),
-          new Map(
-            [...uploads.entries()].flatMap(([i, u]) =>
-              u.ok ? [] : [[i, u.detail] as const],
-            ),
+    const tenant = { organizationId: user.organizationId, userId: user.id };
+    const report = await withTenant(sql, tenant, async (tx) => {
+      const employeeTargets = await empRepo.listPayslipMatchTargets(tx);
+      return rejectBulkPayslips(
+        matchBulkPayslips(
+          files.map((f) => f.filename),
+          employeeTargets,
+        ),
+        new Map(
+          [...uploads.entries()].flatMap(([i, u]) =>
+            u.ok ? [] : [[i, u.detail] as const],
           ),
-        );
+        ),
+      );
+    });
+    if (dryRun) return c.json(report);
 
-        if (!dryRun) {
-          for (const [i, match] of matchReport.matches.entries()) {
-            if (match.status === "matched" && match.matchedEmployeeId) {
-              const fileObj = uploads[i];
-              if (fileObj?.ok) {
-                const buffer = fileObj.bytes;
-                const encryptedPayload = encryptEnvelope(
-                  buffer.toString("base64"),
-                );
-                // The client names the file; never let it pick the path.
-                const safeFilename = sanitizeDocumentFilename(match.filename);
-                // Each publication is a separate document, even with the same filename.
-                const storageKey = `orgs/${user.organizationId}/payslips/${match.matchedEmployeeId}/${match.periodYearMonth ?? "general"}-${crypto.randomUUID()}-${safeFilename}`;
-                await storagePort.put(
-                  storageKey,
-                  Buffer.from(encryptedPayload, "utf-8"),
-                  "application/octet-stream",
-                );
-
-                const sha256Hash = crypto
-                  .createHash("sha256")
-                  .update(buffer)
-                  .digest("hex");
-                await docRepo.createDocument(tx, {
-                  employeeId: match.matchedEmployeeId,
-                  title: `Payslip ${match.periodYearMonth ?? ""}`.trim(),
-                  category: "payslips",
-                  description: `Bulk uploaded payslip for ${match.periodYearMonth ?? "period"}`,
-                  audienceType: "individual",
-                  createdById: user.id,
-                  filename: safeFilename,
-                  mimeType: fileObj.mimeType,
-                  sizeBytes: buffer.length,
-                  sha256Hash,
-                  storageKey,
-                });
-              }
-            }
-          }
-
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "document.bulk_payslips_upload",
-            resourceType: "document",
-            resourceId: user.organizationId,
-            metadata: {
-              totalFiles: matchReport.totalFiles,
-              matchedCount: matchReport.matchedCount,
-              unmatchedCount: matchReport.unmatchedCount,
-            },
-          });
+    // Files are encrypted and stored one by one with no transaction open;
+    // their metadata is then inserted in one short transaction. If storing or
+    // inserting fails, every file stored by this request is removed.
+    const stored: Parameters<DocumentRepository["createDocument"]>[1][] = [];
+    // Filled as files are stored and read when the cleanup runs, so it
+    // covers the files stored before a failure.
+    const storedKeys: string[] = [];
+    await recordStoredDocuments(storagePort, storedKeys, async () => {
+      for (const [i, match] of report.matches.entries()) {
+        const fileObj = uploads[i];
+        if (
+          match.status !== "matched" ||
+          !match.matchedEmployeeId ||
+          !fileObj?.ok
+        ) {
+          continue;
         }
-
-        return matchReport;
-      },
-    );
+        // The client names the file; never let it pick the path.
+        const safeFilename = sanitizeDocumentFilename(match.filename);
+        // Each publication is a separate document, even with the same filename.
+        const storageKey = `orgs/${user.organizationId}/payslips/${match.matchedEmployeeId}/${match.periodYearMonth ?? "general"}-${crypto.randomUUID()}-${safeFilename}`;
+        // Listed first: a put that fails midway may still have written.
+        storedKeys.push(storageKey);
+        const sha256Hash = await storeEncryptedDocument(
+          storagePort,
+          storageKey,
+          fileObj.bytes,
+        );
+        stored.push({
+          employeeId: match.matchedEmployeeId,
+          title: `Payslip ${match.periodYearMonth ?? ""}`.trim(),
+          category: "payslips",
+          description: `Bulk uploaded payslip for ${match.periodYearMonth ?? "period"}`,
+          audienceType: "individual",
+          createdById: user.id,
+          filename: safeFilename,
+          mimeType: fileObj.mimeType,
+          sizeBytes: fileObj.bytes.length,
+          sha256Hash,
+          storageKey,
+        });
+      }
+      await withTenant(sql, tenant, async (tx) => {
+        for (const document of stored) {
+          await docRepo.createDocument(tx, document);
+        }
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "document.bulk_payslips_upload",
+          resourceType: "document",
+          resourceId: user.organizationId,
+          metadata: {
+            totalFiles: report.totalFiles,
+            matchedCount: report.matchedCount,
+            unmatchedCount: report.unmatchedCount,
+          },
+        });
+      });
+    });
 
     return c.json(report);
   });
@@ -788,7 +799,8 @@ export function createDocumentRoutes(
           action: "document_template.created",
           resourceType: "document_templates",
           resourceId: created.id,
-          metadata: { name: created.name, category: created.category },
+          // The template name is free text; the id identifies it.
+          metadata: { category: created.category },
         });
 
         return created;
@@ -889,48 +901,23 @@ export function createDocumentRoutes(
           "[N/A]",
         );
 
-        let createdDocId: string | undefined;
-
-        if (input.saveAsDocument) {
-          const docTitle =
-            input.title ??
-            `${template.name} - ${emp.firstName} ${emp.lastName}`;
-          const renderedBuffer = Buffer.from(rendered, "utf-8");
-          const encryptedPayload = encryptEnvelope(
-            renderedBuffer.toString("base64"),
-          );
-          const sanitizedName = template.name
-            .toLowerCase()
-            .replace(/[^a-z0-9_-]/g, "_");
-          const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${sanitizedName}.txt`;
-          await storagePort.put(
-            storageKey,
-            Buffer.from(encryptedPayload, "utf-8"),
-            "application/octet-stream",
-          );
-
-          const sha256 = crypto
-            .createHash("sha256")
-            .update(renderedBuffer)
-            .digest("hex");
-
-          const doc = await docRepo.createDocument(tx, {
-            employeeId: emp.id,
-            title: docTitle,
-            category: template.category,
-            audienceType: "individual",
-            createdById: user.id,
-            filename: `${sanitizedName}.txt`,
-            mimeType: "text/plain",
-            sizeBytes: renderedBuffer.length,
-            sha256Hash: sha256,
-            storageKey,
-          });
-
-          createdDocId = doc.id;
-        }
-
-        return { renderedContent: rendered, documentId: createdDocId };
+        return {
+          renderedContent: rendered,
+          // What saving needs; the file itself is stored after this
+          // transaction has ended.
+          save: input.saveAsDocument
+            ? {
+                employeeId: emp.id,
+                category: template.category,
+                title:
+                  input.title ??
+                  `${template.name} - ${emp.firstName} ${emp.lastName}`,
+                sanitizedName: template.name
+                  .toLowerCase()
+                  .replace(/[^a-z0-9_-]/g, "_"),
+              }
+            : null,
+        };
       },
     );
 
@@ -960,7 +947,42 @@ export function createDocumentRoutes(
       );
     }
 
-    return c.json(result);
+    const { renderedContent, save } = result;
+    if (!save) return c.json({ renderedContent });
+
+    // Stored with no transaction open, then recorded; a failed insert
+    // removes the stored file.
+    const renderedBuffer = Buffer.from(renderedContent, "utf-8");
+    const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}-${save.sanitizedName}.txt`;
+    const sha256Hash = await storeEncryptedDocument(
+      storagePort,
+      storageKey,
+      renderedBuffer,
+    );
+    const document = await recordStoredDocuments(
+      storagePort,
+      [storageKey],
+      () =>
+        withTenant(
+          sql,
+          { organizationId: user.organizationId, userId: user.id },
+          (tx) =>
+            docRepo.createDocument(tx, {
+              employeeId: save.employeeId,
+              title: save.title,
+              category: save.category,
+              audienceType: "individual",
+              createdById: user.id,
+              filename: `${save.sanitizedName}.txt`,
+              mimeType: "text/plain",
+              sizeBytes: renderedBuffer.length,
+              sha256Hash,
+              storageKey,
+            }),
+        ),
+    );
+
+    return c.json({ renderedContent, documentId: document.id });
   });
 
   router.delete("/documents/templates/:id", requireAuth, async (c) => {

@@ -25980,7 +25980,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date"
             },
             "required": true,
             "name": "startDate",
@@ -25989,7 +25989,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date"
             },
             "required": true,
             "name": "endDate",
@@ -30338,7 +30338,7 @@
     },
     "/v1/audit": {
       "get": {
-        "summary": "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+        "summary": "The organization's audit log, newest first (ADM-002): up to `limit` rows (default 50, at most 100) per page; send the last row's `cursor` to read older entries. `from`/`to` are calendar days in the organization's time zone. Admins and auditors only (audit.read)",
         "parameters": [
           {
             "schema": {
@@ -30369,11 +30369,38 @@
           },
           {
             "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "cursor",
             "in": "query"
           }
         ],
@@ -30424,6 +30451,9 @@
                       "createdAt": {
                         "type": "string",
                         "format": "date-time"
+                      },
+                      "cursor": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -30434,7 +30464,8 @@
                       "resourceType",
                       "resourceId",
                       "metadata",
-                      "createdAt"
+                      "createdAt",
+                      "cursor"
                     ]
                   }
                 }
@@ -30614,7 +30645,7 @@
     },
     "/v1/audit/export": {
       "get": {
-        "summary": "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
+        "summary": "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export with filter ids, dates and row count only",
         "parameters": [
           {
             "schema": {
@@ -30645,11 +30676,20 @@
           },
           {
             "schema": {
-              "type": "integer",
-              "minimum": 1
+              "type": "string",
+              "format": "date"
             },
             "required": false,
-            "name": "limit",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "to",
             "in": "query"
           }
         ],

@@ -398,7 +398,7 @@
   },
   "auditExport": {
     "title": "Registre d'auditoria",
-    "description": "Descarrega el registre d'auditoria de l'organització en CSV. Opcionalment, limita-l'a un tipus de recurs o a un recurs.",
+    "description": "Consulta el registre d'auditoria de l'organització o descarrega'l en CSV. Opcionalment, limita'l a un interval de dates, a un tipus de recurs o a un recurs. El CSV conté totes les entrades que hi coincideixen.",
     "linkTitle": "Registre d'auditoria",
     "linkDescription": "Descarrega el registre d'auditoria en CSV.",
     "download": "Descarrega el registre d'auditoria (CSV)",
@@ -406,7 +406,23 @@
     "downloadError": "No s'ha pogut descarregar el registre d'auditoria. Torna-ho a provar.",
     "resourceType": "Tipus de recurs (opcional)",
     "resourceId": "ID del recurs (opcional)",
-    "forbidden": "Només els administradors i els auditors poden descarregar el registre d'auditoria."
+    "forbidden": "Només els administradors i els auditors poden descarregar el registre d'auditoria.",
+    "from": "Des de (opcional)",
+    "to": "Fins a (opcional)",
+    "rangeError": "La data final ha de ser igual o posterior a la inicial.",
+    "show": "Mostra les entrades",
+    "listTitle": "Entrades del registre d'auditoria",
+    "columnDate": "Data",
+    "columnAction": "Acció",
+    "columnResource": "Recurs",
+    "columnActor": "ID d'usuari",
+    "noActor": "Sistema",
+    "loading": "S'estan carregant les entrades...",
+    "empty": "Cap entrada coincideix amb aquests filtres.",
+    "shown": "{count, plural, one {# entrada mostrada} other {# entrades mostrades}}",
+    "loadMore": "Carrega entrades anteriors",
+    "retry": "Torna-ho a provar",
+    "listError": "No s'ha pogut carregar el registre d'auditoria."
   },
   "settings": {
     "coverageLabel": "Presència mínima (%)",
