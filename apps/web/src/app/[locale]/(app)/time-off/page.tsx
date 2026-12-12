@@ -49,7 +49,9 @@ export default function TimeOffPage() {
   const [data, setData] = React.useState<PageData | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<"session" | "load" | null>(null);
-  const [cancelError, setCancelError] = React.useState(false);
+  const [cancelError, setCancelError] = React.useState<
+    "failed" | "started" | null
+  >(null);
   const [cancellingId, setCancellingId] = React.useState<string | null>(null);
 
   const fetchData = React.useCallback(async () => {
@@ -101,16 +103,25 @@ export default function TimeOffPage() {
   const handleCancel = async (id: string) => {
     const session = getStoredSession();
     if (!session) {
-      setCancelError(true);
+      setCancelError("failed");
       return;
     }
-    setCancelError(false);
+    setCancelError(null);
     setCancellingId(id);
     try {
       await getApiClient().cancelLeaveRequest(id);
       await fetchData();
-    } catch {
-      setCancelError(true);
+    } catch (err: unknown) {
+      // The location's business date decides, and it can be a day ahead of
+      // the viewer's around midnight: say why instead of "try again".
+      setCancelError(
+        typeof err === "object" &&
+          err !== null &&
+          "code" in err &&
+          err.code === "LEAVE_ALREADY_STARTED"
+          ? "started"
+          : "failed",
+      );
     } finally {
       setCancellingId(null);
     }
@@ -366,7 +377,9 @@ export default function TimeOffPage() {
               </div>
               {cancelError && (
                 <p role="alert" className="px-6 pt-4 text-sm text-danger">
-                  {t("cancelError")}
+                  {cancelError === "started"
+                    ? t("cancelStarted")
+                    : t("cancelError")}
                 </p>
               )}
               {data.requests.length === 0 ? (
