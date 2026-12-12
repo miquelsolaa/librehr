@@ -15,12 +15,12 @@ import {
 import { DepartmentRepository, withTenant } from "@librehr/db";
 import { businessZoneResolver } from "../lib/business-date.js";
 import { loadHeadcountSnapshots } from "../lib/headcount-source.js";
-import {
-  daysOff,
-  loadPeriodTimesheet,
-  loadReportPeriod,
-} from "../lib/report-period.js";
+import { buildPeriodTimesheets } from "@librehr/time-export";
+import { daysOff, loadReportPeriod } from "../lib/report-period.js";
 import { parseQuery } from "../lib/validate.js";
+
+/** Employees whose timesheets are loaded together. */
+const TIMESHEET_BATCH_SIZE = 250;
 
 export interface ReportSummaryOptions {
   /** REPORT_MIN_GROUP_SIZE: smallest group whose absences are shown. */
@@ -49,19 +49,34 @@ export function createSummaryHandler(sql: Sql, options: ReportSummaryOptions) {
           await loadReportPeriod(tx, period, maxEmployeeDays)
         ).filter((employee) => employee.employed);
         const zones = businessZoneResolver(c, tx);
+        // Batched like the gestoria export: the events and schedules of a
+        // batch come from two queries, not two per employee.
         const balances = [];
-        for (const employee of population) {
-          const timesheet = await loadPeriodTimesheet(
+        for (
+          let start = 0;
+          start < population.length;
+          start += TIMESHEET_BATCH_SIZE
+        ) {
+          const batch = population.slice(start, start + TIMESHEET_BATCH_SIZE);
+          const timesheets = await buildPeriodTimesheets(
             tx,
-            zones,
-            employee,
+            batch.map((employee) => ({
+              employeeId: employee.id,
+              locationId: employee.locationId,
+              employmentPeriods: employee.employmentPeriods,
+            })),
             period,
+            zones,
           );
-          balances.push(
-            timesheet.ok
-              ? periodOvertime(timesheet.days, daysOff(employee))
-              : null,
-          );
+          for (const employee of batch) {
+            const timesheet = timesheets.get(employee.id);
+            if (!timesheet) throw new Error("Missing period timesheet");
+            balances.push(
+              timesheet.ok
+                ? periodOvertime(timesheet.days, daysOff(employee))
+                : null,
+            );
+          }
         }
         const absences = summarizeAbsences(
           population.map((employee) => ({
