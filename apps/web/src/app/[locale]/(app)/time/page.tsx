@@ -1,25 +1,19 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, PageHeader, Skeleton, StatStrip } from "@librehr/ui";
-import {
-  FileText,
-  CheckCircle2,
-  Tablet,
-  Hourglass,
-  Repeat,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getStoredSession } from "@/lib/auth";
 import { ClockWidget } from "@/components/clock-widget";
 import { MonthClosureBanner } from "@/components/month-closure-banner";
 import { MonthClosurePanel } from "@/components/month-closure-panel";
 import { getApiClient } from "@/lib/api-client";
-import { formatCalendarDate, localIsoDate } from "@/lib/format";
+import { TimeBankCard } from "./time-bank-card";
+import { TimeHeaderActions } from "./time-header-actions";
+import { TimesheetCard } from "./timesheet-card";
+import { localIsoDate } from "@/lib/format";
 import type {
   PeriodTimesheetResponse,
   TimeBankSummary,
@@ -136,53 +130,7 @@ export default function TimeTrackingPage() {
       <PageHeader
         title={t("title")}
         description={t("subtitle")}
-        actions={
-          <>
-            <Button
-              asChild
-              variant="ghost"
-              className="min-h-11 max-w-full gap-2"
-            >
-              <Link href={`/${locale}/kiosk`} className="gap-2">
-                <Tablet aria-hidden="true" className="h-4 w-4" />
-                {t("kioskTitle")}
-              </Link>
-            </Button>
-
-            <Button
-              asChild
-              variant="ghost"
-              className="min-h-11 max-w-full gap-2"
-            >
-              <Link href={`/${locale}/time/shifts`} className="gap-2">
-                <Repeat aria-hidden="true" className="h-4 w-4" />
-                {t("shiftsNav")}
-              </Link>
-            </Button>
-
-            <Button
-              asChild
-              variant="ghost"
-              className="min-h-11 max-w-full gap-2"
-            >
-              <Link href={`/${locale}/time/corrections`} className="gap-2">
-                <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
-                {t("correctionsTitle")}
-              </Link>
-            </Button>
-
-            <Button
-              asChild
-              variant="outline"
-              className="min-h-11 max-w-full gap-2"
-            >
-              <Link href={`/${locale}/time/export`} className="gap-2">
-                <FileText aria-hidden="true" className="h-4 w-4" />
-                {t("exportTitle")}
-              </Link>
-            </Button>
-          </>
-        }
+        actions={<TimeHeaderActions locale={locale} />}
       />
 
       <section className="rounded-card border border-border bg-surface p-5">
@@ -293,115 +241,15 @@ export default function TimeTrackingPage() {
 
           {/* Time Bank & Compensatory Rest (TIM-012) */}
           {timeBank && (
-            <div className="rounded-card border border-border bg-surface p-6">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4 mb-4">
-                <div className="flex items-center gap-3">
-                  <Hourglass className="h-5 w-5 text-info" />
-                  <div>
-                    <h2 className="text-base font-semibold text-foreground">
-                      {t("timeBankTitle")}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      {t("timeBankSubtitle")}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {t("timeBankBalance")}:
-                  </span>
-                  <span className="rounded-full bg-info/10 px-3 py-1 tabular-nums text-sm font-bold text-info">
-                    {timeBank.currentBalanceHoursFormatted}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-lg bg-surface p-4">
-                  <span className="text-xs text-muted-foreground">
-                    {t("timeBankAccrued")}
-                  </span>
-                  <p className="mt-1 tabular-nums text-lg font-bold text-foreground">
-                    {formatMinutes(timeBank.totalAccruedMinutes)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-surface p-4">
-                  <span className="text-xs text-muted-foreground">
-                    {t("timeBankCompensated")}
-                  </span>
-                  <p className="mt-1 tabular-nums text-lg font-bold text-foreground">
-                    {formatMinutes(timeBank.totalCompensatedMinutes)}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <TimeBankCard timeBank={timeBank} formatMinutes={formatMinutes} />
           )}
 
-          {/* Timesheet Days Table */}
-          <div className="rounded-card border border-border bg-surface p-6 space-y-4">
-            <h2 className="text-base font-semibold text-foreground">
-              {t("timesheetTitle")}
-            </h2>
-
-            {loading ? (
-              <p
-                role="status"
-                className="py-12 text-center text-sm text-muted-foreground"
-              >
-                {t("loadingRecords")}
-              </p>
-            ) : !timesheet || timesheet.days.length === 0 ? (
-              <div className="py-12 text-center text-sm text-muted-foreground">
-                {t("noRecords")}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-border text-xs font-semibold uppercase text-muted-foreground">
-                    <tr>
-                      <th className="pb-3">{t("date")}</th>
-                      <th className="pb-3">{t("worked")}</th>
-                      <th className="pb-3">{t("breaks")}</th>
-                      <th className="pb-3">{t("expected")}</th>
-                      <th className="pb-3">{t("overtime")}</th>
-                      <th className="pb-3 text-right">{t("actions")}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {timesheet.days.map((d) => (
-                      <tr key={d.date} className="hover:bg-surface">
-                        <td className="py-3 font-medium text-foreground">
-                          {formatCalendarDate(d.date, locale)}
-                        </td>
-                        <td className="py-3 text-muted-foreground">
-                          {formatMinutes(d.totalWorkedMinutes)}
-                        </td>
-                        <td className="py-3 text-muted-foreground">
-                          {formatMinutes(d.totalBreakMinutes)}
-                        </td>
-                        <td className="py-3 text-muted-foreground">
-                          {d.expectedHours}h
-                        </td>
-                        <td
-                          className={`py-3 font-semibold ${d.overtimeMinutes < 0 ? "text-warning" : "text-success"}`}
-                        >
-                          {formatMinutes(d.overtimeMinutes)}
-                        </td>
-                        <td className="py-3 text-right">
-                          <Link
-                            href={`/${locale}/time/corrections?date=${d.date}`}
-                            className="text-xs font-medium text-primary hover:underline"
-                          >
-                            {t("proposeCorrection")}
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          <TimesheetCard
+            timesheet={timesheet}
+            loading={loading}
+            locale={locale}
+            formatMinutes={formatMinutes}
+          />
         </>
       )}
     </div>
