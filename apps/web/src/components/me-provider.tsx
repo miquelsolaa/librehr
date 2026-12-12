@@ -1,0 +1,72 @@
+"use client";
+
+import * as React from "react";
+import type { MeResponse } from "@librehr/contracts";
+import { getStoredSession } from "@/lib/auth";
+import { useApiQuery } from "@/lib/use-api-query";
+import type { ApiQueryError } from "@/lib/problem";
+import { AUTH_STORAGE_KEY } from "../../public/offline-clock/storage.js";
+
+export interface MeValue {
+  /** The signed-in account as the API reports it (`GET /v1/me`). */
+  data: MeResponse | undefined;
+  loading: boolean;
+  error: ApiQueryError | null;
+  /** Asks the API again, e.g. after the profile or the email changed. */
+  refresh: () => void;
+}
+
+const MeContext = React.createContext<MeValue | null>(null);
+
+/**
+ * One `GET /v1/me` for the whole app shell. The layout, the email banner and
+ * any page read the same answer through `useMe()` instead of asking again.
+ */
+export function MeProvider({ children }: { children: React.ReactNode }) {
+  const { data, loading, error, refetch } = useApiQuery(
+    "me",
+    (client) => client.getMe(),
+    // Screens show their own signed-out state; the shell must not navigate
+    // away from them.
+    { onUnauthorized: "ignore" },
+  );
+  const value = React.useMemo<MeValue>(
+    () => ({ data, loading, error, refresh: refetch }),
+    [data, loading, error, refetch],
+  );
+  return <MeContext.Provider value={value}>{children}</MeContext.Provider>;
+}
+
+export function useMe(): MeValue {
+  const value = React.useContext(MeContext);
+  if (!value) throw new Error("useMe must be used inside <MeProvider>");
+  return value;
+}
+
+function subscribeToSession(onChange: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === AUTH_STORAGE_KEY) onChange();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
+/**
+ * The account the shell renders for: the server's answer, and only while
+ * this browser holds a signed-in profile. Identity comes from the server,
+ * never from the cached profile (a stale name or role must not drive the
+ * shell), but without a profile the shell shows nobody.
+ */
+export function useShellUser(): MeResponse["user"] | undefined {
+  const { data } = useMe();
+  return useHasStoredProfile() ? data?.user : undefined;
+}
+
+/** Whether this browser holds a signed-in profile; false on the server. */
+export function useHasStoredProfile(): boolean {
+  return React.useSyncExternalStore(
+    subscribeToSession,
+    () => getStoredSession() !== null,
+    () => false,
+  );
+}
