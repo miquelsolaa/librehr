@@ -5,20 +5,8 @@ import {
   createProblemDetails,
   ListEmployeesQuerySchema,
   CreateEmployeeRequestSchema,
-  UpdateEmployeeRequestSchema,
-  TerminateEmployeeRequestSchema,
-  RevealFieldRequestSchema,
-  SelfServiceUpdateSchema,
-  CreateEmergencyContactSchema,
-  SetEmployeePinSchema,
 } from "@librehr/contracts";
-import {
-  validateSpanishId,
-  validateIban,
-  buildOrgChart,
-  hashKioskPin,
-  type OrgChartMembershipItem,
-} from "@librehr/core";
+import { validateSpanishId, validateIban } from "@librehr/core";
 import {
   withTenant,
   EmployeeRepository,
@@ -27,16 +15,8 @@ import {
   AccessRevocationRepository,
   EmployeeMembershipRepository,
   SsoRepository,
-  type TenantTx,
 } from "@librehr/db";
-import { z } from "zod";
-import {
-  ForbiddenError,
-  NotFoundError,
-  SsoBreakGlassRequiredError,
-  ValidationError,
-} from "../errors/index.js";
-import { endSecondariesInNewPrimary } from "../lib/primary-department.js";
+import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import {
   requireDepartmentInTenant,
   requireEmployeeInTenant,
@@ -44,10 +24,9 @@ import {
 } from "../lib/tenant-refs.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { businessToday } from "../lib/business-date.js";
-import { clientIp } from "../lib/client-ip.js";
 import { requireAuth } from "../middleware/auth.js";
-import { can, permissionScope } from "../policies/can.js";
-import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
+import { can } from "../policies/can.js";
+import { resolvePolicyContext } from "../policies/context.js";
 import {
   canSeeDirectory,
   employeeProfileView,
@@ -55,10 +34,15 @@ import {
   toEmployeeProfile,
 } from "../policies/employee-visibility.js";
 
-const MANAGER_NOT_FOUND = {
-  code: "MANAGER_NOT_FOUND",
-  detail: "Manager not found",
-};
+import {
+  MANAGER_NOT_FOUND,
+  type EmployeeRoutesContext,
+} from "./employees-context.js";
+import { registerEmergencyContactRoutes } from "./employees-emergency-contacts.js";
+import { registerUpdateRoute } from "./employees-update.js";
+import { registerLifecycleRoutes } from "./employees-lifecycle.js";
+import { registerOrgChartRoutes } from "./employees-org-chart.js";
+import { registerSelfServiceRoutes } from "./employees-self-service.js";
 
 export interface EmployeeRouteOptions {
   /** TRUST_PROXY: hops whose X-Forwarded-For entries are believed. */
@@ -77,6 +61,16 @@ export function createEmployeeRoutes(
   const accessRevocationRepo = new AccessRevocationRepository();
   const membershipRepo = new EmployeeMembershipRepository();
   const ssoRepo = new SsoRepository();
+  const ctx: EmployeeRoutesContext = {
+    sql,
+    trustProxy,
+    employeeRepo,
+    auditRepo,
+    emergencyRepo,
+    accessRevocationRepo,
+    membershipRepo,
+    ssoRepo,
+  };
 
   // EMP-001 directory: visible to anyone holding employee.read at any scope,
   // limited to directory fields whatever the caller's scope.
@@ -223,47 +217,7 @@ export function createEmployeeRoutes(
     return c.json(toEmployeeProfile(created, "full"), 201);
   });
 
-  // Org Chart endpoint (ORG-004) - supports /people/org-chart and /employees/org-chart
-  const handleOrgChart = async (c: import("hono").Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-
-    // Org chart nodes carry directory fields only, so it follows the
-    // directory rule (EMP-001).
-    const orgChart = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (!canSeeDirectory(await resolvePolicyContext(c, tx))) {
-          throw new ForbiddenError({
-            detail: "You do not have permission to view the org chart",
-          });
-        }
-        const flatItems = await employeeRepo.findOrgChartItems(tx);
-        // ORG-007: secondary memberships active today, as dotted lines.
-        const memberships = await membershipRepo.listActiveForOrgChart(
-          tx,
-          await businessToday(c, tx),
-        );
-        const byEmployee = new Map<string, OrgChartMembershipItem[]>();
-        for (const { employeeId, ...membership } of memberships) {
-          const list = byEmployee.get(employeeId) ?? [];
-          list.push(membership);
-          byEmployee.set(employeeId, list);
-        }
-        return buildOrgChart(
-          flatItems.map((item) => ({
-            ...item,
-            secondaryMemberships: byEmployee.get(item.id) ?? [],
-          })),
-        );
-      },
-    );
-
-    return c.json(orgChart);
-  };
-
-  router.get("/employees/org-chart", requireAuth, handleOrgChart);
-  router.get("/people/org-chart", requireAuth, handleOrgChart);
+  registerOrgChartRoutes(router, ctx);
 
   // EMP-004: field-level visibility by relationship; never ciphertext.
   router.get("/employees/:id", requireAuth, async (c) => {
@@ -294,522 +248,11 @@ export function createEmployeeRoutes(
     return c.json(profile);
   });
 
-  router.patch("/employees/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const { id } = parseParams(c, IdParamSchema, {
-      detail: "Employee not found",
-    });
+  registerUpdateRoute(router, ctx);
 
-    const allowed = can(
-      {
-        userId: user.id,
-        organizationId: user.organizationId,
-        role: user.role,
-      },
-      "employee.write",
-      {
-        organizationId: user.organizationId,
-        employeeId: id,
-      },
-    );
-
-    if (!allowed) {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to modify this employee",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    const data = await parseJsonBody(c, UpdateEmployeeRequestSchema, {
-      code: "VALIDATION_FAILED",
-    });
-
-    if (data.nationalId && !validateSpanishId(data.nationalId).valid) {
-      const problem = createProblemDetails({
-        status: 422,
-        title: "Unprocessable Entity",
-        detail: "Invalid Spanish DNI/NIE",
-        code: "INVALID_NATIONAL_ID",
-      });
-      return c.json(problem, 422, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (data.iban && !validateIban(data.iban).valid) {
-      const problem = createProblemDetails({
-        status: 422,
-        title: "Unprocessable Entity",
-        detail: "Invalid IBAN",
-        code: "INVALID_IBAN",
-      });
-      return c.json(problem, 422, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (data.managerId === id)
-      throw new ValidationError({
-        status: 422,
-        code: "SELF_MANAGER",
-        detail: "An employee cannot be their own manager",
-      });
-
-    const updated = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const current = await employeeRepo.findById(tx, id);
-        if (!current) {
-          throw new NotFoundError({ detail: "Employee not found" });
-        }
-        // Only a changed reference is checked, so a record is never locked
-        // out of edits by a value it already holds.
-        if (data.managerId && data.managerId !== current.managerId)
-          await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
-        if (data.locationId && data.locationId !== current.locationId)
-          await requireLocationInTenant(tx, data.locationId);
-        // ADR 0008 decision 13: employees stored without a primary
-        // department are tolerated until edited; an edit must supply one.
-        if (data.departmentId === undefined && current.departmentId === null)
-          throw new ValidationError({
-            status: 422,
-            code: "PRIMARY_DEPARTMENT_REQUIRED",
-            detail: "Choose a primary department for this employee",
-          });
-        if (
-          data.departmentId !== undefined &&
-          data.departmentId !== current.departmentId
-        ) {
-          await requireDepartmentInTenant(tx, data.departmentId);
-          await endSecondariesInNewPrimary(c, tx, {
-            employeeId: id,
-            departmentId: data.departmentId,
-            actorId: user.id,
-          });
-        }
-        const result = await employeeRepo.update(tx, id, data);
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.update",
-          resourceType: "employee",
-          resourceId: id,
-        });
-        return result;
-      },
-    );
-
-    return c.json(toEmployeeProfile(updated, "full"));
-  });
-
-  router.post("/employees/:id/terminate", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const { id } = parseParams(c, IdParamSchema, {
-      detail: "Employee not found",
-    });
-
-    const allowed = can(
-      {
-        userId: user.id,
-        organizationId: user.organizationId,
-        role: user.role,
-      },
-      "employee.write",
-      {
-        organizationId: user.organizationId,
-        employeeId: id,
-      },
-    );
-
-    if (!allowed) {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to terminate this employee",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    const input = await parseJsonBody(c, TerminateEmployeeRequestSchema, {
-      code: "VALIDATION_FAILED",
-    });
-
-    const terminated = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const target = await employeeRepo.findById(tx, id);
-        if (!target) {
-          throw new NotFoundError({ detail: "Employee not found" });
-        }
-        // AUTH-004: an organization that requires SSO keeps at least one
-        // break-glass admin, whatever the termination date.
-        if (
-          target.userId &&
-          (await ssoRepo.isLastBreakGlassAdmin(tx, target.userId))
-        ) {
-          throw new SsoBreakGlassRequiredError();
-        }
-        const result = await employeeRepo.terminate(tx, id, input);
-        // EMP-007: when the date is today or past (org time zone) the user's
-        // sessions and tokens in this org go now; a future date is enforced
-        // by the identity lookups once it arrives.
-        const access = await accessRevocationRepo.revokeIfTerminated(tx, id);
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.terminate",
-          resourceType: "employee",
-          resourceId: id,
-          metadata: {
-            reason: input.terminationReason,
-            date: input.terminationDate,
-            accessRevoked: access.revoked,
-            sessionsRevoked: access.sessions,
-            tokensRevoked: access.tokens,
-          },
-        });
-        return result;
-      },
-    );
-
-    return c.json(toEmployeeProfile(terminated, "full"));
-  });
-
-  router.post("/employees/:id/reveal", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const { id } = parseParams(c, IdParamSchema, {
-      detail: "Employee not found",
-    });
-
-    const allowed = can(
-      {
-        userId: user.id,
-        organizationId: user.organizationId,
-        role: user.role,
-      },
-      "employee.read_sensitive",
-      {
-        organizationId: user.organizationId,
-        employeeId: id,
-      },
-    );
-
-    if (!allowed) {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to reveal sensitive employee data",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    const input = await parseJsonBody(c, RevealFieldRequestSchema, {
-      code: "VALIDATION_FAILED",
-    });
-
-    const field = input.field;
-
-    const value = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (!(await employeeRepo.findById(tx, id))) {
-          throw new NotFoundError({ detail: "Employee not found" });
-        }
-        const revealed = await employeeRepo.revealSensitiveField(tx, id, field);
-
-        // Immutable audit log recording who revealed the sensitive field
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.reveal_sensitive",
-          resourceType: "employee",
-          resourceId: id,
-          metadata: {
-            field,
-            // Resolved like rate limiting: a client-supplied
-            // X-Forwarded-For is only believed through trusted proxies.
-            ip: clientIp(c, trustProxy),
-          },
-        });
-
-        return revealed;
-      },
-    );
-
-    return c.json({ field, value });
-  });
-
-  // Emergency contacts (EMP-002) are personal data: the employee themselves
-  // and organization-scoped HR/admin only, not managers or colleagues.
-  const requireContactAccess = async (
-    c: import("hono").Context,
-    tx: TenantTx,
-    employeeId: string,
-    permission: "employee.read" | "employee.write",
-  ) => {
-    const ctx = await resolvePolicyContext(c, tx);
-    const emp = await employeeRepo.findById(tx, employeeId);
-    if (!emp) throw new NotFoundError({ detail: "Employee not found" });
-    const isSelf = ctx.employeeId === emp.id;
-    const isHr =
-      permissionScope(ctx, permission) === "organization" &&
-      canOnEmployee(ctx, permission, emp);
-    if (!isSelf && !isHr) {
-      throw new ForbiddenError({
-        detail: "You can only manage your own emergency contacts",
-      });
-    }
-  };
-
-  router.get("/people/:id/emergency-contacts", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const { id: employeeId } = parseParams(c, IdParamSchema, {
-      detail: "Employee not found",
-    });
-
-    const contacts = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireContactAccess(c, tx, employeeId, "employee.read");
-        return emergencyRepo.findByEmployeeId(tx, employeeId);
-      },
-    );
-
-    return c.json(contacts);
-  });
-
-  router.post("/people/:id/emergency-contacts", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const { id: employeeId } = parseParams(c, IdParamSchema, {
-      detail: "Employee not found",
-    });
-
-    const input = await parseJsonBody(c, CreateEmergencyContactSchema, {
-      code: "VALIDATION_FAILED",
-    });
-
-    const contact = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireContactAccess(c, tx, employeeId, "employee.write");
-        const created = await emergencyRepo.create(tx, {
-          employeeId,
-          ...input,
-        });
-
-        // Ids only: the contact's name is third-party personal data.
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.emergency_contact_created",
-          resourceType: "emergency_contact",
-          resourceId: created.id,
-          metadata: { employeeId },
-        });
-
-        return created;
-      },
-    );
-
-    return c.json(contact, 201);
-  });
-
-  router.delete(
-    "/people/:id/emergency-contacts/:contactId",
-    requireAuth,
-    async (c) => {
-      const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-      const { id: employeeId, contactId } = parseParams(
-        c,
-        z.object({ id: z.guid(), contactId: z.guid() }),
-        { detail: "Emergency contact not found" },
-      );
-
-      await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          await requireContactAccess(c, tx, employeeId, "employee.write");
-          const existing = await emergencyRepo.findById(tx, contactId);
-          if (!existing || existing.employeeId !== employeeId) {
-            throw new NotFoundError({ detail: "Emergency contact not found" });
-          }
-          await emergencyRepo.delete(tx, contactId);
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "employee.emergency_contact_deleted",
-            resourceType: "emergency_contact",
-            resourceId: contactId,
-          });
-        },
-      );
-
-      return c.json({ success: true });
-    },
-  );
-
-  // Self-Service Profile Update (EMP-005)
-  router.patch("/people/:id/self-service", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const { id: employeeId } = parseParams(c, IdParamSchema, {
-      detail: "Employee not found",
-    });
-
-    const input = await parseJsonBody(c, SelfServiceUpdateSchema, {
-      code: "VALIDATION_FAILED",
-    });
-
-    const updated = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const current = await employeeRepo.findById(tx, employeeId);
-        if (!current) return null;
-
-        // Verify that the user is editing their own employee profile or is HR/Admin
-        const isSelf = current.userId === user.id;
-        const isAdminOrHr = canOnEmployee(
-          await resolvePolicyContext(c, tx),
-          "employee.write",
-          current,
-        );
-
-        if (!isSelf && !isAdminOrHr) {
-          return "FORBIDDEN";
-        }
-
-        const res = await employeeRepo.updateSelfService(tx, employeeId, input);
-
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.self_service_update",
-          resourceType: "employee",
-          resourceId: employeeId,
-          // Field names only: the values are contact data (PII).
-          metadata: {
-            fields: Object.keys(input),
-            isSelf,
-          },
-        });
-
-        return res;
-      },
-    );
-
-    if (updated === "FORBIDDEN") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You can only update your own employee profile",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (!updated) {
-      const problem = createProblemDetails({
-        status: 404,
-        title: "Not Found",
-        detail: "Employee not found",
-        code: "NOT_FOUND",
-      });
-      return c.json(problem, 404, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    return c.json(toEmployeeProfile(updated, "full"));
-  });
-
-  // TIM-010: Set or update employee Kiosk PIN
-  router.patch("/people/:id/pin", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const { id: employeeId } = parseParams(c, IdParamSchema, {
-      detail: "Employee not found",
-    });
-    const input = await parseJsonBody(c, SetEmployeePinSchema, {
-      code: "VALIDATION_FAILED",
-    });
-
-    // scrypt is deliberately slow: hash before opening the transaction.
-    const pinHash = await hashKioskPin(input.pin);
-
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const emp = await employeeRepo.findById(tx, employeeId);
-        if (!emp) return null;
-
-        // TIM-010: the PIN is a clock-in credential, so besides the employee
-        // only someone who may edit their record sets it (ADM-001).
-        const isSelf = emp.userId === user.id;
-        if (
-          !isSelf &&
-          !canOnEmployee(
-            await resolvePolicyContext(c, tx),
-            "employee.write",
-            emp,
-          )
-        ) {
-          return "FORBIDDEN";
-        }
-
-        // TIM-010: the badge is not touched here; HR/admin assign it via
-        // PUT /people/:id/badge (employee-badge.ts).
-        await employeeRepo.setKioskPin(tx, employeeId, pinHash, null);
-
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.kiosk_pin_updated",
-          resourceType: "employee",
-          resourceId: employeeId,
-        });
-
-        return { success: true };
-      },
-    );
-
-    if (result === "FORBIDDEN") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to change this PIN",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (!result) {
-      const problem = createProblemDetails({
-        status: 404,
-        title: "Not Found",
-        detail: "Employee not found",
-        code: "NOT_FOUND",
-      });
-      return c.json(problem, 404, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    return c.json(result);
-  });
+  registerLifecycleRoutes(router, ctx);
+  registerEmergencyContactRoutes(router, ctx);
+  registerSelfServiceRoutes(router, ctx);
 
   return router;
 }
