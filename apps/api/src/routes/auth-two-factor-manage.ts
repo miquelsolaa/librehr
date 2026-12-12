@@ -12,7 +12,7 @@ import {
   generateRecoveryCodes,
   matchTotpStep,
 } from "@librehr/core";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import type { AuthSession } from "../ports/auth.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConflictError, SsoBreakGlassRequiredError } from "../errors/index.js";
@@ -20,6 +20,7 @@ import { parseJsonBody } from "../lib/validate.js";
 import type { AuthRoutesContext } from "./auth-context.js";
 import { currentUser, invalidCode } from "./auth-support.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerTwoFactorManageRoutes(
   router: Hono,
   ctx: AuthRoutesContext,
@@ -104,57 +105,51 @@ export function registerTwoFactorManageRoutes(
     // Promotion, revocation and the audit entries share one transaction: if
     // any step fails, 2FA stays off and every session and token still works,
     // and once it commits none of the revoked credentials do.
-    const currentToken = (
-      (c.get as (key: string) => unknown)("session") as AuthSession | undefined
-    )?.token;
-    const revokedTokens = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // Promotes exactly the setup that was verified, only if it is still
-        // pending: a concurrent setup or enable makes this a conflict.
-        // The confirming code's step counts as used, so it cannot also
-        // satisfy the next sign-in or the disable endpoint.
-        if (
-          !(await userRepo.promotePendingTwoFactor(
-            tx,
-            user.id,
-            pending.setupId,
-            step,
-          ))
-        ) {
-          throw alreadyEnabled();
-        }
-        const revokedSessions = await userRepo.revokeOtherSessions(
+    const currentToken = (c.get("session") as AuthSession | undefined)?.token;
+    const revokedTokens = await withUserTenant(sql, user, async (tx) => {
+      // Promotes exactly the setup that was verified, only if it is still
+      // pending: a concurrent setup or enable makes this a conflict.
+      // The confirming code's step counts as used, so it cannot also
+      // satisfy the next sign-in or the disable endpoint.
+      if (
+        !(await userRepo.promotePendingTwoFactor(
           tx,
           user.id,
-          currentToken,
-        );
-        // Cross-organization delete through the SECURITY DEFINER function of
-        // migration 0039; each token is audited in its own organization.
-        const revoked = await tokenRepo.revokeAllForUser(tx, user.id);
-        for (const token of revoked) {
-          await auditRepo.logInOrganization(tx, token.organizationId, {
-            actorId: user.id,
-            action: "token.revoke",
-            resourceType: "personal_access_token",
-            resourceId: token.id,
-            metadata: { reason: "2fa_enabled" },
-          });
-        }
-        await auditRepo.log(tx, {
+          pending.setupId,
+          step,
+        ))
+      ) {
+        throw alreadyEnabled();
+      }
+      const revokedSessions = await userRepo.revokeOtherSessions(
+        tx,
+        user.id,
+        currentToken,
+      );
+      // Cross-organization delete through the SECURITY DEFINER function of
+      // migration 0039; each token is audited in its own organization.
+      const revoked = await tokenRepo.revokeAllForUser(tx, user.id);
+      for (const token of revoked) {
+        await auditRepo.logInOrganization(tx, token.organizationId, {
           actorId: user.id,
-          action: "auth.2fa.enable",
-          resourceType: "user",
-          resourceId: user.id,
-          metadata: {
-            revokedSessions,
-            revokedTokens: revoked.length,
-          },
+          action: "token.revoke",
+          resourceType: "personal_access_token",
+          resourceId: token.id,
+          metadata: { reason: "2fa_enabled" },
         });
-        return revoked.length;
-      },
-    );
+      }
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "auth.2fa.enable",
+        resourceType: "user",
+        resourceId: user.id,
+        metadata: {
+          revokedSessions,
+          revokedTokens: revoked.length,
+        },
+      });
+      return revoked.length;
+    });
 
     const response: TwoFactorEnableResponse = { success: true, revokedTokens };
     return c.json(response);
@@ -191,29 +186,24 @@ export function registerTwoFactorManageRoutes(
     // The check locks the user's organization rows, so it runs in the same
     // transaction as the change: two admins disabling 2FA at once are
     // serialized and the second one re-checks (#219).
-    const session = (c.get as (key: string) => unknown)("session") as
-      AuthSession | undefined;
-    await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (
-          session &&
-          (await identityRepo.isLastBreakGlassAdmin(tx, session.token))
-        ) {
-          throw new SsoBreakGlassRequiredError();
-        }
-        if (!(await userRepo.disableTwoFactor(tx, user.id, verifiedSecret))) {
-          throw invalidCode();
-        }
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "auth.2fa.disable",
-          resourceType: "user",
-          resourceId: user.id,
-        });
-      },
-    );
+    const session = c.get("session") as AuthSession | undefined;
+    await withUserTenant(sql, user, async (tx) => {
+      if (
+        session &&
+        (await identityRepo.isLastBreakGlassAdmin(tx, session.token))
+      ) {
+        throw new SsoBreakGlassRequiredError();
+      }
+      if (!(await userRepo.disableTwoFactor(tx, user.id, verifiedSecret))) {
+        throw invalidCode();
+      }
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "auth.2fa.disable",
+        resourceType: "user",
+        resourceId: user.id,
+      });
+    });
 
     return c.json({ success: true });
   });

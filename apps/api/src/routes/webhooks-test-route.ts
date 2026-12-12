@@ -1,7 +1,7 @@
 // POST /webhooks/:id/test: split from webhooks.ts to keep files small.
 import type { Hono } from "hono";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import { createProblemDetails } from "@librehr/contracts";
+import {} from "@librehr/db";
 import { signWebhookPayload } from "@librehr/core";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -9,11 +9,12 @@ import { can } from "../policies/can.js";
 import { resolveOutboundTarget } from "../lib/outbound-url.js";
 import type { WebhookRouteDeps } from "./webhooks-deps.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerWebhookTestRoute(router: Hono, deps: WebhookRouteDeps) {
   const { sql, urlPolicy, send, testLimit, webhookRepo } = deps;
   // 5. POST /webhooks/:id/test - Send test ping to webhook URL
   router.post("/webhooks/:id/test", requireAuth, testLimit, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: webhookId } = parseParams(c, IdParamSchema, {
       detail: "Webhook subscription not found",
       code: "WEBHOOK_NOT_FOUND",
@@ -41,13 +42,9 @@ export function registerWebhookTestRoute(router: Hono, deps: WebhookRouteDeps) {
       );
     }
 
-    const webhook = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return webhookRepo.getById(tx, webhookId);
-      },
-    );
+    const webhook = await withUserTenant(sql, user, async (tx) => {
+      return webhookRepo.getById(tx, webhookId);
+    });
 
     if (!webhook) {
       return c.json(
@@ -125,13 +122,9 @@ export function registerWebhookTestRoute(router: Hono, deps: WebhookRouteDeps) {
     }
 
     // Record delivery status in database
-    await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await webhookRepo.updateDeliveryStatus(tx, webhook.id, statusCode);
-      },
-    );
+    await withUserTenant(sql, user, async (tx) => {
+      await webhookRepo.updateDeliveryStatus(tx, webhook.id, statusCode);
+    });
 
     return c.json({
       success,

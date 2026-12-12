@@ -1,13 +1,11 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type TimeExportJob,
   OFFICIAL_EXPORT_ASYNC_MAX_EMPLOYEE_DAYS,
   TimeExportJobRequestSchema,
 } from "@librehr/contracts";
 import {
-  withTenant,
   AuditRepository,
   TimeExportRepository,
   type TenantTx,
@@ -32,6 +30,7 @@ import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { logger } from "../middleware/logger.js";
 
 /** Queued or running exports one organization may have at once. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export const MAX_ACTIVE_EXPORTS_PER_ORGANIZATION = 3;
 /** How many of the caller's exports the list returns. */
 const LIST_LIMIT = 20;
@@ -47,8 +46,7 @@ export interface TimeExportJobRouteOptions {
   rateLimit?: { windowMs: number; max: number } | undefined;
 }
 
-const currentUser = (c: { get: unknown }) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -119,62 +117,56 @@ export function createTimeExportJobRoutes(
   router.post("/time/exports", requireAuth, limit, async (c) => {
     const user = currentUser(c);
     const body = await parseJsonBody(c, TimeExportJobRequestSchema);
-    const job = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (!(await mayExport(c, tx))) {
-          throw new ForbiddenError({
-            detail:
-              "Exporting the whole organization requires organization-wide access to time records",
-          });
-        }
-        const { employeeDays } = await organizationExportSubjects(tx, {
-          startDate: body.startDate,
-          endDate: body.endDate,
+    const job = await withUserTenant(sql, user, async (tx) => {
+      if (!(await mayExport(c, tx))) {
+        throw new ForbiddenError({
+          detail:
+            "Exporting the whole organization requires organization-wide access to time records",
         });
-        if (employeeDays === 0) {
-          throw new AppError({
-            status: 422,
-            title: "Export Empty",
-            code: "EXPORT_EMPTY",
-            detail: "No employee is employed during the requested period.",
-          });
-        }
-        if (employeeDays > asyncMaxEmployeeDays) {
-          throw new AppError({
-            status: 422,
-            title: "Export Too Large",
-            code: "EXPORT_TOO_LARGE",
-            detail: `A background organization export can cover at most ${asyncMaxEmployeeDays} employee-days (employees × days of the period). Request a shorter period.`,
-          });
-        }
-        // Serialize the count and the insert per organization; the
-        // per-requester limit is a unique index.
-        await repo.lockOrganization(tx);
-        const inProgress = () =>
-          new ConflictError({
-            code: "EXPORT_IN_PROGRESS",
-            detail:
-              "Wait for the background exports in progress to finish before requesting another.",
-          });
-        if (
-          (await repo.countActive(tx)) >= MAX_ACTIVE_EXPORTS_PER_ORGANIZATION
-        ) {
-          throw inProgress();
-        }
-        const row = await repo.create(tx, {
-          requestedBy: user.id,
-          format: body.format,
-          locale: body.locale,
-          periodStart: body.startDate,
-          periodEnd: body.endDate,
-          employeeDays,
+      }
+      const { employeeDays } = await organizationExportSubjects(tx, {
+        startDate: body.startDate,
+        endDate: body.endDate,
+      });
+      if (employeeDays === 0) {
+        throw new AppError({
+          status: 422,
+          title: "Export Empty",
+          code: "EXPORT_EMPTY",
+          detail: "No employee is employed during the requested period.",
         });
-        if (!row) throw inProgress();
-        return toJob(row);
-      },
-    );
+      }
+      if (employeeDays > asyncMaxEmployeeDays) {
+        throw new AppError({
+          status: 422,
+          title: "Export Too Large",
+          code: "EXPORT_TOO_LARGE",
+          detail: `A background organization export can cover at most ${asyncMaxEmployeeDays} employee-days (employees × days of the period). Request a shorter period.`,
+        });
+      }
+      // Serialize the count and the insert per organization; the
+      // per-requester limit is a unique index.
+      await repo.lockOrganization(tx);
+      const inProgress = () =>
+        new ConflictError({
+          code: "EXPORT_IN_PROGRESS",
+          detail:
+            "Wait for the background exports in progress to finish before requesting another.",
+        });
+      if ((await repo.countActive(tx)) >= MAX_ACTIVE_EXPORTS_PER_ORGANIZATION) {
+        throw inProgress();
+      }
+      const row = await repo.create(tx, {
+        requestedBy: user.id,
+        format: body.format,
+        locale: body.locale,
+        periodStart: body.startDate,
+        periodEnd: body.endDate,
+        employeeDays,
+      });
+      if (!row) throw inProgress();
+      return toJob(row);
+    });
     return c.json(job, 202, {
       Location: `/v1/time/exports/${job.exportId}`,
     });
@@ -182,20 +174,16 @@ export function createTimeExportJobRoutes(
 
   router.get("/time/exports", requireAuth, limit, async (c) => {
     const user = currentUser(c);
-    const items = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (!(await mayExport(c, tx))) {
-          throw new ForbiddenError({
-            detail:
-              "Background exports require organization-wide access to time records",
-          });
-        }
-        const rows = await repo.listForRequester(tx, user.id, LIST_LIMIT);
-        return rows.map(toJob);
-      },
-    );
+    const items = await withUserTenant(sql, user, async (tx) => {
+      if (!(await mayExport(c, tx))) {
+        throw new ForbiddenError({
+          detail:
+            "Background exports require organization-wide access to time records",
+        });
+      }
+      const rows = await repo.listForRequester(tx, user.id, LIST_LIMIT);
+      return rows.map(toJob);
+    });
     return c.json({ items }, 200, { "Cache-Control": "no-store" });
   });
 
@@ -214,10 +202,8 @@ export function createTimeExportJobRoutes(
   router.get("/time/exports/:id", requireAuth, limit, async (c) => {
     const user = currentUser(c);
     const { id } = parseParams(c, IdParamSchema, { code: "EXPORT_NOT_FOUND" });
-    const job = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => toJob(await findOwn(c, tx, id)),
+    const job = await withUserTenant(sql, user, async (tx) =>
+      toJob(await findOwn(c, tx, id)),
     );
     return c.json(job, 200, { "Cache-Control": "no-store" });
   });
@@ -226,56 +212,52 @@ export function createTimeExportJobRoutes(
     const user = currentUser(c);
     const { id } = parseParams(c, IdParamSchema, { code: "EXPORT_NOT_FOUND" });
     const now = new Date();
-    const file = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const row = await findOwn(c, tx, id);
-        const expired = () =>
-          new AppError({
-            status: 410,
-            title: "Gone",
-            code: "EXPORT_EXPIRED",
-            detail:
-              "The export file has expired and was deleted. Request a new export.",
-          });
-        if (
-          row.status === "expired" ||
-          (row.status === "ready" &&
-            row.expiresAt !== null &&
-            row.expiresAt.getTime() <= now.getTime())
-        ) {
-          throw expired();
-        }
-        if (row.status !== "ready" || row.contentHash === null) {
-          throw new ConflictError({
-            code: "EXPORT_NOT_READY",
-            detail: "The export is not ready to download.",
-          });
-        }
-        // The bytes live in time_export_files, read under the same RLS
-        // context and requester check as the row (ADR 0009).
-        const bytes = await repo.readFile(tx, row.id, user.id, now);
-        if (!bytes) {
-          // Ready but no stored bytes: removed outside the application.
-          logger.error({
-            msg: "time export file missing",
-            requirement: "TIM-006",
-            exportId: row.id,
-          });
-          throw expired();
-        }
-        // TIM-008 access logging: every download, ids only.
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "time.export.download",
-          resourceType: "time_export",
-          resourceId: row.id,
-          metadata: { format: row.format, contentHash: row.contentHash },
+    const file = await withUserTenant(sql, user, async (tx) => {
+      const row = await findOwn(c, tx, id);
+      const expired = () =>
+        new AppError({
+          status: 410,
+          title: "Gone",
+          code: "EXPORT_EXPIRED",
+          detail:
+            "The export file has expired and was deleted. Request a new export.",
         });
-        return { row, bytes, contentHash: row.contentHash };
-      },
-    );
+      if (
+        row.status === "expired" ||
+        (row.status === "ready" &&
+          row.expiresAt !== null &&
+          row.expiresAt.getTime() <= now.getTime())
+      ) {
+        throw expired();
+      }
+      if (row.status !== "ready" || row.contentHash === null) {
+        throw new ConflictError({
+          code: "EXPORT_NOT_READY",
+          detail: "The export is not ready to download.",
+        });
+      }
+      // The bytes live in time_export_files, read under the same RLS
+      // context and requester check as the row (ADR 0009).
+      const bytes = await repo.readFile(tx, row.id, user.id, now);
+      if (!bytes) {
+        // Ready but no stored bytes: removed outside the application.
+        logger.error({
+          msg: "time export file missing",
+          requirement: "TIM-006",
+          exportId: row.id,
+        });
+        throw expired();
+      }
+      // TIM-008 access logging: every download, ids only.
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "time.export.download",
+        resourceType: "time_export",
+        resourceId: row.id,
+        metadata: { format: row.format, contentHash: row.contentHash },
+      });
+      return { row, bytes, contentHash: row.contentHash };
+    });
 
     const { row, bytes } = file;
     const headers = {

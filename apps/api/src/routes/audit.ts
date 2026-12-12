@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   encodeAuditCursor,
   ExportAuditLogQuerySchema,
@@ -21,6 +20,7 @@ import { every } from "hono/combine";
 import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import { can } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export interface AuditRouteOptions {
   rateLimitStore: RateLimitStore;
   trustProxy?: number | undefined;
@@ -86,7 +86,7 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
   );
 
   router.get("/audit", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -111,13 +111,9 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
 
     const { cursor, ...filters } = parseQuery(c, ListAuditLogQuerySchema);
 
-    const logs = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return auditRepo.list(tx, { ...filters, before: cursor });
-      },
-    );
+    const logs = await withUserTenant(sql, user, async (tx) => {
+      return auditRepo.list(tx, { ...filters, before: cursor });
+    });
 
     // Each row carries the cursor that continues after it, so a client pages
     // by sending back the last row's cursor until a page comes back short.
@@ -132,7 +128,7 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
   // ADM-002: every entry the filters of GET /audit match, as CSV. The export
   // is audited with its filter ids, dates and row count only, never the rows.
   router.get("/audit/export", exportAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const allowed = can(
       {
         userId: user.id,

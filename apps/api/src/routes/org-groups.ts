@@ -8,7 +8,6 @@ import {
   UpdateOrgGroupRequestSchema,
 } from "@librehr/contracts";
 import {
-  withTenant,
   AuditRepository,
   DepartmentRepository,
   OrgGroupRepository,
@@ -33,12 +32,12 @@ import {
 } from "../lib/validate.js";
 import { mapPgErrors, PG_UNIQUE_VIOLATION } from "../lib/pg-errors.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const repo = new OrgGroupRepository();
 const audit = new AuditRepository();
 const departments = new DepartmentRepository();
 
-const currentUser = (c: Context) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 const nameTaken = () =>
   new ConflictError({
@@ -128,17 +127,13 @@ export function createOrgGroupRoutes(sql: Sql) {
     work: (tx: TenantTx, user: AuthUser) => Promise<T>,
   ) => {
     const user = currentUser(c);
-    return withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (!permissionScope(await resolvePolicyContext(c, tx), permission))
-          throw new ForbiddenError({
-            detail: "You do not have permission to manage groups",
-          });
-        return work(tx, user);
-      },
-    );
+    return withUserTenant(sql, user, async (tx) => {
+      if (!permissionScope(await resolvePolicyContext(c, tx), permission))
+        throw new ForbiddenError({
+          detail: "You do not have permission to manage groups",
+        });
+      return work(tx, user);
+    });
   };
 
   router.get("/org/groups", requireAuth, async (c) => {

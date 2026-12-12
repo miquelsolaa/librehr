@@ -2,12 +2,11 @@ import { Hono } from "hono";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateDepartmentRequestSchema,
   DepartmentCoverageSchema,
 } from "@librehr/contracts";
-import { withTenant, DepartmentRepository, AuditRepository } from "@librehr/db";
+import { DepartmentRepository, AuditRepository } from "@librehr/db";
 import {
   requireDepartmentInTenant,
   requireEmployeeInTenant,
@@ -16,27 +15,24 @@ import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createDepartmentRoutes(sql: Sql) {
   const router = new Hono();
   const departmentRepo = new DepartmentRepository();
   const auditRepo = new AuditRepository();
 
   router.get("/org/departments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
-    const list = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return departmentRepo.findMany(tx);
-      },
-    );
+    const list = await withUserTenant(sql, user, async (tx) => {
+      return departmentRepo.findMany(tx);
+    });
 
     return c.json(list);
   });
 
   router.post("/org/departments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -63,22 +59,18 @@ export function createDepartmentRoutes(sql: Sql) {
       code: "VALIDATION_FAILED",
     });
 
-    const created = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (input.parentId) await requireDepartmentInTenant(tx, input.parentId);
-        if (input.leadEmployeeId)
-          await requireEmployeeInTenant(tx, input.leadEmployeeId);
-        return departmentRepo.create(tx, input);
-      },
-    );
+    const created = await withUserTenant(sql, user, async (tx) => {
+      if (input.parentId) await requireDepartmentInTenant(tx, input.parentId);
+      if (input.leadEmployeeId)
+        await requireEmployeeInTenant(tx, input.leadEmployeeId);
+      return departmentRepo.create(tx, input);
+    });
 
     return c.json(created, 201);
   });
 
   router.put("/org/departments/:id/coverage", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {
@@ -117,26 +109,22 @@ export function createDepartmentRoutes(sql: Sql) {
       code: "VALIDATION_FAILED",
       detail: "Invalid department coverage",
     });
-    const updated = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const result = await departmentRepo.setCoverage(
-          tx,
-          id.data,
-          body.minPresencePercent,
-        );
-        if (result)
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "department.coverage.update",
-            resourceType: "department",
-            resourceId: id.data,
-            metadata: { minPresencePercent: body.minPresencePercent },
-          });
-        return result;
-      },
-    );
+    const updated = await withUserTenant(sql, user, async (tx) => {
+      const result = await departmentRepo.setCoverage(
+        tx,
+        id.data,
+        body.minPresencePercent,
+      );
+      if (result)
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "department.coverage.update",
+          resourceType: "department",
+          resourceId: id.data,
+          metadata: { minPresencePercent: body.minPresencePercent },
+        });
+      return result;
+    });
     if (!updated)
       return c.json(
         createProblemDetails({

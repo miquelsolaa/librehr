@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
-import type { AuthUser } from "@librehr/contracts";
 import { ROLE_PERMISSIONS, createProblemDetails } from "@librehr/contracts";
 import { requireAuth } from "../middleware/auth.js";
 
@@ -8,7 +7,7 @@ export function createMeRoutes(sql: Sql) {
   const router = new Hono();
 
   router.get("/me", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     // Load active organization details
     const orgs = await sql<

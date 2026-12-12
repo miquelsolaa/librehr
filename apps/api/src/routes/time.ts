@@ -1,14 +1,12 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   ClockRequestSchema,
   TimesheetQuerySchema,
 } from "@librehr/contracts";
 import { isWithinClockWindow } from "@librehr/core";
 import {
-  withTenant,
   TimeRepository,
   TimeBankRepository,
   EmployeeRepository,
@@ -26,6 +24,7 @@ import { loadTimesheetClosure } from "../lib/timesheet-closure.js";
 import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createTimeRoutes(
   sql: Sql,
   options: { sign: TimeChainSigner; config: TimeTrackingConfig },
@@ -38,46 +37,39 @@ export function createTimeRoutes(
 
   // 1. GET /time/current-status - Current employee's clock state
   router.get("/time/current-status", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const emp = await employeeRepo.findByUserId(tx, user.id);
-        if (!emp) return null;
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const emp = await employeeRepo.findByUserId(tx, user.id);
+      if (!emp) return null;
 
-        const latest = await timeRepo.getLatestEvent(tx, emp.id);
-        if (!latest) {
-          return { status: "clocked_out", lastEvent: null };
-        }
+      const latest = await timeRepo.getLatestEvent(tx, emp.id);
+      if (!latest) {
+        return { status: "clocked_out", lastEvent: null };
+      }
 
-        const lastEvent = {
-          id: latest.id,
-          employeeId: latest.employeeId,
-          eventType: latest.eventType,
-          occurredAt: latest.occurredAt.toISOString(),
-          recordedAt: latest.recordedAt.toISOString(),
-          source: latest.source,
-          actorId: latest.actorId,
-          refEventId: latest.refEventId,
-          reason: latest.reason,
-          prevHash: latest.prevHash,
-          hash: latest.hash,
-        };
+      const lastEvent = {
+        id: latest.id,
+        employeeId: latest.employeeId,
+        eventType: latest.eventType,
+        occurredAt: latest.occurredAt.toISOString(),
+        recordedAt: latest.recordedAt.toISOString(),
+        source: latest.source,
+        actorId: latest.actorId,
+        refEventId: latest.refEventId,
+        reason: latest.reason,
+        prevHash: latest.prevHash,
+        hash: latest.hash,
+      };
 
-        if (
-          latest.eventType === "clock_in" ||
-          latest.eventType === "break_end"
-        ) {
-          return { status: "clocked_in", lastEvent };
-        }
-        if (latest.eventType === "break_start") {
-          return { status: "on_break", lastEvent };
-        }
-        return { status: "clocked_out", lastEvent };
-      },
-    );
+      if (latest.eventType === "clock_in" || latest.eventType === "break_end") {
+        return { status: "clocked_in", lastEvent };
+      }
+      if (latest.eventType === "break_start") {
+        return { status: "on_break", lastEvent };
+      }
+      return { status: "clocked_out", lastEvent };
+    });
 
     if (!result) {
       const problem = createProblemDetails({
@@ -96,7 +88,7 @@ export function createTimeRoutes(
 
   // 2. POST /time/clock - Append clock event to the employee's hash chain
   router.post("/time/clock", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // TIM-001 / TIM-008: only roles that keep their own time record may punch.
     // An auditor's event would put them back into the organization's exports.
     // Role check only: the self scope is enforced by resolving the employee
@@ -125,43 +117,39 @@ export function createTimeRoutes(
     const withinWindow =
       !occurredAt || isWithinClockWindow(occurredAt, new Date(), tolerance);
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const emp = await employeeRepo.findByUserId(tx, user.id);
-        if (!emp) {
-          if (!withinWindow) throw new TimeEventOutOfWindowError(tolerance);
-          return { error: "NO_EMPLOYEE" as const };
-        }
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const emp = await employeeRepo.findByUserId(tx, user.id);
+      if (!emp) {
+        if (!withinWindow) throw new TimeEventOutOfWindowError(tolerance);
+        return { error: "NO_EMPLOYEE" as const };
+      }
 
-        const input = {
-          organizationId: user.organizationId,
-          employeeId: emp.id,
-          eventType: clockData.eventType,
-          // Set by the route, never by the client: only the kiosk route records "kiosk".
-          source: "web" as const,
-          actorId: user.id,
-          reason: clockData.notes,
-        };
-        // A retry can recover a stored punch after the clock window closes.
-        // An older punch with no stored match still needs a correction.
-        if (occurredAt) {
-          const recorded = await timeRepo.appendEventOnce(
-            tx,
-            options.sign,
-            { ...input, occurredAt },
-            withinWindow,
-          );
-          if (!recorded) throw new TimeEventOutOfWindowError(tolerance);
-          return recorded;
-        }
-        return {
-          event: await timeRepo.appendEvent(tx, options.sign, input),
-          created: true,
-        };
-      },
-    );
+      const input = {
+        organizationId: user.organizationId,
+        employeeId: emp.id,
+        eventType: clockData.eventType,
+        // Set by the route, never by the client: only the kiosk route records "kiosk".
+        source: "web" as const,
+        actorId: user.id,
+        reason: clockData.notes,
+      };
+      // A retry can recover a stored punch after the clock window closes.
+      // An older punch with no stored match still needs a correction.
+      if (occurredAt) {
+        const recorded = await timeRepo.appendEventOnce(
+          tx,
+          options.sign,
+          { ...input, occurredAt },
+          withinWindow,
+        );
+        if (!recorded) throw new TimeEventOutOfWindowError(tolerance);
+        return recorded;
+      }
+      return {
+        event: await timeRepo.appendEvent(tx, options.sign, input),
+        created: true,
+      };
+    });
 
     if ("error" in result) {
       const problem = createProblemDetails({
@@ -196,7 +184,7 @@ export function createTimeRoutes(
 
   // 3. GET /time/timesheet - Calculated daily/weekly/monthly breakdown
   router.get("/time/timesheet", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const query = TimesheetQuerySchema.safeParse(c.req.query());
 
     if (!query.success) {
@@ -213,62 +201,58 @@ export function createTimeRoutes(
 
     const { startDate, endDate, employeeId: requestedEmpId } = query.data;
 
-    const data = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        let employeeId = requestedEmpId;
-        let locationId: string | null;
-        if (!employeeId) {
-          const currentEmp = await employeeRepo.findByUserId(tx, user.id);
-          if (!currentEmp) return "NO_EMPLOYEE";
-          employeeId = currentEmp.id;
-          locationId = currentEmp.locationId;
-        } else {
-          // If viewing another employee's timesheet, check permission
-          const emp = await employeeRepo.findById(tx, employeeId);
-          if (!emp) return "NOT_FOUND";
-          locationId = emp.locationId;
-          if (emp.userId !== user.id) {
-            const allowed = canOnEmployee(
-              await resolvePolicyContext(c, tx),
-              "time.record.read",
-              emp,
-            );
-            if (!allowed) return "FORBIDDEN";
-          }
-
-          if (user.role === "auditor") {
-            await auditRepo.log(tx, {
-              actorId: user.id,
-              action: "inspector.timesheet_access",
-              resourceType: "timesheet",
-              resourceId: employeeId,
-              // actorId identifies the auditor; no email in audit metadata.
-              metadata: {
-                periodStart: startDate,
-                periodEnd: endDate,
-              },
-            });
-          }
+    const data = await withUserTenant(sql, user, async (tx) => {
+      let employeeId = requestedEmpId;
+      let locationId: string | null;
+      if (!employeeId) {
+        const currentEmp = await employeeRepo.findByUserId(tx, user.id);
+        if (!currentEmp) return "NO_EMPLOYEE";
+        employeeId = currentEmp.id;
+        locationId = currentEmp.locationId;
+      } else {
+        // If viewing another employee's timesheet, check permission
+        const emp = await employeeRepo.findById(tx, employeeId);
+        if (!emp) return "NOT_FOUND";
+        locationId = emp.locationId;
+        if (emp.userId !== user.id) {
+          const allowed = canOnEmployee(
+            await resolvePolicyContext(c, tx),
+            "time.record.read",
+            emp,
+          );
+          if (!allowed) return "FORBIDDEN";
         }
 
-        const { timesheet, timeZone } = await buildTimesheet(c, tx, {
-          employeeId,
-          locationId,
-          startDate,
-          endDate,
-        });
-        if (!timesheet.ok) return "SCHEDULE_NOT_CONFIGURED" as const;
-        const closure = await loadTimesheetClosure(tx, {
-          employeeId,
-          startDate,
-          endDate,
-          timeZone,
-        });
-        return closure ? { ...timesheet.summary, closure } : timesheet.summary;
-      },
-    );
+        if (user.role === "auditor") {
+          await auditRepo.log(tx, {
+            actorId: user.id,
+            action: "inspector.timesheet_access",
+            resourceType: "timesheet",
+            resourceId: employeeId,
+            // actorId identifies the auditor; no email in audit metadata.
+            metadata: {
+              periodStart: startDate,
+              periodEnd: endDate,
+            },
+          });
+        }
+      }
+
+      const { timesheet, timeZone } = await buildTimesheet(c, tx, {
+        employeeId,
+        locationId,
+        startDate,
+        endDate,
+      });
+      if (!timesheet.ok) return "SCHEDULE_NOT_CONFIGURED" as const;
+      const closure = await loadTimesheetClosure(tx, {
+        employeeId,
+        startDate,
+        endDate,
+        timeZone,
+      });
+      return closure ? { ...timesheet.summary, closure } : timesheet.summary;
+    });
 
     if (data === "SCHEDULE_NOT_CONFIGURED") {
       return c.json(

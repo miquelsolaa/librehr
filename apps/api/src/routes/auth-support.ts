@@ -21,7 +21,7 @@ export async function bodyField(
 }
 
 export function currentUser(c: Context): AuthUser {
-  return (c.get as (key: string) => unknown)("user") as AuthUser;
+  return c.get("user");
 }
 
 export const invalidCode = () =>

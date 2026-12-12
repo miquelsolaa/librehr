@@ -1,11 +1,10 @@
 // Create and resend invitation endpoints (AUTH-005), split from invitations.ts.
 import {
-  type AuthUser,
   createProblemDetails,
   CreateInvitationRequestSchema,
   INVITATION_NOT_PENDING_CODE,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { AppError, ConflictError, NotFoundError } from "../errors/index.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -19,6 +18,7 @@ import type { Hono } from "hono";
 import type { InvitationRoutesContext } from "./invitations-context.js";
 
 /** Roles whose invitation grants access control: interactive sessions only. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const INTERACTIVE_ONLY_INVITE_ROLES: ReadonlySet<string> = new Set([
   "admin",
   "auditor",
@@ -40,7 +40,7 @@ export function registerInvitationSendRoutes(
     auditorRepo,
   } = ctx;
   router.post("/invitations", requireAuth, limit.create, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -75,49 +75,45 @@ export function registerInvitationSendRoutes(
       requireInteractiveSession(c);
     }
 
-    const created = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // TIM-008: the schema guarantees a last day of access for auditors
-        // (and none for other roles); it must also fit the organization's
-        // window, and becomes the instant access ends in its time zone.
-        const accessExpiresAt =
-          input.accessUntil === undefined
-            ? null
-            : resolveAuditorAccessEnd(
-                input.accessUntil,
-                await auditorRepo.window(tx),
-              );
+    const created = await withUserTenant(sql, user, async (tx) => {
+      // TIM-008: the schema guarantees a last day of access for auditors
+      // (and none for other roles); it must also fit the organization's
+      // window, and becomes the instant access ends in its time zone.
+      const accessExpiresAt =
+        input.accessUntil === undefined
+          ? null
+          : resolveAuditorAccessEnd(
+              input.accessUntil,
+              await auditorRepo.window(tx),
+            );
 
-        // ORG-007 (ADR 0008 decision 13): the invited employee's primary
-        // department, checked against this tenant (schema: auditors none).
-        if (input.departmentId !== undefined)
-          await requireDepartmentInTenant(tx, input.departmentId);
+      // ORG-007 (ADR 0008 decision 13): the invited employee's primary
+      // department, checked against this tenant (schema: auditors none).
+      if (input.departmentId !== undefined)
+        await requireDepartmentInTenant(tx, input.departmentId);
 
-        const invite = await invitationRepo.create(tx, {
-          email: input.email,
+      const invite = await invitationRepo.create(tx, {
+        email: input.email,
+        role: input.role,
+        invitedById: user.id,
+        accessExpiresAt,
+        departmentId: input.departmentId ?? null,
+      });
+
+      // No PII in audit metadata: the invitation id identifies the invitee.
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "invitation.create",
+        resourceType: "invitation",
+        resourceId: invite.id,
+        metadata: {
           role: input.role,
-          invitedById: user.id,
-          accessExpiresAt,
-          departmentId: input.departmentId ?? null,
-        });
+          accessExpiresAt: accessExpiresAt?.toISOString() ?? null,
+        },
+      });
 
-        // No PII in audit metadata: the invitation id identifies the invitee.
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "invitation.create",
-          resourceType: "invitation",
-          resourceId: invite.id,
-          metadata: {
-            role: input.role,
-            accessExpiresAt: accessExpiresAt?.toISOString() ?? null,
-          },
-        });
-
-        return invite;
-      },
-    );
+      return invite;
+    });
 
     // A relative link cannot be opened from a mail client, so without
     // APP_URL no email is sent; the invitation can still be shared by hand.
@@ -171,7 +167,7 @@ export function registerInvitationSendRoutes(
     limit.resendUser,
     limit.resend,
     async (c) => {
-      const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+      const user = c.get("user");
 
       const allowed = can(
         {
@@ -211,36 +207,32 @@ export function registerInvitationSendRoutes(
       const sender = mailPort;
       const baseUrl = appUrl;
 
-      const rotated = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          const target = await invitationRepo.lockForResend(tx, id);
-          if (!target) {
-            throw new NotFoundError({ detail: "Invitation not found" });
-          }
-          if (INTERACTIVE_ONLY_INVITE_ROLES.has(target.role)) {
-            requireInteractiveSession(c);
-          }
-          if (!target.pending) {
-            throw new ConflictError({
-              code: INVITATION_NOT_PENDING_CODE,
-              detail: "This invitation can no longer be sent again",
-            });
-          }
-
-          const next = await invitationRepo.rotateToken(tx, id);
-          // No PII: the invitation id identifies the invitee.
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "invitation.resend",
-            resourceType: "invitation",
-            resourceId: id,
-            metadata: { role: target.role },
+      const rotated = await withUserTenant(sql, user, async (tx) => {
+        const target = await invitationRepo.lockForResend(tx, id);
+        if (!target) {
+          throw new NotFoundError({ detail: "Invitation not found" });
+        }
+        if (INTERACTIVE_ONLY_INVITE_ROLES.has(target.role)) {
+          requireInteractiveSession(c);
+        }
+        if (!target.pending) {
+          throw new ConflictError({
+            code: INVITATION_NOT_PENDING_CODE,
+            detail: "This invitation can no longer be sent again",
           });
-          return { ...next, email: target.email };
-        },
-      );
+        }
+
+        const next = await invitationRepo.rotateToken(tx, id);
+        // No PII: the invitation id identifies the invitee.
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "invitation.resend",
+          resourceType: "invitation",
+          resourceId: id,
+          metadata: { role: target.role },
+        });
+        return { ...next, email: target.email };
+      });
 
       const [org] = await sql<{ name: string; defaultLocale: string }[]>`
         SELECT name, default_locale AS "defaultLocale"

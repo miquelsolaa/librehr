@@ -1,13 +1,11 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   EmployeeImportRequestSchema,
 } from "@librehr/contracts";
 import { departmentNameKey, validateEmployeeCsv } from "@librehr/core";
 import {
-  withTenant,
   EmployeeRepository,
   DepartmentRepository,
   LocationRepository,
@@ -20,6 +18,7 @@ import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import { can, roleContext } from "../policies/can.js";
 
 /** Default import rate limit per user: dry runs are repeated while fixing a file. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export const DEFAULT_EMPLOYEE_IMPORT_RATE_LIMIT = { windowMs: 60_000, max: 10 };
 
 export interface EmployeeImportRouteOptions {
@@ -50,7 +49,7 @@ export function createEmployeeImportRoutes(
 
   // POST /employees/import - Atomic CSV Employee Import (EMP-006)
   router.post("/employees/import", requireAuth, importLimit, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     // Creates records across the organization, so it needs organization-wide
     // employee.write (ADM-001).
@@ -70,9 +69,9 @@ export function createEmployeeImportRoutes(
     const body = await parseJsonBody(c, EmployeeImportRequestSchema);
     // ORG-007 (ADR 0008 decision 13): every row needs a known primary
     // department, checked in the dry run too.
-    const [departments, locations] = await withTenant(
+    const [departments, locations] = await withUserTenant(
       sql,
-      { organizationId: user.organizationId, userId: user.id },
+      user,
       async (tx) => [await deptRepo.findMany(tx), await locRepo.findMany(tx)],
     );
     const deptMap = new Map<string, string>(
@@ -103,51 +102,47 @@ export function createEmployeeImportRoutes(
     }
 
     // Atomic application: if any error occurs during insertion, everything rolls back
-    const importedCount = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        for (const row of validationReport.parsedRows) {
-          // Validated above: present and known.
-          const deptId = deptMap.get(departmentNameKey(row.departmentName!));
+    const importedCount = await withUserTenant(sql, user, async (tx) => {
+      for (const row of validationReport.parsedRows) {
+        // Validated above: present and known.
+        const deptId = deptMap.get(departmentNameKey(row.departmentName!));
 
-          // Empty cells stay empty: no placeholder national id, job title,
-          // contract type or location is stored (they would reach the
-          // gestoría and data-subject exports as if they were real). The
-          // validation pairs jobTitle with employmentType; without them no
-          // employment period is created. A period without a start date
-          // starts today in the employee's location (else organization) zone.
-          await empRepo.create(tx, {
-            firstName: row.firstName,
-            lastName: row.lastName,
-            email: row.email,
-            nationalId: row.nationalId ?? null,
-            iban: row.iban ?? null,
-            departmentId: deptId,
-            locationId: row.locationName
-              ? (locMap.get(departmentNameKey(row.locationName)) ?? null)
-              : null,
-            ...(row.jobTitle && row.employmentType
-              ? {
-                  jobTitle: row.jobTitle,
-                  employmentType: row.employmentType,
-                  startDate: row.startDate,
-                }
-              : {}),
-          });
-        }
-
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.bulk_import",
-          resourceType: "employee",
-          resourceId: user.organizationId,
-          metadata: { importedCount: validationReport.parsedRows.length },
+        // Empty cells stay empty: no placeholder national id, job title,
+        // contract type or location is stored (they would reach the
+        // gestoría and data-subject exports as if they were real). The
+        // validation pairs jobTitle with employmentType; without them no
+        // employment period is created. A period without a start date
+        // starts today in the employee's location (else organization) zone.
+        await empRepo.create(tx, {
+          firstName: row.firstName,
+          lastName: row.lastName,
+          email: row.email,
+          nationalId: row.nationalId ?? null,
+          iban: row.iban ?? null,
+          departmentId: deptId,
+          locationId: row.locationName
+            ? (locMap.get(departmentNameKey(row.locationName)) ?? null)
+            : null,
+          ...(row.jobTitle && row.employmentType
+            ? {
+                jobTitle: row.jobTitle,
+                employmentType: row.employmentType,
+                startDate: row.startDate,
+              }
+            : {}),
         });
+      }
 
-        return validationReport.parsedRows.length;
-      },
-    );
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "employee.bulk_import",
+        resourceType: "employee",
+        resourceId: user.organizationId,
+        metadata: { importedCount: validationReport.parsedRows.length },
+      });
+
+      return validationReport.parsedRows.length;
+    });
 
     return c.json({
       valid: true,

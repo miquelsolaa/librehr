@@ -1,12 +1,11 @@
 // DOC-007 template list, create and delete routes: split from documents.ts to keep files small.
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateDocumentTemplateSchema,
   ListDocumentTemplatesQuerySchema,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { ForbiddenError } from "../errors/index.js";
 import {
   IdParamSchema,
@@ -17,6 +16,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { can, roleContext } from "../policies/can.js";
 import type { DocumentRouteDeps } from "./documents-deps.js";
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerTemplateListAndCreateRoutes(
   router: Hono,
   deps: DocumentRouteDeps,
@@ -24,7 +24,7 @@ export function registerTemplateListAndCreateRoutes(
   const { sql, docRepo, auditRepo } = deps;
   // DOC-007: Document Templates & Merge Generation
   router.get("/documents/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!can(roleContext(user), "document.write")) {
       throw new ForbiddenError({
         detail: "You cannot view document templates",
@@ -32,13 +32,9 @@ export function registerTemplateListAndCreateRoutes(
     }
     const { category } = parseQuery(c, ListDocumentTemplatesQuerySchema);
 
-    const templates = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return docRepo.listTemplates(tx, category);
-      },
-    );
+    const templates = await withUserTenant(sql, user, async (tx) => {
+      return docRepo.listTemplates(tx, category);
+    });
 
     return c.json(
       templates.map((t) => ({
@@ -50,7 +46,7 @@ export function registerTemplateListAndCreateRoutes(
   });
 
   router.post("/documents/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!can(roleContext(user), "document.write")) {
       return c.json(
@@ -69,30 +65,26 @@ export function registerTemplateListAndCreateRoutes(
       detail: "Invalid document template payload",
     });
 
-    const template = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const created = await docRepo.createTemplate(tx, {
-          name: input.name,
-          category: input.category,
-          description: input.description,
-          content: input.content,
-          createdById: user.id,
-        });
+    const template = await withUserTenant(sql, user, async (tx) => {
+      const created = await docRepo.createTemplate(tx, {
+        name: input.name,
+        category: input.category,
+        description: input.description,
+        content: input.content,
+        createdById: user.id,
+      });
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "document_template.created",
-          resourceType: "document_templates",
-          resourceId: created.id,
-          // The template name is free text; the id identifies it.
-          metadata: { category: created.category },
-        });
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "document_template.created",
+        resourceType: "document_templates",
+        resourceId: created.id,
+        // The template name is free text; the id identifies it.
+        metadata: { category: created.category },
+      });
 
-        return created;
-      },
-    );
+      return created;
+    });
 
     return c.json({
       ...template,
@@ -108,7 +100,7 @@ export function registerTemplateDeleteRoute(
 ) {
   const { sql, docRepo } = deps;
   router.delete("/documents/templates/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!can(roleContext(user), "document.write")) {
       return c.json(
@@ -128,13 +120,9 @@ export function registerTemplateDeleteRoute(
       code: "TEMPLATE_NOT_FOUND",
     });
 
-    await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await docRepo.deleteTemplate(tx, templateId);
-      },
-    );
+    await withUserTenant(sql, user, async (tx) => {
+      await docRepo.deleteTemplate(tx, templateId);
+    });
 
     return c.json({ success: true });
   });

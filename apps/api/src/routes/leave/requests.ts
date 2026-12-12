@@ -1,13 +1,12 @@
 // GET/POST /leave/requests: listing and submission (LEA-003, LEA-004, LEA-007).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateLeaveRequestSchema,
   ListLeaveRequestsQuerySchema,
   LEAVE_REQUESTS_MAX_PAGE_SIZE,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { requireAuth } from "../../middleware/auth.js";
 import { ForbiddenError } from "../../errors/index.js";
 import { permissionScope, roleContext } from "../../policies/can.js";
@@ -17,12 +16,13 @@ import { parseQuery } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 import { submitLeaveRequest } from "../../lib/leave-request-submission.js";
 
+import { withUserTenant } from "../../lib/with-user-tenant.js";
 export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
   const { sql, leaveRepo, employeeRepo, mailPort, options } = deps;
 
   // 4. GET /leave/requests - List requests (filtered by scope)
   router.get("/leave/requests", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const {
       employeeId: requestedEmployeeId,
       status,
@@ -31,35 +31,31 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
       pageSize = LEAVE_REQUESTS_MAX_PAGE_SIZE,
     } = parseQuery(c, ListLeaveRequestsQuerySchema);
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const currentEmp = await employeeRepo.findByUserId(tx, user.id);
-        // Organization scope lists everyone; reports scope the caller and
-        // their direct reports; anything narrower only the caller's own.
-        const scope = permissionScope(roleContext(user), "leave.request.read");
-        const orgWide = scope === "organization";
-        const reports = scope === "reports";
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const currentEmp = await employeeRepo.findByUserId(tx, user.id);
+      // Organization scope lists everyone; reports scope the caller and
+      // their direct reports; anything narrower only the caller's own.
+      const scope = permissionScope(roleContext(user), "leave.request.read");
+      const orgWide = scope === "organization";
+      const reports = scope === "reports";
 
-        if (!orgWide && !currentEmp) return [];
-        return leaveRepo.getLeaveRequests(tx, {
-          employeeId: orgWide || reports ? requestedEmployeeId : currentEmp?.id,
-          managerEmployeeId: reports ? currentEmp?.id : undefined,
-          status,
-          year,
-          // Never the whole table: a page, newest start date first.
-          page: { limit: pageSize, offset: (page - 1) * pageSize },
-        });
-      },
-    );
+      if (!orgWide && !currentEmp) return [];
+      return leaveRepo.getLeaveRequests(tx, {
+        employeeId: orgWide || reports ? requestedEmployeeId : currentEmp?.id,
+        managerEmployeeId: reports ? currentEmp?.id : undefined,
+        status,
+        year,
+        // Never the whole table: a page, newest start date first.
+        page: { limit: pageSize, offset: (page - 1) * pageSize },
+      });
+    });
 
     return c.json(result.map(toLeaveRequestResponse));
   });
 
   // 5. POST /leave/requests - Submit a leave request
   router.post("/leave/requests", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!permissionScope(roleContext(user), "leave.request.create")) {
       throw new ForbiddenError({ detail: "You cannot create leave requests" });
     }
@@ -84,16 +80,13 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
 
     const reqData = parsed.data;
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) =>
-        submitLeaveRequest(tx, {
-          c,
-          user,
-          reqData,
-          appUrl: options.appUrl,
-        }),
+    const result = await withUserTenant(sql, user, async (tx) =>
+      submitLeaveRequest(tx, {
+        c,
+        user,
+        reqData,
+        appUrl: options.appUrl,
+      }),
     );
 
     if ("error" in result) {

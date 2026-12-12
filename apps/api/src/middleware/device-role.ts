@@ -42,8 +42,7 @@ export function deviceRoleAllows(method: string, path: string): boolean {
  * unauthenticated requests pass through untouched.
  */
 export const deviceRoleMiddleware: MiddlewareHandler = async (c, next) => {
-  const user = (c.get as (key: string) => unknown)("user") as
-    AuthUser | undefined;
+  const user = c.get("user") as AuthUser | undefined;
   if (
     user &&
     isDeviceRole(user.role) &&

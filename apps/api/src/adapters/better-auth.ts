@@ -212,6 +212,7 @@ export class BetterAuthAdapter implements AuthPort {
   }
 
   async revokeSession(token: string): Promise<void> {
-    await this.sql`SELECT public.librehr_auth_delete_session(${hashBearerToken(token)}::text)`;
+    await this
+      .sql`SELECT public.librehr_auth_delete_session(${hashBearerToken(token)}::text)`;
   }
 }

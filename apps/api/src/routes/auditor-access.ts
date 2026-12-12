@@ -49,7 +49,7 @@ export function createAuditorAccessRoutes(sql: Sql) {
   const auditRepo = new AuditRepository();
 
   const requireAdmin = (c: Context): AuthUser => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const allowed = can(
       { userId: user.id, organizationId: user.organizationId, role: user.role },
       "org.write",

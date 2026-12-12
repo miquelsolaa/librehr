@@ -1,12 +1,11 @@
 // POST /leave/requests/:id/decide (LEA-004, LEA-008).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   DecideLeaveRequestSchema,
   hasDecisionReason,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { requireAuth } from "../../middleware/auth.js";
 import { ConflictError, ValidationError } from "../../errors/index.js";
 import {
@@ -23,6 +22,7 @@ import { notifyLeaveDecision } from "../../lib/leave-notice-dispatch.js";
 import { IdParamSchema, parseParams } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 
+import { withUserTenant } from "../../lib/with-user-tenant.js";
 export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
   const {
     sql,
@@ -36,7 +36,7 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
 
   // 6. POST /leave/requests/:id/decide - Approve or Reject request
   router.post("/leave/requests/:id/decide", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: requestId } = parseParams(c, IdParamSchema, {
       detail: "Leave request not found",
       code: "REQUEST_NOT_FOUND",
@@ -60,141 +60,137 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
       });
     }
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const req = await leaveRepo.getLeaveRequestById(tx, requestId);
-        if (!req) return { error: "NOT_FOUND" as const };
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const req = await leaveRepo.getLeaveRequestById(tx, requestId);
+      if (!req) return { error: "NOT_FOUND" as const };
 
-        const targetEmp = await employeeRepo.findById(tx, req.employeeId);
-        if (!targetEmp) return { error: "NOT_FOUND" as const };
+      const targetEmp = await employeeRepo.findById(tx, req.employeeId);
+      if (!targetEmp) return { error: "NOT_FOUND" as const };
 
-        const ctx = await resolvePolicyContext(c, tx);
-        const subject = { employeeId: targetEmp.id, userId: targetEmp.userId };
-        // LEA-004: nobody decides their own request, admins and delegates
-        // included, unless they are the only one who could approve it: then
-        // they may approve (never reject) with a reason, audited separately.
-        // Checked first so the caller gets the specific reason.
-        const selfApproval =
-          isOwnRequest(ctx, subject) &&
-          parsed.data.decision === "approve" &&
-          (await canSelfApproveLeave(
-            tx,
-            ctx,
-            targetEmp,
-            await businessToday(c, tx),
-          ));
-        if (!selfApproval) assertNotSelfApproval(ctx, subject);
-        if (selfApproval && !hasDecisionReason(parsed.data.reason)) {
-          throw new ValidationError({
-            code: "SELF_APPROVAL_REASON_REQUIRED",
-            detail: "Approving your own request requires a reason",
-            issues: [{ field: "reason", message: "Required" }],
-          });
-        }
-
-        // LEA-008: delegations only matter when the role itself does not
-        // allow the decision, so they are loaded lazily.
-        let delegatedManagerIds: string[] = [];
-        if (
-          !selfApproval &&
-          !canOnEmployee(ctx, "leave.request.approve", targetEmp) &&
-          ctx.employeeId &&
-          targetEmp.managerId
-        ) {
-          const today = await businessToday(c, tx);
-          delegatedManagerIds = await loadDelegatedManagerIds(
-            tx,
-            ctx.employeeId,
-            today,
-          );
-        }
-
-        if (
-          !selfApproval &&
-          !canDecideLeave(ctx, targetEmp, delegatedManagerIds)
-        ) {
-          return { error: "FORBIDDEN" as const };
-        }
-
-        // Decided once: lock the row and re-read its status under the lock.
-        if ((await leaveRepo.lockForDecision(tx, requestId)) !== "pending") {
-          throw new ConflictError({
-            code: "ALREADY_DECIDED",
-            detail: "This request has already been decided",
-          });
-        }
-
-        // The same employee the checks above used (policy context).
-        const approverId = ctx.employeeId ?? req.employeeId;
-
-        let updated;
-        if (parsed.data.decision === "approve") {
-          updated = await leaveRepo.approveLeaveRequest(
-            tx,
-            requestId,
-            approverId,
-            parsed.data.reason,
-          );
-        } else {
-          updated = await leaveRepo.rejectLeaveRequest(
-            tx,
-            requestId,
-            approverId,
-            parsed.data.reason,
-          );
-        }
-
-        // Audit log. A self-approval gets its own action and carries ids
-        // only (ADM-002); the reason stays on the request itself.
-        await auditRepo.log(
+      const ctx = await resolvePolicyContext(c, tx);
+      const subject = { employeeId: targetEmp.id, userId: targetEmp.userId };
+      // LEA-004: nobody decides their own request, admins and delegates
+      // included, unless they are the only one who could approve it: then
+      // they may approve (never reject) with a reason, audited separately.
+      // Checked first so the caller gets the specific reason.
+      const selfApproval =
+        isOwnRequest(ctx, subject) &&
+        parsed.data.decision === "approve" &&
+        (await canSelfApproveLeave(
           tx,
-          selfApproval
-            ? {
-                actorId: user.id,
-                action: "leave.request.self_approve",
-                resourceType: "leave_request",
-                resourceId: requestId,
-                metadata: { decision: "approve", employeeId: targetEmp.id },
-              }
-            : {
-                actorId: user.id,
-                action: `leave.request.${parsed.data.decision}`,
-                resourceType: "leave_request",
-                resourceId: requestId,
-                // Ids and categories only (ADM-002): the reason text stays
-                // on the request.
-                metadata: {
-                  decision: parsed.data.decision,
-                  employeeId: targetEmp.id,
-                  hasReason: hasDecisionReason(parsed.data.reason),
-                },
-              },
-        );
-
-        // Notify employee
-        if (targetEmp.userId) {
-          await notificationRepo.create(tx, {
-            userId: targetEmp.userId,
-            title: `Leave Request ${parsed.data.decision === "approve" ? "Approved" : "Rejected"}`,
-            body: `Your leave request for ${req.startDate} to ${req.endDate} has been ${parsed.data.decision}d.`,
-            category: "leave_decision",
-            link: `/time-off`,
-          });
-        }
-
-        // NOT-001: the requester hears the decision by email after commit.
-        const outbound = await notifyLeaveDecision(tx, {
-          employee: targetEmp,
-          decision: parsed.data.decision,
-          startDate: req.startDate,
-          endDate: req.endDate,
-          appUrl: options.appUrl,
+          ctx,
+          targetEmp,
+          await businessToday(c, tx),
+        ));
+      if (!selfApproval) assertNotSelfApproval(ctx, subject);
+      if (selfApproval && !hasDecisionReason(parsed.data.reason)) {
+        throw new ValidationError({
+          code: "SELF_APPROVAL_REASON_REQUIRED",
+          detail: "Approving your own request requires a reason",
+          issues: [{ field: "reason", message: "Required" }],
         });
-        return { request: updated, outbound };
-      },
-    );
+      }
+
+      // LEA-008: delegations only matter when the role itself does not
+      // allow the decision, so they are loaded lazily.
+      let delegatedManagerIds: string[] = [];
+      if (
+        !selfApproval &&
+        !canOnEmployee(ctx, "leave.request.approve", targetEmp) &&
+        ctx.employeeId &&
+        targetEmp.managerId
+      ) {
+        const today = await businessToday(c, tx);
+        delegatedManagerIds = await loadDelegatedManagerIds(
+          tx,
+          ctx.employeeId,
+          today,
+        );
+      }
+
+      if (
+        !selfApproval &&
+        !canDecideLeave(ctx, targetEmp, delegatedManagerIds)
+      ) {
+        return { error: "FORBIDDEN" as const };
+      }
+
+      // Decided once: lock the row and re-read its status under the lock.
+      if ((await leaveRepo.lockForDecision(tx, requestId)) !== "pending") {
+        throw new ConflictError({
+          code: "ALREADY_DECIDED",
+          detail: "This request has already been decided",
+        });
+      }
+
+      // The same employee the checks above used (policy context).
+      const approverId = ctx.employeeId ?? req.employeeId;
+
+      let updated;
+      if (parsed.data.decision === "approve") {
+        updated = await leaveRepo.approveLeaveRequest(
+          tx,
+          requestId,
+          approverId,
+          parsed.data.reason,
+        );
+      } else {
+        updated = await leaveRepo.rejectLeaveRequest(
+          tx,
+          requestId,
+          approverId,
+          parsed.data.reason,
+        );
+      }
+
+      // Audit log. A self-approval gets its own action and carries ids
+      // only (ADM-002); the reason stays on the request itself.
+      await auditRepo.log(
+        tx,
+        selfApproval
+          ? {
+              actorId: user.id,
+              action: "leave.request.self_approve",
+              resourceType: "leave_request",
+              resourceId: requestId,
+              metadata: { decision: "approve", employeeId: targetEmp.id },
+            }
+          : {
+              actorId: user.id,
+              action: `leave.request.${parsed.data.decision}`,
+              resourceType: "leave_request",
+              resourceId: requestId,
+              // Ids and categories only (ADM-002): the reason text stays
+              // on the request.
+              metadata: {
+                decision: parsed.data.decision,
+                employeeId: targetEmp.id,
+                hasReason: hasDecisionReason(parsed.data.reason),
+              },
+            },
+      );
+
+      // Notify employee
+      if (targetEmp.userId) {
+        await notificationRepo.create(tx, {
+          userId: targetEmp.userId,
+          title: `Leave Request ${parsed.data.decision === "approve" ? "Approved" : "Rejected"}`,
+          body: `Your leave request for ${req.startDate} to ${req.endDate} has been ${parsed.data.decision}d.`,
+          category: "leave_decision",
+          link: `/time-off`,
+        });
+      }
+
+      // NOT-001: the requester hears the decision by email after commit.
+      const outbound = await notifyLeaveDecision(tx, {
+        employee: targetEmp,
+        decision: parsed.data.decision,
+        startDate: req.startDate,
+        endDate: req.endDate,
+        appUrl: options.appUrl,
+      });
+      return { request: updated, outbound };
+    });
 
     if ("error" in result) {
       if (result.error === "NOT_FOUND") {

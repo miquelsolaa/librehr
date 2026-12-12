@@ -1,6 +1,5 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { every } from "hono/combine";
-import type { AuthUser } from "@librehr/contracts";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 
@@ -72,8 +71,7 @@ export function createInvitationRateLimiters(
       ...limits.create,
       trustProxy,
       keyBy: "account",
-      account: (c) =>
-        ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+      account: (c) => c.get("user").id,
     }),
     // A resend emails the invitee again: cap it per admin, and per invitation
     // so one link cannot be re-sent in a loop by anyone.
@@ -83,8 +81,7 @@ export function createInvitationRateLimiters(
       ...limits.resendUser,
       trustProxy,
       keyBy: "account",
-      account: (c) =>
-        ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+      account: (c) => c.get("user").id,
     }),
     resend: createRateLimiter({
       name: "invitations.resend.invitation",

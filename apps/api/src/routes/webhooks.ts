@@ -1,11 +1,10 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   CreateWebhookRequestSchema,
   createProblemDetails,
 } from "@librehr/contracts";
-import { withTenant, WebhookRepository, AuditRepository } from "@librehr/db";
+import { WebhookRepository, AuditRepository } from "@librehr/db";
 import { generateWebhookSecret } from "@librehr/core";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -25,6 +24,7 @@ import { registerWebhookUpdateDeleteRoutes } from "./webhooks-update-delete-rout
 import { registerWebhookTestRoute } from "./webhooks-test-route.js";
 
 /** Default webhook test rate limit per user: 10 per minute. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export const DEFAULT_WEBHOOK_TEST_RATE_LIMIT = { windowMs: 60_000, max: 10 };
 
 export interface WebhookRouteOptions {
@@ -64,7 +64,7 @@ export function createWebhookRoutes(
 
   // 1. GET /webhooks - List webhooks (admin/org.write)
   router.get("/webhooks", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (
       !can(
@@ -88,20 +88,16 @@ export function createWebhookRoutes(
       );
     }
 
-    const items = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return webhookRepo.list(tx);
-      },
-    );
+    const items = await withUserTenant(sql, user, async (tx) => {
+      return webhookRepo.list(tx);
+    });
 
     return c.json(items.map((item) => toWebhookResponse(item)));
   });
 
   // 2. POST /webhooks - Create webhook (org.write)
   router.post("/webhooks", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (
       !can(
@@ -130,29 +126,25 @@ export function createWebhookRoutes(
     await assertPublicHttpsUrl(input.url, urlPolicy);
     const secret = generateWebhookSecret();
 
-    const created = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const item = await webhookRepo.create(tx, {
-          name: input.name,
-          url: input.url,
-          secret,
-          events: input.events,
-          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-        });
+    const created = await withUserTenant(sql, user, async (tx) => {
+      const item = await webhookRepo.create(tx, {
+        name: input.name,
+        url: input.url,
+        secret,
+        events: input.events,
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+      });
 
-        await auditRepo.log(tx, {
-          action: "webhook.created",
-          actorId: user.id,
-          resourceType: "webhook",
-          resourceId: item.id,
-          metadata: { name: item.name, url: item.url, events: item.events },
-        });
+      await auditRepo.log(tx, {
+        action: "webhook.created",
+        actorId: user.id,
+        resourceType: "webhook",
+        resourceId: item.id,
+        metadata: { name: item.name, url: item.url, events: item.events },
+      });
 
-        return item;
-      },
-    );
+      return item;
+    });
 
     return c.json(toWebhookResponse(created, created.secret), 201);
   });

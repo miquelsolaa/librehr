@@ -1,7 +1,6 @@
 import type { Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   REPORT_MAX_EMPLOYEE_DAYS,
   ReportsSummaryQuerySchema,
   type ReportsSummaryResponse,
@@ -12,7 +11,7 @@ import {
   summarizeOvertime,
   summarizeTurnover,
 } from "@librehr/core";
-import { DepartmentRepository, withTenant } from "@librehr/db";
+import { DepartmentRepository } from "@librehr/db";
 import { businessZoneResolver } from "../lib/business-date.js";
 import { loadHeadcountSnapshots } from "../lib/headcount-source.js";
 import { buildPeriodTimesheets } from "@librehr/time-export";
@@ -20,6 +19,7 @@ import { daysOff, loadReportPeriod } from "../lib/report-period.js";
 import { parseQuery } from "../lib/validate.js";
 
 /** Employees whose timesheets are loaded together. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const TIMESHEET_BATCH_SIZE = 250;
 
 export interface ReportSummaryOptions {
@@ -38,11 +38,11 @@ export interface ReportSummaryOptions {
 export function createSummaryHandler(sql: Sql, options: ReportSummaryOptions) {
   const maxEmployeeDays = options.maxEmployeeDays ?? REPORT_MAX_EMPLOYEE_DAYS;
   return async (c: Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const period = parseQuery(c, ReportsSummaryQuerySchema);
-    const body = await withTenant(
+    const body = await withUserTenant(
       sql,
-      { organizationId: user.organizationId, userId: user.id },
+      user,
       async (tx): Promise<ReportsSummaryResponse> => {
         const snapshots = await loadHeadcountSnapshots(tx);
         const population = (

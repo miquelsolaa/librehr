@@ -1,11 +1,10 @@
 // Employee update endpoint (EMP-001, EMP-004), split from employees.ts.
 import {
-  type AuthUser,
   createProblemDetails,
   UpdateEmployeeRequestSchema,
 } from "@librehr/contracts";
 import { validateSpanishId, validateIban } from "@librehr/core";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { NotFoundError, ValidationError } from "../errors/index.js";
 import { endSecondariesInNewPrimary } from "../lib/primary-department.js";
 import {
@@ -23,13 +22,14 @@ import {
   type EmployeeRoutesContext,
 } from "./employees-context.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerUpdateRoute(
   router: Hono,
   ctx: EmployeeRoutesContext,
 ): void {
   const { sql, employeeRepo, auditRepo } = ctx;
   router.patch("/employees/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
@@ -94,49 +94,45 @@ export function registerUpdateRoute(
         detail: "An employee cannot be their own manager",
       });
 
-    const updated = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const current = await employeeRepo.findById(tx, id);
-        if (!current) {
-          throw new NotFoundError({ detail: "Employee not found" });
-        }
-        // Only a changed reference is checked, so a record is never locked
-        // out of edits by a value it already holds.
-        if (data.managerId && data.managerId !== current.managerId)
-          await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
-        if (data.locationId && data.locationId !== current.locationId)
-          await requireLocationInTenant(tx, data.locationId);
-        // ADR 0008 decision 13: employees stored without a primary
-        // department are tolerated until edited; an edit must supply one.
-        if (data.departmentId === undefined && current.departmentId === null)
-          throw new ValidationError({
-            status: 422,
-            code: "PRIMARY_DEPARTMENT_REQUIRED",
-            detail: "Choose a primary department for this employee",
-          });
-        if (
-          data.departmentId !== undefined &&
-          data.departmentId !== current.departmentId
-        ) {
-          await requireDepartmentInTenant(tx, data.departmentId);
-          await endSecondariesInNewPrimary(c, tx, {
-            employeeId: id,
-            departmentId: data.departmentId,
-            actorId: user.id,
-          });
-        }
-        const result = await employeeRepo.update(tx, id, data);
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.update",
-          resourceType: "employee",
-          resourceId: id,
+    const updated = await withUserTenant(sql, user, async (tx) => {
+      const current = await employeeRepo.findById(tx, id);
+      if (!current) {
+        throw new NotFoundError({ detail: "Employee not found" });
+      }
+      // Only a changed reference is checked, so a record is never locked
+      // out of edits by a value it already holds.
+      if (data.managerId && data.managerId !== current.managerId)
+        await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
+      if (data.locationId && data.locationId !== current.locationId)
+        await requireLocationInTenant(tx, data.locationId);
+      // ADR 0008 decision 13: employees stored without a primary
+      // department are tolerated until edited; an edit must supply one.
+      if (data.departmentId === undefined && current.departmentId === null)
+        throw new ValidationError({
+          status: 422,
+          code: "PRIMARY_DEPARTMENT_REQUIRED",
+          detail: "Choose a primary department for this employee",
         });
-        return result;
-      },
-    );
+      if (
+        data.departmentId !== undefined &&
+        data.departmentId !== current.departmentId
+      ) {
+        await requireDepartmentInTenant(tx, data.departmentId);
+        await endSecondariesInNewPrimary(c, tx, {
+          employeeId: id,
+          departmentId: data.departmentId,
+          actorId: user.id,
+        });
+      }
+      const result = await employeeRepo.update(tx, id, data);
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "employee.update",
+        resourceType: "employee",
+        resourceId: id,
+      });
+      return result;
+    });
 
     return c.json(toEmployeeProfile(updated, "full"));
   });

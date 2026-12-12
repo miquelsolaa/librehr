@@ -1,14 +1,12 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateTimeCorrectionSchema,
   DecideTimeCorrectionSchema,
   ListTimeCorrectionsQuerySchema,
 } from "@librehr/contracts";
 import {
-  withTenant,
   TimeCorrectionRepository,
   TimeRepository,
   EmployeeRepository,
@@ -47,6 +45,7 @@ import {
   scopedEmployeeFilter,
 } from "../policies/context.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createTimeCorrectionRoutes(
   sql: Sql,
   options: {
@@ -66,36 +65,32 @@ export function createTimeCorrectionRoutes(
 
   // 1. GET /time/corrections - List proposed corrections
   router.get("/time/corrections", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { employeeId: requestedEmpId, status } = parseQuery(
       c,
       ListTimeCorrectionsQuerySchema,
     );
 
-    const items = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // Managers see their own and their direct reports' corrections only.
-        const filter = scopedEmployeeFilter(
-          await resolvePolicyContext(c, tx),
-          "time.record.read",
-          requestedEmpId,
-        );
-        const rows = await correctionRepo.list(tx, {
-          employeeId: filter.employeeId,
-          status,
-        });
-        return rows.filter((r) => inEmployeeFilter(filter, r.employeeId));
-      },
-    );
+    const items = await withUserTenant(sql, user, async (tx) => {
+      // Managers see their own and their direct reports' corrections only.
+      const filter = scopedEmployeeFilter(
+        await resolvePolicyContext(c, tx),
+        "time.record.read",
+        requestedEmpId,
+      );
+      const rows = await correctionRepo.list(tx, {
+        employeeId: filter.employeeId,
+        status,
+      });
+      return rows.filter((r) => inEmployeeFilter(filter, r.employeeId));
+    });
 
     return c.json(items.map(toTimeCorrectionResponse));
   });
 
   // 2. POST /time/corrections - Submit a forgotten clocking correction
   router.post("/time/corrections", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!permissionScope(roleContext(user), "time.clock")) {
       throw new ForbiddenError({
         detail: "You cannot submit a time correction",
@@ -108,47 +103,43 @@ export function createTimeCorrectionRoutes(
     // correction to. Notices and mail go out only when this request created it,
     // so a replayed request notifies nobody again.
     let outbound: OutboundNotice[] = [];
-    const created = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const emp = await employeeRepo.findByUserId(tx, user.id);
-        if (!emp) return null;
+    const created = await withUserTenant(sql, user, async (tx) => {
+      const emp = await employeeRepo.findByUserId(tx, user.id);
+      if (!emp) return null;
 
-        // TIM-003: only the caller's own events can be corrected. A foreign
-        // tenant's, a colleague's and an unknown id get the same 404.
-        if (
-          data.refEventId &&
-          !(await timeRepo.findEventForEmployee(tx, data.refEventId, emp.id))
-        ) {
-          throw new NotFoundError({
-            code: "REF_EVENT_NOT_FOUND",
-            detail: "Referenced time event not found",
-          });
-        }
-
-        // A replayed request (offline punch, lost response) returns the
-        // stored one and does not notify the approver again.
-        const corr = await correctionRepo.createOnce(tx, {
-          employeeId: emp.id,
-          refEventId: data.refEventId,
-          proposedEventType: data.proposedEventType,
-          proposedOccurredAt: new Date(data.proposedOccurredAt),
-          reason: data.reason,
+      // TIM-003: only the caller's own events can be corrected. A foreign
+      // tenant's, a colleague's and an unknown id get the same 404.
+      if (
+        data.refEventId &&
+        !(await timeRepo.findEventForEmployee(tx, data.refEventId, emp.id))
+      ) {
+        throw new NotFoundError({
+          code: "REF_EVENT_NOT_FOUND",
+          detail: "Referenced time event not found",
         });
+      }
 
-        if (corr.created) {
-          outbound = await notifyCorrectionApprovers(tx, {
-            employeeId: emp.id,
-            employeeName: `${emp.firstName} ${emp.lastName}`,
-            occurredAt: corr.correction.proposedOccurredAt,
-            appUrl: options.appUrl,
-          });
-        }
+      // A replayed request (offline punch, lost response) returns the
+      // stored one and does not notify the approver again.
+      const corr = await correctionRepo.createOnce(tx, {
+        employeeId: emp.id,
+        refEventId: data.refEventId,
+        proposedEventType: data.proposedEventType,
+        proposedOccurredAt: new Date(data.proposedOccurredAt),
+        reason: data.reason,
+      });
 
-        return corr;
-      },
-    );
+      if (corr.created) {
+        outbound = await notifyCorrectionApprovers(tx, {
+          employeeId: emp.id,
+          employeeName: `${emp.firstName} ${emp.lastName}`,
+          occurredAt: corr.correction.proposedOccurredAt,
+          appUrl: options.appUrl,
+        });
+      }
+
+      return corr;
+    });
 
     await deliverNotices(options.mailPort, outbound);
 
@@ -186,120 +177,116 @@ export function createTimeCorrectionRoutes(
 
   // 3. POST /time/corrections/:id/decide - Approve or Reject correction
   router.post("/time/corrections/:id/decide", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: correctionId } = parseParams(c, IdParamSchema, {
       detail: "Correction not found",
     });
     const body = await parseJsonBody(c, DecideTimeCorrectionSchema);
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const corr = await correctionRepo.findById(tx, correctionId);
-        if (!corr) return { error: "NOT_FOUND" as const };
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const corr = await correctionRepo.findById(tx, correctionId);
+      if (!corr) return { error: "NOT_FOUND" as const };
 
-        const targetEmp = await employeeRepo.findById(tx, corr.employeeId);
-        if (!targetEmp) return { error: "NOT_FOUND" as const };
+      const targetEmp = await employeeRepo.findById(tx, corr.employeeId);
+      if (!targetEmp) return { error: "NOT_FOUND" as const };
 
-        const ctx = await resolvePolicyContext(c, tx);
-        // TIM-003: nobody decides their own correction, admins included.
-        assertNotSelfApproval(ctx, {
-          employeeId: targetEmp.id,
-          userId: targetEmp.userId,
+      const ctx = await resolvePolicyContext(c, tx);
+      // TIM-003: nobody decides their own correction, admins included.
+      assertNotSelfApproval(ctx, {
+        employeeId: targetEmp.id,
+        userId: targetEmp.userId,
+      });
+      if (!canDecideCorrection(ctx, targetEmp)) {
+        return { error: "FORBIDDEN" as const };
+      }
+
+      // Decided once: lock the row and re-read its status under the lock.
+      if (
+        (await correctionRepo.lockForDecision(tx, correctionId)) !== "pending"
+      ) {
+        throw new ConflictError({
+          code: "ALREADY_DECIDED",
+          detail: "This request has already been decided",
         });
-        if (!canDecideCorrection(ctx, targetEmp)) {
-          return { error: "FORBIDDEN" as const };
-        }
+      }
 
-        // Decided once: lock the row and re-read its status under the lock.
-        if (
-          (await correctionRepo.lockForDecision(tx, correctionId)) !== "pending"
-        ) {
+      const approverEmp = await employeeRepo.findByUserId(tx, user.id);
+      const approverId = approverEmp ? approverEmp.id : user.id;
+
+      let createdEventId: string | null = null;
+
+      if (body.decision === "approve") {
+        // Re-check the reference: rows stored before the create-time check
+        // may name another employee's event or none at all, and approving
+        // them would make resolveCorrections fail for this employee's
+        // timesheet. Rejecting such a row stays possible.
+        const refValid = corr.refEventId
+          ? !!(await timeRepo.findEventForEmployee(
+              tx,
+              corr.refEventId,
+              corr.employeeId,
+            ))
+          : corr.proposedEventType !== "correction";
+        if (!refValid) {
           throw new ConflictError({
-            code: "ALREADY_DECIDED",
-            detail: "This request has already been decided",
+            code: "INVALID_REFERENCE",
+            detail: "The correction references an invalid time event",
           });
         }
 
-        const approverEmp = await employeeRepo.findByUserId(tx, user.id);
-        const approverId = approverEmp ? approverEmp.id : user.id;
-
-        let createdEventId: string | null = null;
-
-        if (body.decision === "approve") {
-          // Re-check the reference: rows stored before the create-time check
-          // may name another employee's event or none at all, and approving
-          // them would make resolveCorrections fail for this employee's
-          // timesheet. Rejecting such a row stays possible.
-          const refValid = corr.refEventId
-            ? !!(await timeRepo.findEventForEmployee(
-                tx,
-                corr.refEventId,
-                corr.employeeId,
-              ))
-            : corr.proposedEventType !== "correction";
-          if (!refValid) {
-            throw new ConflictError({
-              code: "INVALID_REFERENCE",
-              detail: "The correction references an invalid time event",
-            });
-          }
-
-          // The correction is a new event that references the original; the
-          // original stays in the chain untouched (TIM-003).
-          const createdEv = await timeRepo.appendEvent(tx, options.sign, {
-            organizationId: user.organizationId,
-            employeeId: corr.employeeId,
-            eventType: corr.proposedEventType as
-              | "clock_in"
-              | "clock_out"
-              | "break_start"
-              | "break_end"
-              | "correction",
-            occurredAt: corr.proposedOccurredAt,
-            source: "manual",
-            actorId: user.id,
-            refEventId: corr.refEventId,
-            reason: `Approved correction: ${corr.reason}`,
-          });
-
-          createdEventId = createdEv.id;
-        }
-
-        const updated = await correctionRepo.updateDecision(tx, correctionId, {
-          status: body.decision === "approve" ? "approved" : "rejected",
-          approverId,
-          decisionReason: body.reason,
-          createdEventId,
-        });
-
-        await auditRepo.log(tx, {
+        // The correction is a new event that references the original; the
+        // original stays in the chain untouched (TIM-003).
+        const createdEv = await timeRepo.appendEvent(tx, options.sign, {
+          organizationId: user.organizationId,
+          employeeId: corr.employeeId,
+          eventType: corr.proposedEventType as
+            | "clock_in"
+            | "clock_out"
+            | "break_start"
+            | "break_end"
+            | "correction",
+          occurredAt: corr.proposedOccurredAt,
+          source: "manual",
           actorId: user.id,
-          action: `time.correction.${body.decision}`,
-          resourceType: "time_correction",
-          resourceId: correctionId,
-          metadata: {
-            decision: body.decision,
-            reason: body.reason ?? null,
-            createdEventId,
-          },
+          refEventId: corr.refEventId,
+          reason: `Approved correction: ${corr.reason}`,
         });
 
-        // Notify employee
-        if (targetEmp.userId) {
-          await notificationRepo.create(tx, {
-            userId: targetEmp.userId,
-            title: `Time Correction ${body.decision === "approve" ? "Approved" : "Rejected"}`,
-            body: `Your timesheet correction request was ${body.decision}d.`,
-            category: "time_decision",
-            link: "/time",
-          });
-        }
+        createdEventId = createdEv.id;
+      }
 
-        return { correction: updated };
-      },
-    );
+      const updated = await correctionRepo.updateDecision(tx, correctionId, {
+        status: body.decision === "approve" ? "approved" : "rejected",
+        approverId,
+        decisionReason: body.reason,
+        createdEventId,
+      });
+
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: `time.correction.${body.decision}`,
+        resourceType: "time_correction",
+        resourceId: correctionId,
+        metadata: {
+          decision: body.decision,
+          reason: body.reason ?? null,
+          createdEventId,
+        },
+      });
+
+      // Notify employee
+      if (targetEmp.userId) {
+        await notificationRepo.create(tx, {
+          userId: targetEmp.userId,
+          title: `Time Correction ${body.decision === "approve" ? "Approved" : "Rejected"}`,
+          body: `Your timesheet correction request was ${body.decision}d.`,
+          category: "time_decision",
+          link: "/time",
+        });
+      }
+
+      return { correction: updated };
+    });
 
     if ("error" in result) {
       if (result.error === "NOT_FOUND") {
