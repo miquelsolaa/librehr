@@ -5,7 +5,6 @@ import {
   plannedWorkingDates,
   type AbsenceCategory,
   type EmploymentPeriod,
-  type LocalPeriodTimesheetResult,
 } from "@librehr/core";
 import {
   EmployeeRepository,
@@ -14,7 +13,6 @@ import {
   ReportRepository,
   type TenantTx,
 } from "@librehr/db";
-import { buildTimesheet, type ZoneResolver } from "@librehr/time-export";
 import { AppError } from "../errors/index.js";
 
 export interface ReportPeriod {
@@ -187,24 +185,4 @@ export function daysOff(employee: ReportPeriodEmployee): Map<string, number> {
     for (const [date, fraction] of absence.days)
       off.set(date, Math.min(1, (off.get(date) ?? 0) + fraction));
   return off;
-}
-
-/** The employee's TIM-004 timesheet for the period, in their business zone. */
-export async function loadPeriodTimesheet(
-  tx: TenantTx,
-  zones: ZoneResolver,
-  employee: ReportPeriodEmployee,
-  period: ReportPeriod,
-): Promise<LocalPeriodTimesheetResult> {
-  const { timesheet } = await buildTimesheet(
-    tx,
-    {
-      employeeId: employee.id,
-      locationId: employee.locationId,
-      ...period,
-      employmentPeriods: employee.employmentPeriods,
-    },
-    zones,
-  );
-  return timesheet;
 }
