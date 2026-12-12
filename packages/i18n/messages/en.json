@@ -681,6 +681,9 @@
     "acceptFailed": "The invitation could not be accepted. Try again.",
     "emailPlaceholder": "colleague@company.com",
     "roleAuditor": "Inspector (read-only)",
+    "roleKiosk": "Kiosk (shared clock-in device)",
+    "kioskAccessUntilLabel": "Last day of access",
+    "kioskAccessUntilHint": "A kiosk account can only open the kiosk screen. Its access ends on this day; invite it again to renew. The maximum period is the one set for inspectors in Settings.",
     "accessExpired": "The access period of this invitation has ended. Ask for a new invitation."
   },
   "timeOff": {
@@ -911,6 +914,8 @@
     "correctionSuccess": "Correction requested successfully.",
     "kioskTitle": "Shared Tablet Kiosk",
     "kioskSubtitle": "Touch-screen terminal for fast employee clock-in and breaks.",
+    "kioskDeviceLabel": "Kiosk device",
+    "kioskDeviceNotice": "Signed in as a kiosk device for {orgName}. This account can only register clock-ins.",
     "kioskIdentifier": "Employee ID, Email, or Badge",
     "kioskPin": "PIN Code",
     "kioskPinPrompt": "Enter your 4-digit PIN",

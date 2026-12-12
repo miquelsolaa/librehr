@@ -1987,7 +1987,8 @@
               "admin",
               "manager",
               "employee",
-              "auditor"
+              "auditor",
+              "kiosk"
             ],
             "default": "employee"
           },
@@ -17016,7 +17017,8 @@
                       "admin",
                       "manager",
                       "employee",
-                      "auditor"
+                      "auditor",
+                      "kiosk"
                     ],
                     "default": "employee"
                   },

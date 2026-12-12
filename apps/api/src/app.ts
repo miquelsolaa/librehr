@@ -22,6 +22,7 @@ import {
 import { createCsrfMiddleware } from "./middleware/csrf.js";
 import { tenantContextMiddleware } from "./middleware/tenant-context.js";
 import { patScopeMiddleware } from "./middleware/pat-scopes.js";
+import { deviceRoleMiddleware } from "./middleware/device-role.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createAuthRoutes } from "./routes/auth.js";
@@ -310,6 +311,8 @@ export function createApp(deps: AppDependencies) {
   );
   app.use("*", tenantContextMiddleware);
   app.use("*", patScopeMiddleware);
+  // TIM-010: a kiosk device session reaches the kiosk routes and nothing else.
+  app.use("*", deviceRoleMiddleware);
 
   // 2. Health & Readiness
   const healthRoutes = createHealthRoutes(deps.sql);

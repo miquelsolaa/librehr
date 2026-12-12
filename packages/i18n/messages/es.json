@@ -681,6 +681,9 @@
     "acceptFailed": "No se ha podido aceptar la invitación. Inténtalo de nuevo.",
     "emailPlaceholder": "companera@empresa.es",
     "roleAuditor": "Inspector (solo lectura)",
+    "roleKiosk": "Quiosco (dispositivo compartido de fichaje)",
+    "kioskAccessUntilLabel": "Último día de acceso",
+    "kioskAccessUntilHint": "Una cuenta de quiosco solo puede abrir la pantalla de quiosco. Su acceso termina ese día; vuelve a invitarla para renovarlo. El periodo máximo es el fijado para inspectores en Configuración.",
     "accessExpired": "El periodo de acceso de esta invitación ha terminado. Pide una nueva invitación."
   },
   "timeOff": {
@@ -911,6 +914,8 @@
     "correctionSuccess": "Solicitud de corrección enviada con éxito.",
     "kioskTitle": "Quiosco Compartido para Tablet",
     "kioskSubtitle": "Terminal táctil para fichajes rápidos y pausas de empleados.",
+    "kioskDeviceLabel": "Dispositivo de quiosco",
+    "kioskDeviceNotice": "Sesión iniciada como dispositivo de quiosco de {orgName}. Esta cuenta solo puede registrar fichajes.",
     "kioskIdentifier": "ID de Empleado, Email o Tarjeta",
     "kioskPin": "Código PIN",
     "kioskPinPrompt": "Introduce tu PIN de 4 dígitos",

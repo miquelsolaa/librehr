@@ -1,18 +1,21 @@
 import { z } from "zod";
 import { SessionResponseSchema } from "./auth.js";
 import { AccessUntilSchema } from "./auditor-access.js";
+import { roleHasEmployeeRecord } from "./permissions.js";
 
 /**
  * TIM-008: an auditor invitation must carry the last day of access
  * (`accessUntil`, in the organization's time zone); other roles must not
  * (their access has no end date). The API also checks the day is today or
- * later and at most `auditorAccessMaxDays` days ahead.
+ * later and at most `auditorAccessMaxDays` days ahead. A kiosk device
+ * account (TIM-010, ADR 0005) follows the auditor rules: an end date and no
+ * department, because neither is an employee.
  */
 export const CreateInvitationRequestSchema = z
   .object({
     email: z.string().email("Valid email is required"),
     role: z
-      .enum(["admin", "manager", "employee", "auditor"])
+      .enum(["admin", "manager", "employee", "auditor", "kiosk"])
       .default("employee"),
     /**
      * ORG-007 (ADR 0008 decision 13): primary department of the employee
@@ -24,32 +27,33 @@ export const CreateInvitationRequestSchema = z
     accessUntil: AccessUntilSchema.optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.role === "auditor" && value.accessUntil === undefined) {
+    const employed = roleHasEmployeeRecord(value.role);
+    if (!employed && value.accessUntil === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["accessUntil"],
-        message: "An access end date is required for auditors",
+        message: "An access end date is required for auditors and kiosks",
       });
     }
-    if (value.role !== "auditor" && value.departmentId === undefined) {
+    if (employed && value.departmentId === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["departmentId"],
         message: "A primary department is required",
       });
     }
-    if (value.role === "auditor" && value.departmentId !== undefined) {
+    if (!employed && value.departmentId !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["departmentId"],
-        message: "Auditors do not belong to a department",
+        message: "Auditors and kiosks do not belong to a department",
       });
     }
-    if (value.role !== "auditor" && value.accessUntil !== undefined) {
+    if (employed && value.accessUntil !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["accessUntil"],
-        message: "An access end date is only allowed for auditors",
+        message: "An access end date is only allowed for auditors and kiosks",
       });
     }
   });

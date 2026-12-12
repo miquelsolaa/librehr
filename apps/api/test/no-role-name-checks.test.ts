@@ -22,7 +22,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   "edition.ts": { count: 1, reason: "display only: which edition panel" },
   "time.ts": { count: 1, reason: "auditor read-only branch (TIM-008)" },
   "invitations.ts": {
-    count: 2,
+    count: 1,
     reason: "compares the invitation's role, not the caller's",
   },
   "reports.ts": { count: 1, reason: "headcount route guard" },

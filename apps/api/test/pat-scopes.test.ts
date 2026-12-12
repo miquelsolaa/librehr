@@ -28,6 +28,48 @@ describe("personal access token scopes (ADM-006)", () => {
     );
   });
 
+  // Audit: the admin-only handling was a deny-list, so anything it did not
+  // name was open to a write (or read) token of an administrator.
+  it("keeps administration and bulk exports away from read and write tokens", () => {
+    const rw = ["read", "write"];
+    for (const [method, path] of [
+      ["PATCH", "/v1/settings/retention"],
+      ["GET", "/v1/settings/retention"],
+      ["POST", "/v1/employees/abc/memberships"],
+      ["PATCH", "/v1/employees/abc/memberships/def"],
+      ["POST", "/v1/leave/policies"],
+      ["PATCH", "/v1/leave/policies/abc"],
+      ["PATCH", "/v1/employees/abc"],
+      ["POST", "/v1/employees"],
+      ["GET", "/v1/employees/export"],
+      ["GET", "/v1/time/export"],
+      ["PATCH", "/v1/org"],
+      ["POST", "/v1/time/kiosk/clock"],
+      ["PATCH", "/v1/people/abc/pin"],
+      ["GET", "/v1/documents/abc/download"],
+    ] as const) {
+      expect(patScopeAllows(rw, method, path), `${method} ${path}`).toBe(false);
+    }
+    expect(patScopeAllows(["admin"], "PATCH", "/v1/employees/abc")).toBe(true);
+    expect(patScopeAllows(["admin"], "GET", "/v1/employees/export")).toBe(true);
+    // Never with a token, whatever its scopes.
+    expect(patScopeAllows(["admin"], "PATCH", "/v1/settings/retention")).toBe(
+      false,
+    );
+    expect(patScopeAllows(["admin"], "POST", "/v1/time/kiosk/clock")).toBe(
+      false,
+    );
+  });
+
+  it("refuses a route nobody classified, for every scope", () => {
+    const all = ["read", "write", "admin"];
+    expect(patScopeAllows(all, "GET", "/v1/brand-new")).toBe(false);
+    expect(patScopeAllows(all, "POST", "/v1/employees/abc/brand-new")).toBe(
+      false,
+    );
+    expect(patScopeAllows(["read"], "HEAD", "/v1/employees")).toBe(true);
+  });
+
   it("requires the admin scope for admin route groups", () => {
     expect(patScopeAllows(["admin"], "GET", "/v1/audit")).toBe(true);
     expect(patScopeAllows(["admin"], "GET", "/v1/employees/a/dsr-export")).toBe(

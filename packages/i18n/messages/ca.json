@@ -681,6 +681,9 @@
     "acceptFailed": "No s'ha pogut acceptar la invitació. Torna-ho a provar.",
     "emailPlaceholder": "companya@empresa.cat",
     "roleAuditor": "Inspector (només lectura)",
+    "roleKiosk": "Quiosc (dispositiu compartit de fitxatge)",
+    "kioskAccessUntilLabel": "Últim dia d'accés",
+    "kioskAccessUntilHint": "Un compte de quiosc només pot obrir la pantalla de quiosc. El seu accés acaba aquest dia; torna a convidar-lo per renovar-lo. El període màxim és el fixat per als inspectors a Configuració.",
     "accessExpired": "El període d’accés d’aquesta invitació ha acabat. Demana una nova invitació."
   },
   "timeOff": {
@@ -911,6 +914,8 @@
     "correctionSuccess": "Sol·licitud de correcció enviada amb èxit.",
     "kioskTitle": "Quiosc Compartit per a Tauleta",
     "kioskSubtitle": "Terminal tàctil per a marcatges ràpids i pauses de treballadors.",
+    "kioskDeviceLabel": "Dispositiu de quiosc",
+    "kioskDeviceNotice": "Sessió iniciada com a dispositiu de quiosc de {orgName}. Aquest compte només pot registrar fitxatges.",
     "kioskIdentifier": "ID d'Empleat, Correu o Targeta",
     "kioskPin": "Codi PIN",
     "kioskPinPrompt": "Introdueix el teu PIN de 4 dígits",

@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import postgres from "postgres";
 import { runMigrations } from "@librehr/db/migrate";
 import { configureEnvelopeKeys } from "@librehr/db";
+import { assertRuntimeRole } from "@librehr/db/db-roles";
 import { loadEnv } from "./env.js";
 import { createApp } from "./app.js";
 import {
@@ -55,6 +56,21 @@ async function bootstrap() {
   // runtime role (librehr_app, NOBYPASSRLS). The owner role in
   // DATABASE_MIGRATION_URL is only used for migrations above.
   const sql = postgres(env.DATABASE_URL, { max: env.DATABASE_POOL_MAX });
+  // The name check in loadEnv cannot see a superuser with another name, so
+  // ask the server: a SUPERUSER or BYPASSRLS role ignores RLS for every tenant.
+  try {
+    await assertRuntimeRole(sql, {
+      variable: "DATABASE_URL",
+      expectedRole: "librehr_app",
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (env.NODE_ENV === "production") {
+      logger.error({ msg: message });
+      process.exit(1);
+    }
+    logger.warn({ msg: `${message} Production refuses to start like this.` });
+  }
   const mailPort = new SmtpMailAdapter({
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
