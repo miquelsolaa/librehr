@@ -1,8 +1,11 @@
 const worker = globalThis;
 const { Request, Response, URL, fetch } = worker;
-// Bump when the offline document or an asset it uses changes.
+// Served by app/offline-clock-sw.js/route.ts, which replaces the placeholder
+// with a fingerprint of this file and every asset below. Assets are answered
+// cache-first, so the version is what delivers a changed offline clock: a
+// new version installs into a new cache and the old ones are deleted.
 const CACHE_PREFIX = "librehr-offline-clock-";
-const CACHE = CACHE_PREFIX + "1";
+const CACHE = CACHE_PREFIX + "__OFFLINE_CLOCK_VERSION__";
 const languages = ["ca", "es", "en"];
 const screen = (language) => `/offline-clock/screen/${language}.html`;
 const assets = [
