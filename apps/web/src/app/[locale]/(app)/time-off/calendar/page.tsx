@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
+import { localIsoDate } from "@/lib/format";
 import { LoadError } from "@/components/load-error";
 import type { Department, OrgGroup, TeamAbsence } from "@librehr/contracts";
 
@@ -54,29 +55,27 @@ export default function TeamCalendarPage() {
     fetchFilters();
   }, [fetchFilters]);
 
+  // Only the latest request may update the month, and none after unmount.
+  const requestRef = React.useRef(0);
+  React.useEffect(() => () => void (requestRef.current += 1), []);
+
   const fetchAbsences = React.useCallback(async () => {
+    const request = ++requestRef.current;
     const session = getStoredSession();
     if (!session) {
       setLoading(false);
       return;
     }
 
+    setLoading(true);
     try {
-      const startOfMonth = new Date(
-        currentMonth.getFullYear(),
-        currentMonth.getMonth(),
-        1,
-      )
-        .toISOString()
-        .slice(0, 10);
-
-      const endOfMonth = new Date(
-        currentMonth.getFullYear(),
-        currentMonth.getMonth() + 1,
-        0,
-      )
-        .toISOString()
-        .slice(0, 10);
+      // Local days: toISOString() would shift the month by a day in UTC+ zones.
+      const startOfMonth = localIsoDate(
+        new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1),
+      );
+      const endOfMonth = localIsoDate(
+        new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0),
+      );
 
       const client = getApiClient();
       const [kind, id] = filter.split(":");
@@ -87,14 +86,16 @@ export default function TeamCalendarPage() {
         ...(kind === "group" && id ? { groupId: id } : {}),
       });
 
+      if (request !== requestRef.current) return;
       setAbsences(res);
       setLoadError(false);
     } catch {
+      if (request !== requestRef.current) return;
       // An empty month here would wrongly read as "everyone is in".
       setAbsences([]);
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }, [currentMonth, filter]);
 

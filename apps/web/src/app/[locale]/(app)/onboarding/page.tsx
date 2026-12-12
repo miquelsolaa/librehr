@@ -411,8 +411,10 @@ export default function OnboardingPage() {
                     {t("importErrorsTitle")}
                   </h4>
                   <ul className="list-disc pl-5 text-xs text-danger space-y-1">
-                    {importReport.errors.map((err, idx) => (
-                      <li key={idx}>
+                    {importReport.errors.map((err) => (
+                      // One error per row and field; the message tells apart
+                      // two rules failing on the same cell.
+                      <li key={`${err.row}:${err.field}:${err.message}`}>
                         {t("importRow", { row: err.row })}{" "}
                         <span className="font-semibold">{err.field}</span> —{" "}
                         {err.message}

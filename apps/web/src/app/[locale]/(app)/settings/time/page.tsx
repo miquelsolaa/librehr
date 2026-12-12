@@ -5,11 +5,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, Input, PageHeader } from "@librehr/ui";
-import {
-  CreateScheduleAssignmentSchema,
-  type EmployeeListItem,
-} from "@librehr/contracts";
+import { CreateScheduleAssignmentSchema } from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
+import { EmployeePicker } from "@/components/employee-picker";
+import { useEmployeeSearch } from "@/lib/use-employee-search";
 import { useWorkingWeekPrefill } from "./use-working-week-template";
 
 import { ChevronLeft } from "lucide-react";
@@ -27,8 +26,9 @@ export default function ScheduleSettingsPage() {
   const t = useTranslations("scheduleSettings");
   const tNav = useTranslations("nav");
   const locale = String(useParams()?.["locale"] ?? "ca");
-  const [employees, setEmployees] = React.useState<EmployeeListItem[]>([]);
-  const [search, setSearch] = React.useState("");
+  // Searches the whole directory: one page would silently hide the rest.
+  const directory = useEmployeeSearch();
+  const { loading, failed: loadError } = directory;
   const [employeeId, setEmployeeId] = React.useState("");
   const [name, setName] = React.useState("");
   const [effectiveFrom, setEffectiveFrom] = React.useState("");
@@ -39,41 +39,12 @@ export default function ScheduleSettingsPage() {
   const [breaks, setBreaks] = React.useState<string[]>(() =>
     dayKeys.map(() => ""),
   );
-  const [loading, setLoading] = React.useState(true);
-  const [loadError, setLoadError] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<
     "invalid" | "saveError" | "overlap" | null
   >(null);
   const [saved, setSaved] = React.useState(false);
-  const sequence = React.useRef(0);
   const template = useWorkingWeekPrefill(setHours);
-
-  const loadEmployees = React.useCallback(async () => {
-    const request = ++sequence.current;
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const response = await apiClient.listEmployees({
-        pageSize: 100,
-        ...(search.trim() ? { search: search.trim() } : {}),
-      });
-      if (request === sequence.current) setEmployees(response.items);
-    } catch {
-      if (request === sequence.current) {
-        setEmployees([]);
-        setLoadError(true);
-      }
-    } finally {
-      if (request === sequence.current) setLoading(false);
-    }
-  }, [search]);
-  React.useEffect(() => {
-    void loadEmployees();
-    return () => {
-      sequence.current++;
-    };
-  }, [loadEmployees]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -137,7 +108,7 @@ export default function ScheduleSettingsPage() {
       {loadError && (
         <div role="alert" className="space-y-2">
           <p>{t("loadError")}</p>
-          <Button variant="outline" onClick={() => void loadEmployees()}>
+          <Button variant="outline" onClick={directory.reload}>
             {t("retry")}
           </Button>
         </div>
@@ -157,36 +128,19 @@ export default function ScheduleSettingsPage() {
           </p>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label htmlFor="schedule-search" className="text-sm font-medium">
-              {t("searchEmployee")}
-            </label>
-            <Input
-              id="schedule-search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="schedule-employee" className="text-sm font-medium">
-              {t("employee")}
-            </label>
-            <select
-              id="schedule-employee"
-              required
-              value={employeeId}
-              onChange={(e) => setEmployeeId(e.target.value)}
-              disabled={loading || loadError}
-              className="min-h-11 w-full rounded-input border border-border bg-background px-3 text-sm"
-            >
-              <option value="">{t("selectEmployee")}</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.firstName} {employee.lastName}
-                </option>
-              ))}
-            </select>
-          </div>
+          <EmployeePicker
+            id="schedule"
+            directory={directory}
+            value={employeeId}
+            onChange={setEmployeeId}
+            searchLabel={t("searchEmployee")}
+            selectLabel={t("employee")}
+            placeholder={t("selectEmployee")}
+            truncatedHint={(shown, total) =>
+              t("employeesTruncated", { shown, total })
+            }
+            required
+          />
           <div className="space-y-1">
             <label htmlFor="schedule-name" className="text-sm font-medium">
               {t("name")}

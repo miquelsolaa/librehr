@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Coffee,
   LogOut,
@@ -12,10 +12,13 @@ import {
   Tablet,
 } from "lucide-react";
 import { getApiClient } from "@/lib/api-client";
+import { formatDate, formatDateTime } from "@/lib/format";
 import type { KioskClockResponse } from "@librehr/contracts";
 
 export default function KioskModePage() {
   const t = useTranslations("timeTracking");
+  // The app's language, not the tablet's browser setting.
+  const locale = useLocale();
 
   const [currentTime, setCurrentTime] = React.useState<string>("");
   const [currentDate, setCurrentDate] = React.useState<string>("");
@@ -32,7 +35,9 @@ export default function KioskModePage() {
     const updateTime = () => {
       const now = new Date();
       setCurrentTime(
-        now.toLocaleTimeString([], {
+        formatDateTime(now, locale, {
+          dateStyle: undefined,
+          timeStyle: undefined,
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
@@ -40,7 +45,8 @@ export default function KioskModePage() {
         }),
       );
       setCurrentDate(
-        now.toLocaleDateString([], {
+        formatDate(now, locale, {
+          dateStyle: undefined,
           weekday: "long",
           year: "numeric",
           month: "long",
@@ -52,7 +58,7 @@ export default function KioskModePage() {
     updateTime();
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [locale]);
 
   // Auto-reset countdown after successful clock event
   React.useEffect(() => {
@@ -159,7 +165,9 @@ export default function KioskModePage() {
               {t("kioskClockSuccess", { name: successEvent.employeeName })}
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              {new Date(successEvent.occurredAt).toLocaleTimeString([], {
+              {formatDateTime(successEvent.occurredAt, locale, {
+                dateStyle: undefined,
+                timeStyle: undefined,
                 hour: "2-digit",
                 minute: "2-digit",
                 second: "2-digit",

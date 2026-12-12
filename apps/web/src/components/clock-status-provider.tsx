@@ -18,6 +18,8 @@ import {
 import {
   enqueueClockEvent,
   listQueuedClockEvents,
+  listRefusedClockEvents,
+  removeQueuedClockEvent,
   type QueuedClockEvent,
 } from "@/lib/offline-clock-queue";
 import {
@@ -49,6 +51,14 @@ export interface ClockStatusValue {
   queued: readonly QueuedClockEvent[];
   /** Outcome of the last attempt to send `queued`; null while sending. */
   sync: ReplayOutcome | null;
+  /**
+   * Clock actions the API refused for good. They are not on the time record
+   * and are never dropped silently: the person discards each one or asks
+   * for a correction (TIM-001, TIM-003).
+   */
+  notRecorded: readonly QueuedClockEvent[];
+  /** Removes a not-recorded clock action from this device. */
+  discard: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   /** Records a clock event, or queues it offline. `true` when kept. */
   act: (eventType: ClockEventType) => Promise<boolean>;
@@ -93,19 +103,32 @@ export function ClockStatusProvider({
   const [error, setError] = React.useState<ClockStatusValue["error"]>(null);
   const [pending, setPending] = React.useState(false);
   const [queued, setQueued] = React.useState<QueuedClockEvent[]>([]);
+  const [notRecorded, setNotRecorded] = React.useState<QueuedClockEvent[]>([]);
   const [sync, setSync] = React.useState<ReplayOutcome | null>("done");
   const correctionReason = t("offlineCorrectionReason");
   const snapshotRequest = React.useRef(0);
 
   const loadQueue = React.useCallback(async () => {
     const owner = ownerOfSession();
-    const list = owner
-      ? await listQueuedClockEvents(owner).catch(() => [])
-      : [];
+    const [list, refused] = owner
+      ? await Promise.all([
+          listQueuedClockEvents(owner).catch(() => []),
+          listRefusedClockEvents(owner).catch(() => []),
+        ])
+      : [[], []];
     if (!sameOwner(owner, ownerOfSession())) return [];
     setQueued(list);
+    setNotRecorded(refused);
     return list;
   }, []);
+
+  const discard = React.useCallback(
+    async (id: string) => {
+      await removeQueuedClockEvent(id);
+      await loadQueue();
+    },
+    [loadQueue],
+  );
 
   const flushQueue = React.useCallback(async () => {
     const owner = ownerOfSession();
@@ -254,6 +277,7 @@ export function ClockStatusProvider({
       setStatus(null);
       setLastEvent(null);
       setQueued([]);
+      setNotRecorded([]);
       void refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -295,10 +319,24 @@ export function ClockStatusProvider({
       pending,
       queued,
       sync,
+      notRecorded,
+      discard,
       refresh,
       act,
     };
-  }, [status, lastEvent, loading, error, pending, queued, sync, refresh, act]);
+  }, [
+    status,
+    lastEvent,
+    loading,
+    error,
+    pending,
+    queued,
+    sync,
+    notRecorded,
+    discard,
+    refresh,
+    act,
+  ]);
 
   return (
     <ClockStatusContext.Provider value={value}>
