@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { usePathname, useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -24,13 +25,17 @@ import { ClockWidget } from "../../../components/clock-widget";
 import { ClockStatusProvider } from "../../../components/clock-status-provider";
 import { UserMenu } from "../../../components/user-menu";
 import { EmailVerificationBanner } from "../../../components/email-verification-banner";
-import { KioskShell } from "./kiosk/kiosk-shell";
-import { getStoredSession } from "@/lib/auth";
-import { getApiClient } from "@/lib/api-client";
 import {
-  APPROVALS_CHANGED_EVENT,
-  type ApprovalsChangedDetail,
-} from "@/lib/approvals-events";
+  MeProvider,
+  useHasStoredProfile,
+  useShellUser,
+} from "../../../components/me-provider";
+import {
+  PendingApprovalsProvider,
+  usePendingApprovals,
+} from "../../../components/pending-approvals-provider";
+import { useApiQuery } from "@/lib/use-api-query";
+import { KioskShell } from "./kiosk/kiosk-shell";
 
 /**
  * Destinations about the signed-in person: everything an employee sees, and
@@ -39,84 +44,49 @@ import {
 const PERSONAL_PATHS = new Set(["home", "time-off", "time", "documents"]);
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  // One request each for the account and the pending decisions, shared by
+  // the shell and every screen under it.
+  return (
+    <MeProvider>
+      <PendingApprovalsProvider>
+        <ClockStatusProvider>
+          <AppShell>{children}</AppShell>
+        </ClockStatusProvider>
+      </PendingApprovalsProvider>
+    </MeProvider>
+  );
+}
+
+function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const params = useParams();
   const locale = (params?.["locale"] as string | undefined) ?? "ca";
 
   const tNav = useTranslations("nav");
 
-  const [userName, setUserName] = React.useState<string | null>(null);
-  const [userRole, setUserRole] = React.useState<string | null>(null);
+  // Identity comes from the server, not the stored session: a stale stored
+  // name or role must never drive the shell (redesign plan item 2.1). No
+  // name is shown rather than a guessed one; the API still enforces every
+  // permission.
+  const user = useShellUser();
+  const userName = user ? user.name || user.email : null;
+  const userRole = user?.role ?? null;
+  // LEA-004 / TIM-003: pending decisions for the nav badge.
+  const approvalCount = usePendingApprovals().count;
+
+  const organization = useApiQuery(
+    // TIM-010: a kiosk device may not read the organization; its bare shell
+    // needs no name. Nobody is asked before the role is known.
+    useHasStoredProfile() && userRole !== null && userRole !== "kiosk"
+      ? "organization"
+      : null,
+    (client) => client.getOrganization(),
+    { onUnauthorized: "ignore" },
+  );
   // Empty until the organization loads, so the shell never shows a guessed
   // name; the brand is shown only when the lookup fails.
-  const [orgName, setOrgName] = React.useState("");
-  const [approvalCount, setApprovalCount] = React.useState(0);
-
-  // LEA-004 / TIM-003: pending decisions for the nav badge. Fetched once and
-  // again whenever the approvals page reports a decision; no polling.
-  React.useEffect(() => {
-    if (!userRole || userRole === "auditor" || userRole === "kiosk") return;
-    let active = true;
-    const refresh = () => {
-      void getApiClient()
-        .listPendingApprovals()
-        .then((p) => {
-          if (active) {
-            setApprovalCount(p.leaveRequests.length + p.timeCorrections.length);
-          }
-        })
-        .catch(() => {
-          // The badge is a hint; the page itself reports failures.
-        });
-    };
-    const onChanged = (event: Event) => {
-      const { count } = (event as CustomEvent<ApprovalsChangedDetail>).detail;
-      if (typeof count === "number") setApprovalCount(count);
-      else refresh();
-    };
-    refresh();
-    window.addEventListener(APPROVALS_CHANGED_EVENT, onChanged);
-    return () => {
-      active = false;
-      window.removeEventListener(APPROVALS_CHANGED_EVENT, onChanged);
-    };
-  }, [userRole]);
-
-  React.useEffect(() => {
-    // Identity comes from the server, not the stored session: a stale stored
-    // name or role must never drive the shell (redesign plan item 2.1).
-    const stored = getStoredSession();
-    if (!stored) return;
-    // TIM-010: a kiosk device gets its bare shell at once. The cached role is
-    // only trusted to show less; the server's answer below replaces it.
-    if (stored.role === "kiosk") setUserRole("kiosk");
-    let active = true;
-    void getApiClient()
-      .getMe()
-      .then(({ user }) => {
-        if (!active) return;
-        setUserName(user.name || user.email);
-        setUserRole(user.role);
-      })
-      .catch(() => {
-        // No name is shown rather than a guessed one; the API still
-        // enforces every permission.
-      });
-    // A kiosk device may not read the organization; its shell asks /v1/me.
-    if (stored.role !== "kiosk") {
-      void getApiClient()
-        .getOrganization()
-        .then((organization) => {
-          if (active) setOrgName(organization.name);
-        })
-        .catch(() => {
-          if (active) setOrgName("LibreHR");
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, []);
+  const orgName =
+    organization.data?.name ?? (organization.error ? "LibreHR" : "");
 
   // TIM-010 (ADR 0005): a kiosk device account sees the kiosk screen only.
   if (userRole === "kiosk") {
@@ -258,7 +228,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     pathname === `/${locale}/home` || pathname === `/${locale}/time`;
 
   return (
-    <ClockStatusProvider>
+    <>
       <div className="flex min-h-screen bg-background">
         <a
           href="#main-content"
@@ -272,6 +242,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           currentPath={pathname}
           orgName={orgName}
           ariaLabel={tNav("mainNavigation")}
+          linkComponent={Link}
         />
 
         {/* Main content area */}
@@ -280,7 +251,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             brand={
               // The sidebar carries the brand on desktop. The name is kept
               // while the organization name loads, so the link is never unnamed.
-              <a
+              <Link
                 href={`/${locale}/home`}
                 aria-label={orgName || "LibreHR"}
                 className="flex min-w-0 items-center gap-2 rounded-input focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring md:hidden"
@@ -293,7 +264,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <span className="truncate text-sm font-semibold text-foreground">
                   {orgName}
                 </span>
-              </a>
+              </Link>
             }
             actions={
               <div className="flex items-center gap-2">
@@ -330,9 +301,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             ariaLabel={tNav("mobileNavigation")}
             moreLabel={tNav("more")}
             moreBadgeLabel={(count) => tNav("pendingCount", { count })}
+            linkComponent={Link}
           />
         </div>
       </div>
-    </ClockStatusProvider>
+    </>
   );
 }

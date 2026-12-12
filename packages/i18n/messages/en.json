@@ -136,7 +136,15 @@
     "generic": "An unexpected error occurred.",
     "notFound": "The requested resource could not be found.",
     "unauthorized": "Sign in is required to access this resource.",
-    "forbidden": "You do not have permission to perform this action."
+    "forbidden": "You do not have permission to perform this action.",
+    "pageErrorTitle": "This page could not be shown",
+    "pageErrorDescription": "Something failed while showing this page. Try again.",
+    "pageErrorRetry": "Try again",
+    "pageErrorSupport": "If it keeps happening, contact your administrator.",
+    "pageNotFoundTitle": "Page not found",
+    "pageNotFoundDescription": "This address does not match any page. It may have been moved, or the link may be incomplete.",
+    "pageNotFoundHome": "Go to home",
+    "pageLoading": "Loading page"
   },
   "home": {
     "homeTitle": "Home",

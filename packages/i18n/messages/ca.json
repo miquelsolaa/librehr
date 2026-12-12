@@ -136,7 +136,15 @@
     "generic": "S'ha produït un error inesperat.",
     "notFound": "No s'ha trobat el recurs sol·licitat.",
     "unauthorized": "Cal iniciar sessió per accedir-hi.",
-    "forbidden": "No tens permís per realitzar aquesta acció."
+    "forbidden": "No tens permís per realitzar aquesta acció.",
+    "pageErrorTitle": "No s'ha pogut mostrar aquesta pàgina",
+    "pageErrorDescription": "Alguna cosa ha fallat en mostrar aquesta pàgina. Torna-ho a provar.",
+    "pageErrorRetry": "Torna-ho a provar",
+    "pageErrorSupport": "Si continua passant, contacta amb l'administrador.",
+    "pageNotFoundTitle": "No s'ha trobat la pàgina",
+    "pageNotFoundDescription": "Aquesta adreça no correspon a cap pàgina. Pot ser que s'hagi mogut o que l'enllaç sigui incomplet.",
+    "pageNotFoundHome": "Ves a l'inici",
+    "pageLoading": "S'està carregant la pàgina"
   },
   "home": {
     "homeTitle": "Inici",

@@ -12,7 +12,18 @@ import type { QueueOwner } from "@/lib/offline-clock-queue";
 
 const SNAPSHOT_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * How long a server confirmation of the account is reused. The status is
+ * refreshed in bursts (every tab focus, reconnect and punch), and each
+ * refresh used to ask `/v1/me` again. Anything that could change the answer
+ * (sign-in, sign-out, a refused request) clears the confirmation at once.
+ */
+export const IDENTITY_FRESH_MS = 5 * 60 * 1000;
+
+let confirmedIdentity: (QueueOwner & { at: number }) | null = null;
+
 export function clearOfflineClockStatus() {
+  confirmedIdentity = null;
   try {
     globalThis.localStorage.removeItem(OFFLINE_CLOCK_STATUS_KEY);
   } catch {
@@ -38,15 +49,28 @@ export async function cacheOfflineClockStatus(
 ) {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const { user } = await getApiClient().getMe();
-    if (!sameClockOwner(owner, activeOwner())) return;
-    if (
-      user.role === "auditor" ||
-      user.id !== owner.userId ||
-      user.organizationId !== owner.organizationId
-    ) {
-      clearOfflineClockStatus();
-      return;
+    const recentlyConfirmed =
+      confirmedIdentity !== null &&
+      sameClockOwner(owner, confirmedIdentity) &&
+      Date.now() - confirmedIdentity.at < IDENTITY_FRESH_MS;
+    if (!recentlyConfirmed) {
+      // The offline screen is prepared only for the account the server says
+      // is signed in, never from the cached profile alone.
+      const { user } = await getApiClient().getMe();
+      if (!sameClockOwner(owner, activeOwner())) return;
+      if (
+        user.role === "auditor" ||
+        user.id !== owner.userId ||
+        user.organizationId !== owner.organizationId
+      ) {
+        clearOfflineClockStatus();
+        return;
+      }
+      confirmedIdentity = {
+        userId: owner.userId,
+        organizationId: owner.organizationId,
+        at: Date.now(),
+      };
     }
     const actor = ClockActionActorSchema.parse(owner);
     const confirmedStatus =

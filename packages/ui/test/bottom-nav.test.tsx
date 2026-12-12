@@ -59,4 +59,48 @@ describe("navigation badges", () => {
       /<span class="sr-only">, (<!-- -->)?4 pending<\/span>/,
     );
   });
+
+  it("renders links through the given link component, keeping their state", () => {
+    // A stand-in for a router link: marks itself so the test can tell it
+    // apart from a plain anchor, and forwards everything else.
+    const RouterLink = (
+      props: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string },
+    ) => <a data-router-link="" {...props} />;
+    const items = [
+      item("/en/home", "Home"),
+      item("/en/approvals", "Approvals", 3),
+    ];
+    const sidebar = renderToStaticMarkup(
+      <Sidebar
+        items={items}
+        currentPath="/en/approvals"
+        linkComponent={RouterLink}
+      />,
+    );
+    expect(sidebar.match(/<a data-router-link=""/g)).toHaveLength(2);
+    expect(sidebar).toMatch(
+      /<a data-router-link="" href="\/en\/approvals" aria-current="page"/,
+    );
+    expect(sidebar).toMatch(/<span class="sr-only">, 3 pending/);
+
+    const bottom = renderToStaticMarkup(
+      <BottomNav
+        items={items}
+        currentPath="/en/home"
+        linkComponent={RouterLink}
+      />,
+    );
+    expect(bottom.match(/<a data-router-link=""/g)).toHaveLength(2);
+    expect(bottom).toMatch(
+      /<a data-router-link="" href="\/en\/home" aria-current="page"/,
+    );
+    expect(bottom).toMatch(/<span class="sr-only">, 3 pending/);
+  });
+
+  it("uses plain anchors when no link component is given", () => {
+    const html = renderToStaticMarkup(
+      <Sidebar items={[item("/en/home", "Home")]} />,
+    );
+    expect(html).toMatch(/<a href="\/en\/home"/);
+  });
 });

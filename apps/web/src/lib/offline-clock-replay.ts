@@ -5,17 +5,10 @@ import {
   type QueueOwner,
   type QueuedClockEvent,
 } from "@/lib/offline-clock-queue";
+import { problemOf } from "@/lib/problem";
 
-/**
- * The API client throws the parsed problem body (a plain object) when the
- * server answered, and fetch throws an Error when nothing came back.
- */
-function problemOf(err: unknown): { status?: unknown; code?: unknown } | null {
-  if (typeof err !== "object" || err === null || err instanceof Error) {
-    return null;
-  }
-  return err as { status?: unknown; code?: unknown };
-}
+// Kept importable from here for existing callers; it lives in lib/problem.
+export { problemOf };
 
 /**
  * True when the request may never have reached the API: no connection, or a
