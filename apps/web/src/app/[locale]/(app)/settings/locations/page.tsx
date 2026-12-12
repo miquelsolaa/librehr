@@ -23,6 +23,7 @@ import {
   DialogDescription,
   DialogFooter,
   PageHeader,
+  ConfirmDialog,
 } from "@librehr/ui";
 import { apiClient } from "../../../../../lib/api-client.js";
 import { formatCalendarDate } from "@/lib/format";
@@ -68,6 +69,9 @@ export default function LocationsSettingsPage() {
   const [holidays, setHolidays] = React.useState<Holiday[]>([]);
   const [holidaysLoading, setHolidaysLoading] = React.useState(false);
   const [seeding, setSeeding] = React.useState(false);
+  const [pendingHolidayDelete, setPendingHolidayDelete] =
+    React.useState<Holiday | null>(null);
+  const [deletingHoliday, setDeletingHoliday] = React.useState(false);
 
   // Add holiday form state
   const [newDate, setNewDate] = React.useState("");
@@ -183,14 +187,17 @@ export default function LocationsSettingsPage() {
     }
   };
 
-  const handleDeleteHoliday = async (id: string) => {
-    if (!holidayLoc) return;
+  const handleDeleteHoliday = async () => {
+    if (!holidayLoc || !pendingHolidayDelete || deletingHoliday) return;
     setHolidayActionError(false);
+    setDeletingHoliday(true);
     try {
-      await apiClient.deleteHoliday(id);
+      await apiClient.deleteHoliday(pendingHolidayDelete.id);
       loadHolidays(holidayLoc.id, selectedYear);
     } catch {
       setHolidayActionError(true);
+    } finally {
+      setDeletingHoliday(false);
     }
   };
 
@@ -603,8 +610,9 @@ export default function LocationsSettingsPage() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleDeleteHoliday(h.id)}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-input text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      disabled={deletingHoliday}
+                      onClick={() => setPendingHolidayDelete(h)}
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-input text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50"
                       aria-label={`${tCommon("delete")}: ${h.name}`}
                     >
                       <Trash2 aria-hidden="true" className="h-4 w-4" />
@@ -676,6 +684,23 @@ export default function LocationsSettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={pendingHolidayDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingHolidayDelete(null);
+        }}
+        title={t("deleteHolidayTitle")}
+        description={t("deleteHolidayDescription", {
+          name: pendingHolidayDelete?.name ?? "",
+          date: pendingHolidayDelete
+            ? formatCalendarDate(pendingHolidayDelete.date, locale)
+            : "",
+        })}
+        confirmText={tCommon("delete")}
+        cancelText={tCommon("cancel")}
+        isLoading={deletingHoliday}
+        onConfirm={handleDeleteHoliday}
+      />
     </div>
   );
 }

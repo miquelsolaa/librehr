@@ -463,6 +463,8 @@
     "scopeLocal": "Local / Municipal",
     "scopeCompany": "Company Agreement",
     "noHolidays": "No holidays configured for this year.",
+    "deleteHolidayTitle": "Delete this holiday?",
+    "deleteHolidayDescription": "{name} ({date}) will stop counting as a holiday for this work center. Leave requests over that day will count it as a working day.",
     "tokensTitle": "Personal Access Tokens",
     "tokensDescription": "Manage API keys and personal access tokens for automated scripts and integrations.",
     "webhooksCardTitle": "Outbound Webhooks",

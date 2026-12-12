@@ -463,6 +463,8 @@
     "scopeLocal": "Local / Municipal",
     "scopeCompany": "Conveni / Empresa",
     "noHolidays": "Cap festiu configurat per a aquest any.",
+    "deleteHolidayTitle": "Vols eliminar aquest festiu?",
+    "deleteHolidayDescription": "{name} ({date}) deixarà de comptar com a festiu en aquest centre de treball. Les sol·licituds d'absència que incloguin aquest dia el comptaran com a laborable.",
     "tokensTitle": "Tokens d'Accés Personal",
     "tokensDescription": "Gestiona claus d'API i tokens d'accés personal per a scripts automatitzats i integracions.",
     "webhooksCardTitle": "Webhooks Sortints",

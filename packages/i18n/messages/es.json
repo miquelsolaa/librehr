@@ -463,6 +463,8 @@
     "scopeLocal": "Local / Municipal",
     "scopeCompany": "Convenio / Empresa",
     "noHolidays": "Ningún festivo configurado para este año.",
+    "deleteHolidayTitle": "¿Quieres eliminar este festivo?",
+    "deleteHolidayDescription": "{name} ({date}) dejará de contar como festivo en este centro de trabajo. Las solicitudes de ausencia que incluyan ese día lo contarán como laborable.",
     "tokensTitle": "Tokens de Acceso Personal",
     "tokensDescription": "Gestiona claves de API y tokens de acceso personal para scripts automatizados e integraciones.",
     "webhooksCardTitle": "Webhooks Salientes",
