@@ -11,6 +11,8 @@ import {
   DecideShiftSwapRequestSchema,
   ShiftAssignmentsQuerySchema,
   ListShiftSwapsQuerySchema,
+  ROSTER_MAX_DAYS,
+  rosterPeriodDays,
 } from "@librehr/contracts";
 import {
   addDays,
@@ -18,13 +20,20 @@ import {
   type RotationalPattern,
   type ShiftDefinition,
 } from "@librehr/core";
-import { withTenant, ShiftRepository, EmployeeRepository } from "@librehr/db";
 import {
+  withTenant,
+  AuditRepository,
+  ShiftRepository,
+  EmployeeRepository,
+} from "@librehr/db";
+import {
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
+import { withNightMinutes } from "../lib/shift-night-minutes.js";
 import { requireShiftTemplatesInTenant } from "../lib/tenant-refs.js";
 import {
   IdParamSchema,
@@ -69,6 +78,7 @@ export function createShiftRoutes(sql: Sql) {
   const router = new Hono();
   const shiftRepo = new ShiftRepository();
   const employeeRepo = new EmployeeRepository();
+  const auditRepo = new AuditRepository();
 
   // 1. GET /shifts/templates - List shift templates
   router.get("/shifts/templates", requireAuth, async (c) => {
@@ -116,12 +126,11 @@ export function createShiftRoutes(sql: Sql) {
       { organizationId: user.organizationId, userId: user.id },
       async (tx) => {
         const list = await shiftRepo.getShiftPatterns(tx);
-        const detailed = [];
-        for (const p of list) {
-          const steps = await shiftRepo.getShiftPatternSteps(tx, p.id);
-          detailed.push({ ...p, steps });
-        }
-        return detailed;
+        const steps = await shiftRepo.listShiftPatternSteps(tx);
+        return list.map((p) => ({
+          ...p,
+          steps: steps.filter((s) => s.patternId === p.id),
+        }));
       },
     );
     return c.json(patterns);
@@ -181,6 +190,15 @@ export function createShiftRoutes(sql: Sql) {
       async (tx) => {
         const startDate = query.startDate ?? (await businessToday(c, tx));
         const endDate = query.endDate ?? addDays(startDate, 30);
+        if (
+          endDate < startDate ||
+          rosterPeriodDays(startDate, endDate) > ROSTER_MAX_DAYS
+        ) {
+          throw new ValidationError({
+            code: "INVALID_PERIOD",
+            detail: `The period must end on or after its start and cover at most ${ROSTER_MAX_DAYS} days`,
+          });
+        }
         // Employees see their own roster, managers theirs and their reports'.
         const filter = scopedEmployeeFilter(
           await resolvePolicyContext(c, tx),
@@ -192,7 +210,9 @@ export function createShiftRoutes(sql: Sql) {
           endDate,
           employeeId: filter.employeeId,
         });
-        return rows.filter((r) => inEmployeeFilter(filter, r.employeeId));
+        return withNightMinutes(
+          rows.filter((r) => inEmployeeFilter(filter, r.employeeId)),
+        );
       },
     );
     return c.json(assignments);
@@ -468,10 +488,31 @@ export function createShiftRoutes(sql: Sql) {
           [swap.requesterId, swap.targetEmployeeId],
           (ids) => employeeRepo.findScopeByIds(tx, ids),
         );
-        return shiftRepo.decideShiftSwap(tx, id, {
+        // Decided once: lock the row and re-read its status under the lock,
+        // so a second approval cannot swap the roster back.
+        if ((await shiftRepo.lockShiftSwapForDecision(tx, id)) !== "pending") {
+          throw new ConflictError({
+            code: "ALREADY_DECIDED",
+            detail: "This request has already been decided",
+          });
+        }
+        const decided = await shiftRepo.decideShiftSwap(tx, id, {
           status: data.status,
           approverId: ctx.employeeId ?? user.id,
         });
+        // Ids only: the reason is free text and may be sensitive.
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: `shift.swap.${data.status}`,
+          resourceType: "shift_swap",
+          resourceId: id,
+          metadata: {
+            decision: data.status,
+            requesterId: swap.requesterId,
+            targetEmployeeId: swap.targetEmployeeId,
+          },
+        });
+        return decided;
       },
     );
 
