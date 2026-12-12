@@ -64,14 +64,16 @@ describe("shift roster limits and night minutes", () => {
       sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin]),
     });
-    const template = (code: string, startTime: string, endTime: string) =>
-      post(a.admin, "templates", {
-        name: code,
-        code,
-        type: "night",
-        startTime,
-        endTime,
-      }).then(idOf);
+    const template = async (code: string, startTime: string, endTime: string) =>
+      idOf(
+        await post(a.admin, "templates", {
+          name: code,
+          code,
+          type: "night",
+          startTime,
+          endTime,
+        }),
+      );
     eveningId = await template("E", "18:00", "02:00");
     nightId = await template("N", "22:00", "06:00");
     patternId = await idOf(
@@ -107,8 +109,7 @@ describe("shift roster limits and night minutes", () => {
     it("refuses a date that is not on the calendar", async () => {
       expect((await generate({ anchorDate: "2026-02-30" })).status).toBe(400);
     });
-    it("refuses no employees and more than 500 employees", async () => {
-      expect((await generate({ employeeIds: [] })).status).toBe(400);
+    it("refuses more than 500 employees", async () => {
       const many = Array.from({ length: 501 }, () => randomUUID());
       expect((await generate({ employeeIds: many })).status).toBe(400);
     });

@@ -152,7 +152,7 @@ export const GenerateRosterRequestSchema = z
     anchorDate: z.iso.date(),
     startDate: z.iso.date(),
     endDate: z.iso.date(),
-    employeeIds: z.array(z.guid()).min(1).max(ROSTER_MAX_EMPLOYEES),
+    employeeIds: z.array(z.guid()).max(ROSTER_MAX_EMPLOYEES),
   })
   .superRefine((value, ctx) => {
     if (value.endDate < value.startDate) {
