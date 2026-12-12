@@ -6,6 +6,8 @@ export * from "./people.js";
 export * from "./org-groups.js";
 export * from "./leave.js";
 export * from "./time.js";
+export * from "./time-exports.js";
+export * from "./shifts.js";
 export * from "./documents.js";
 export * from "./lifecycle.js";
 export * from "./audit.js";
