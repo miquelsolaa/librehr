@@ -94,6 +94,9 @@ export default function TimeOffPage() {
   const today = localIsoDate();
   const isOpen = (request: LeaveRequest) =>
     request.status === "pending" || request.status === "approved";
+  // A pending request was never booked, so it can always be withdrawn.
+  const hasStarted = (request: LeaveRequest) =>
+    request.status === "approved" && request.startDate <= today;
 
   const handleCancel = async (id: string) => {
     const session = getStoredSession();
@@ -392,12 +395,12 @@ export default function TimeOffPage() {
                           status={pillStatus(request.status)}
                           label={statusLabel(request.status)}
                         />
-                        {isOpen(request) && request.startDate <= today && (
+                        {hasStarted(request) && (
                           <p className="text-sm text-muted-foreground">
                             {t("cancelStarted")}
                           </p>
                         )}
-                        {isOpen(request) && request.startDate > today && (
+                        {isOpen(request) && !hasStarted(request) && (
                           <Button
                             size="sm"
                             variant="outline"

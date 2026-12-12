@@ -129,10 +129,10 @@ describe("cancelling leave that has already started", () => {
     await expectRefused(a.report, id);
   });
 
-  it("refuses the employee withdrawing a pending request whose dates have started", async () => {
+  it("lets the employee withdraw a pending request whose dates have started, refunding nothing", async () => {
     const id = await seed(a.report, "2027-03-02", "2027-03-02", false);
-    await expectRefused(a.report, id);
-    expect(await state(id)).toEqual({ status: "pending", reversals: 0 });
+    expect((await cancel(a.report, id)).status).toBe(200);
+    expect(await state(id)).toEqual({ status: "cancelled", reversals: 0 });
   });
 
   it("lets the employee cancel approved leave that starts tomorrow", async () => {
