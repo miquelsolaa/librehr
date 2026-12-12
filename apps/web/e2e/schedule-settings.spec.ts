@@ -153,6 +153,45 @@ test("the working-week template prefills hours and can be applied again", async 
   expect(results.violations).toEqual([]);
 });
 
+test("the employee picker says when it is truncated and searches the directory", async ({
+  page,
+}) => {
+  const searches: (string | null)[] = [];
+  const person = (index: number, firstName = "Person") => ({
+    id: `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`,
+    firstName,
+    lastName: `Example ${index}`,
+    email: `person${index}@example.invalid`,
+    status: "active",
+  });
+  await mockRoute(page, "**/v1/employees**", async (route) => {
+    const search = new URL(route.request().url()).searchParams.get("search");
+    searches.push(search);
+    return route.fulfill({
+      json: search
+        ? { items: [person(140, "Zuriñe")], total: 1 }
+        : {
+            items: Array.from({ length: 50 }, (_, i) => person(i + 1)),
+            total: 140,
+          },
+    });
+  });
+  await page.goto("/en/settings/time");
+  await expect(page.getByText("Showing 50 of 140 people.")).toBeVisible();
+  await page.getByLabel("Search employees").fill("zuri");
+  await expect.poll(() => searches.at(-1)).toBe("zuri");
+  const select = page.getByLabel("Employee", { exact: true });
+  await select.selectOption({ label: "Zuriñe Example 140" });
+  // The choice survives a new search that no longer lists it.
+  await page.getByLabel("Search employees").fill("");
+  await expect(page.getByText("Showing 50 of 140 people.")).toBeVisible();
+  await expect(select).toHaveValue(person(140).id);
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+
 test("schedule configuration is accessible with keyboard and axe", async ({
   page,
 }) => {

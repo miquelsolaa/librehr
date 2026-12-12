@@ -28,6 +28,9 @@ import { DocumentFileDownload } from "@/components/document-file-download";
 import { DocumentVersionsDialog } from "@/components/document-versions-dialog";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
+import { localIsoDate } from "@/lib/format";
+import { EmployeePicker } from "@/components/employee-picker";
+import { useEmployeeSearch } from "@/lib/use-employee-search";
 import {
   DOCUMENT_UPLOAD_ACCEPT,
   mergeBulkPayslipReports,
@@ -39,7 +42,6 @@ import {
   type DocumentCategory,
   type BulkPayslipReport,
   type DocumentTemplate,
-  type EmployeeListItem,
 } from "@librehr/contracts";
 import {
   precheckErrorKey,
@@ -111,9 +113,6 @@ export default function DocumentsPage() {
   const [isGeneratingOpen, setIsGeneratingOpen] = React.useState(false);
   const [selectedTemplate, setSelectedTemplate] =
     React.useState<DocumentTemplate | null>(null);
-  const [employeesList, setEmployeesList] = React.useState<EmployeeListItem[]>(
-    [],
-  );
   const [selectedEmployeeId, setSelectedEmployeeId] = React.useState("");
   const [renderedPreview, setRenderedPreview] = React.useState<string | null>(
     null,
@@ -126,18 +125,30 @@ export default function DocumentsPage() {
     new Set(),
   );
 
+  // In flight per document: a second click must not send a second request.
+  const acknowledgingRef = React.useRef(new Set<string>());
+  const [acknowledging, setAcknowledging] = React.useState<Set<string>>(
+    new Set(),
+  );
+
   const handleAcknowledge = async (docId: string) => {
     const session = getStoredSession();
     if (!session) {
       setErrorMsg(t("signInRequired"));
       return;
     }
+    if (acknowledgingRef.current.has(docId)) return;
+    acknowledgingRef.current.add(docId);
+    setAcknowledging(new Set(acknowledgingRef.current));
     try {
       const client = getApiClient();
       await client.acknowledgeDocument(docId);
       setAcknowledgedDocs((prev) => new Set([...prev, docId]));
     } catch {
       setErrorMsg(t("acknowledgeError"));
+    } finally {
+      acknowledgingRef.current.delete(docId);
+      setAcknowledging(new Set(acknowledgingRef.current));
     }
   };
 
@@ -183,23 +194,21 @@ export default function DocumentsPage() {
       setTemplatesLoading(true);
       setTemplateLoadError(false);
       const client = getApiClient();
-      const [tList, empRes] = await Promise.all([
-        client.listDocumentTemplates(),
-        client.listEmployees({ pageSize: 100 }),
-      ]);
-      setTemplates(tList);
-      setEmployeesList(empRes.items);
-      if (empRes.items.length > 0 && !selectedEmployeeId) {
-        setSelectedEmployeeId(empRes.items[0]!.id);
-      }
+      setTemplates(await client.listDocumentTemplates());
     } catch {
       setTemplates([]);
-      setEmployeesList([]);
       setTemplateLoadError(true);
     } finally {
       setTemplatesLoading(false);
     }
-  }, [selectedEmployeeId]);
+  }, [t]);
+
+  // The generate dialog searches the whole directory, not one page of it.
+  const employeeDirectory = useEmployeeSearch(isGeneratingOpen);
+  const selectEmployee = React.useCallback((employeeId: string) => {
+    setSelectedEmployeeId(employeeId);
+    setRenderedPreview(null);
+  }, []);
 
   React.useEffect(() => {
     void fetchDocuments();
@@ -613,7 +622,7 @@ export default function DocumentsPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">
-                          {doc.createdAt.slice(0, 10)}
+                          {localIsoDate(new Date(doc.createdAt))}
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">
                           {(doc.latestSizeBytes / 1024).toFixed(1)} KB
@@ -632,7 +641,8 @@ export default function DocumentsPage() {
                                   size="sm"
                                   variant="outline"
                                   className="h-7 text-xs gap-1 text-primary border-primary/30 hover:bg-primary/10"
-                                  onClick={() => handleAcknowledge(doc.id)}
+                                  disabled={acknowledging.has(doc.id)}
+                                  onClick={() => void handleAcknowledge(doc.id)}
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" />
                                   <span>{t("acknowledge")}</span>
@@ -854,7 +864,17 @@ export default function DocumentsPage() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {bulkReport.matches.map((m, idx) => (
-                      <tr key={idx} className="hover:bg-surface">
+                      // Rows have no id and a filename can repeat: the key is
+                      // the filename with its position among its duplicates.
+                      <tr
+                        key={`${m.filename}:${
+                          bulkReport.matches
+                            .slice(0, idx)
+                            .filter((other) => other.filename === m.filename)
+                            .length
+                        }`}
+                        className="hover:bg-surface"
+                      >
                         <td className="px-3 py-2 font-mono">{m.filename}</td>
                         <td className="px-3 py-2">{m.employeeName ?? "—"}</td>
                         <td className="px-3 py-2">
@@ -1153,38 +1173,59 @@ export default function DocumentsPage() {
                 </DialogHeader>
 
                 <div className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-medium text-foreground mb-1">
-                      {t("selectEmployee")} *
-                    </label>
-                    <select
-                      value={selectedEmployeeId}
-                      onChange={(e) => {
-                        setSelectedEmployeeId(e.target.value);
-                        setRenderedPreview(null);
-                      }}
-                      className="w-full rounded-input border border-border bg-surface px-3 py-2 text-sm text-foreground focus:ring-1 focus:ring-primary"
-                    >
-                      {employeesList.map((emp) => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.firstName} {emp.lastName} —{" "}
-                          {emp.jobTitle ?? emp.departmentName ?? emp.email}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <EmployeePicker
+                    id="generate"
+                    directory={employeeDirectory}
+                    value={selectedEmployeeId}
+                    onChange={selectEmployee}
+                    searchLabel={t("searchEmployee")}
+                    selectLabel={t("selectEmployee")}
+                    truncatedHint={(shown, total) =>
+                      t("employeesTruncated", { shown, total })
+                    }
+                    optionLabel={(emp) =>
+                      `${emp.firstName} ${emp.lastName} — ${
+                        emp.jobTitle ?? emp.departmentName ?? emp.email
+                      }`
+                    }
+                    required
+                    labelClassName="block text-xs font-medium text-foreground mb-1"
+                    fieldClassName=""
+                    selectClassName="w-full rounded-input border border-border bg-surface px-3 py-2 text-sm text-foreground focus:ring-1 focus:ring-primary"
+                  />
+                  {employeeDirectory.failed && (
+                    <div role="alert" className="space-y-2 text-sm">
+                      <p>{t("employeesLoadError")}</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={employeeDirectory.reload}
+                      >
+                        {t("retry")}
+                      </Button>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between rounded-input border border-border bg-surface p-3">
                     <div>
-                      <div className="text-xs font-medium text-foreground">
+                      <label
+                        htmlFor="generate-save"
+                        className="block text-xs font-medium text-foreground"
+                      >
                         {t("saveAsDocumentCheckbox")}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
+                      </label>
+                      <div
+                        id="generate-save-hint"
+                        className="text-xs text-muted-foreground"
+                      >
                         {t("saveAsDocumentHint")}
                       </div>
                     </div>
                     <input
+                      id="generate-save"
                       type="checkbox"
+                      aria-describedby="generate-save-hint"
                       checked={saveAsDoc}
                       onChange={(e) => setSaveAsDoc(e.target.checked)}
                       className="h-4 w-4 rounded-sm border-border text-primary focus:ring-primary cursor-pointer"
@@ -1194,9 +1235,9 @@ export default function DocumentsPage() {
                   {/* Rendered Preview Box */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-medium text-foreground">
+                      <span className="block text-xs font-medium text-foreground">
                         {t("renderedPreview")}
-                      </label>
+                      </span>
                       <Button
                         type="button"
                         variant="outline"
