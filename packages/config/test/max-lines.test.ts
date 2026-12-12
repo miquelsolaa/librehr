@@ -69,7 +69,7 @@ describe("max-lines ratchet", () => {
       /[[\]()]/.test(entry),
     );
     for (const filePath of [
-      "apps/api/src/routes/leave.ts",
+      "packages/contracts/scripts/generate-openapi.ts",
       ...segmentPaths.slice(0, 3),
     ]) {
       expect(MAX_LINES_ALLOWLIST).toContain(filePath);
@@ -90,7 +90,7 @@ describe("max-lines ratchet", () => {
 
   // The allowlist only shrinks. Lower this ceiling in the same PR that
   // removes an entry; never raise it.
-  const ALLOWLIST_CEILING = 29;
+  const ALLOWLIST_CEILING = 1;
 
   it("never grows", () => {
     expect(MAX_LINES_ALLOWLIST.length).toBeLessThanOrEqual(ALLOWLIST_CEILING);

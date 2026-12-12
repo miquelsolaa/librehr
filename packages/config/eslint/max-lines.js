@@ -17,35 +17,7 @@ export const MAX_LINES = 300;
  * paths. Only remove entries.
  */
 export const MAX_LINES_ALLOWLIST = [
-  "apps/api/src/app.ts",
-  "apps/api/src/env.ts",
-  "apps/api/src/routes/auth.ts",
-  "apps/api/src/routes/documents.ts",
-  "apps/api/src/routes/employees.ts",
-  "apps/api/src/routes/invitations.ts",
-  "apps/api/src/routes/leave.ts",
-  "apps/api/src/routes/shifts.ts",
-  "apps/api/src/routes/time.ts",
-  "apps/api/src/routes/webhooks.ts",
-  "apps/web/src/app/[locale]/(app)/approvals/page.tsx",
-  "apps/web/src/app/[locale]/(app)/onboarding/page.tsx",
-  "apps/web/src/app/[locale]/(app)/settings/custom-fields/page.tsx",
-  "apps/web/src/app/[locale]/(app)/settings/security/page.tsx",
-  "apps/web/src/app/[locale]/(app)/settings/sso/page.tsx",
-  "apps/web/src/app/[locale]/(app)/settings/tokens/page.tsx",
-  "apps/web/src/app/[locale]/(app)/settings/webhooks/page.tsx",
-  "apps/web/src/app/[locale]/(app)/time-off/page.tsx",
-  "apps/web/src/app/[locale]/(app)/time/page.tsx",
-  "apps/web/src/app/[locale]/(auth)/setup/page.tsx",
-  "apps/web/src/app/[locale]/(auth)/sign-in/page.tsx",
   "packages/contracts/scripts/generate-openapi.ts",
-  "packages/core/src/calendar/statutory-holidays.ts",
-  "packages/db/src/repositories/document.repository.ts",
-  "packages/db/src/repositories/employee.repository.ts",
-  "packages/db/src/repositories/leave.repository.ts",
-  "packages/db/src/repositories/shift.repository.ts",
-  "packages/db/src/schema/time.ts",
-  "packages/ui/stories/brand.stories.tsx",
 ];
 
 /**
