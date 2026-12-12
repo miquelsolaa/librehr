@@ -62,6 +62,7 @@ import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import {
   canListDocument,
   canReadDocument,
+  documentListVisibility,
   isInDocumentAudience,
 } from "../policies/documents.js";
 import type { StoragePort } from "../ports/storage.js";
@@ -158,8 +159,12 @@ export function createDocumentRoutes(
           employeeId: isCompanyWide ? undefined : folder,
           category,
           isCompanyWide,
+          // DOC-003 in the query, so documents the caller may not see are
+          // never loaded.
+          visibility: documentListVisibility(ctx),
         });
 
+        // The policy stays the authority: the query filter only narrows.
         return results.filter((doc) => canListDocument(ctx, doc));
       },
     );
