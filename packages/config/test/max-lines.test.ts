@@ -63,13 +63,24 @@ describe("max-lines ratchet", () => {
   });
 
   it("exempts allowlisted files, including Next.js segment paths", async () => {
+    // Entries leave the list as files are split, so the segment-path case is
+    // taken from whatever bracketed entries remain instead of one fixed file.
+    const segmentPaths = MAX_LINES_ALLOWLIST.filter((entry) =>
+      /[[\]()]/.test(entry),
+    );
     for (const filePath of [
       "apps/api/src/routes/leave.ts",
-      "apps/web/src/app/[locale]/(app)/people/[id]/page.tsx",
+      ...segmentPaths.slice(0, 3),
     ]) {
       expect(MAX_LINES_ALLOWLIST).toContain(filePath);
       expect(await maxLinesErrors(source(MAX_LINES + 1), filePath)).toEqual([]);
     }
+  });
+
+  it("escapes glob metacharacters of Next.js segment paths", () => {
+    expect(
+      literalGlob("apps/web/src/app/[locale]/(app)/people/[id]/page.tsx"),
+    ).toBe("apps/web/src/app/\\[locale\\]/\\(app\\)/people/\\[id\\]/page.tsx");
   });
 
   it("escapes glob metacharacters, backslash included", () => {
@@ -79,7 +90,7 @@ describe("max-lines ratchet", () => {
 
   // The allowlist only shrinks. Lower this ceiling in the same PR that
   // removes an entry; never raise it.
-  const ALLOWLIST_CEILING = 34;
+  const ALLOWLIST_CEILING = 29;
 
   it("never grows", () => {
     expect(MAX_LINES_ALLOWLIST.length).toBeLessThanOrEqual(ALLOWLIST_CEILING);
