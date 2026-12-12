@@ -139,6 +139,7 @@ services:
       # Retention enforcement (ADM-005, COMPLIANCE.md section 5): off means
       # retention.enforce only reports. Periods are pending counsel.
       RETENTION_ENFORCEMENT_ENABLED: ${RETENTION_ENFORCEMENT_ENABLED:-false}
+      NOTICE_EMAIL_TTL_HOURS: ${NOTICE_EMAIL_TTL_HOURS:-72}
       # Background time exports (TIM-006): files are stored in Postgres.
       TIME_EXPORT_FILE_TTL_HOURS: ${TIME_EXPORT_FILE_TTL_HOURS:-168}
       TIME_EXPORT_MAX_FILE_MB: ${TIME_EXPORT_MAX_FILE_MB:-100}

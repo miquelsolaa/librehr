@@ -1,3 +1,4 @@
+import { legacyRouteError } from "../../lib/legacy-route-error.js";
 // POST /leave/adjust: HR balance adjustment (LEA-010).
 import type { Hono } from "hono";
 import {
@@ -60,13 +61,24 @@ export function registerLeaveAdjustRoute(router: Hono, deps: LeaveRouteDeps) {
 
     const entry = await withUserTenant(sql, user, async (tx) => {
       const emp = await employeeRepo.findById(tx, parsed.data.employeeId);
-      if (!emp) return "EMPLOYEE_NOT_FOUND" as const;
+      if (!emp)
+        throw legacyRouteError(
+          404,
+          "Not Found",
+          "EMPLOYEE_NOT_FOUND",
+          "Employee not found",
+        );
       const { leaveTypeId } = parsed.data;
       if (
         leaveTypeId !== null &&
         !(await leaveRepo.findLeaveTypeById(tx, leaveTypeId))
       ) {
-        return "LEAVE_TYPE_NOT_FOUND" as const;
+        throw legacyRouteError(
+          404,
+          "Not Found",
+          "LEAVE_TYPE_NOT_FOUND",
+          "Leave type not found",
+        );
       }
 
       const ledger = await leaveRepo.appendLedgerEntry(tx, {
@@ -97,21 +109,6 @@ export function registerLeaveAdjustRoute(router: Hono, deps: LeaveRouteDeps) {
 
       return ledger;
     });
-
-    if (typeof entry === "string") {
-      const problem = createProblemDetails({
-        status: 404,
-        title: "Not Found",
-        detail:
-          entry === "EMPLOYEE_NOT_FOUND"
-            ? "Employee not found"
-            : "Leave type not found",
-        code: entry,
-      });
-      return c.json(problem, 404, {
-        "Content-Type": "application/problem+json",
-      });
-    }
 
     return c.json(
       {

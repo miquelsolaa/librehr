@@ -1,3 +1,7 @@
+import {
+  NoticeEmailDispatchPayloadSchema,
+  noticeEmailDispatchSingletonKey,
+} from "../queues/notice-email.dispatch.js";
 import type { SendOptions } from "pg-boss";
 import {
   EmailJobPayloadSchema,
@@ -55,6 +59,10 @@ export { AuditVerifyChainPayloadSchema };
  */
 export const QUEUES = {
   "email.send": { schema: EmailJobPayloadSchema, key: emailSingletonKey },
+  "notice.email.dispatch": {
+    schema: NoticeEmailDispatchPayloadSchema,
+    key: noticeEmailDispatchSingletonKey,
+  },
   "leave.accrue": {
     schema: LeaveAccruePayloadSchema,
     key: leaveAccrueSingletonKey,

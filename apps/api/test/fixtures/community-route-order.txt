@@ -331,6 +331,12 @@ PATCH /v1/auditors/:userId/access
 PATCH /v1/auditors/:userId/access
 DELETE /v1/auditors/invitations/:id
 DELETE /v1/auditors/invitations/:id
+GET /v1/kiosks
+GET /v1/kiosks
+PATCH /v1/kiosks/:userId/access
+PATCH /v1/kiosks/:userId/access
+DELETE /v1/kiosks/invitations/:id
+DELETE /v1/kiosks/invitations/:id
 GET /v1/webhooks
 GET /v1/webhooks
 POST /v1/webhooks

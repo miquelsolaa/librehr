@@ -166,10 +166,16 @@ describe("GET /v1/employees/:id/dsr-export", () => {
         VALUES (${orgId}, ${r.employeeId}, 'EC-NAME', 'spouse', '600000000')`;
       // Audit: one entry about the subject by the manager, one about the manager
       // (must not appear), one about the subject's user account.
-      await db.sql`INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, metadata)
+      await withTenant(
+        db.sql,
+        { organizationId: orgId },
+        (
+          tx,
+        ) => tx`INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, metadata)
         VALUES (${orgId}, ${m.id}, 'employee.update', 'employee', ${r.employeeId}, '{"note":"AUDIT-DETAIL"}'),
                (${orgId}, ${r.id}, 'employee.update', 'employee', ${m.employeeId}, null),
-               (${orgId}, ${r.id}, 'auth.sign_in', 'user', ${r.id}, null)`;
+               (${orgId}, ${r.id}, 'auth.sign_in', 'user', ${r.id}, null)`,
+      );
 
       const hashRows = await db.sql<{ passwordHash: string | null }[]>`
         SELECT password_hash AS "passwordHash" FROM users WHERE id = ${r.id}`;

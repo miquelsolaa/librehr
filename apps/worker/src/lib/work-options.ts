@@ -34,6 +34,7 @@ const SERIAL: QueueWorkOptions = { batchSize: 1, localConcurrency: 1 };
  */
 export const QUEUE_WORK_OPTIONS: Record<QueueName, QueueWorkOptions> = {
   "email.send": { batchSize: 1, localConcurrency: 4 },
+  "notice.email.dispatch": SERIAL,
   "leave.accrue": SERIAL,
   "time.close-day": SERIAL,
   "retention.enforce": SERIAL,

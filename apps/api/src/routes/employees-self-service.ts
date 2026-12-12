@@ -1,3 +1,4 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
 // Self-service profile and kiosk PIN endpoints (EMP-005, TIM-010), split from employees.ts.
 import {
   createProblemDetails,
@@ -43,7 +44,12 @@ export function registerSelfServiceRoutes(
       );
 
       if (!isSelf && !isAdminOrHr) {
-        return "FORBIDDEN";
+        throw legacyRouteError(
+          403,
+          "Forbidden",
+          "FORBIDDEN",
+          "You can only update your own employee profile",
+        );
       }
 
       const res = await employeeRepo.updateSelfService(tx, employeeId, input);
@@ -62,18 +68,6 @@ export function registerSelfServiceRoutes(
 
       return res;
     });
-
-    if (updated === "FORBIDDEN") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You can only update your own employee profile",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
 
     if (!updated) {
       const problem = createProblemDetails({
@@ -114,7 +108,12 @@ export function registerSelfServiceRoutes(
         !isSelf &&
         !canOnEmployee(await resolvePolicyContext(c, tx), "employee.write", emp)
       ) {
-        return "FORBIDDEN";
+        throw legacyRouteError(
+          403,
+          "Forbidden",
+          "FORBIDDEN",
+          "You do not have permission to change this PIN",
+        );
       }
 
       // TIM-010: the badge is not touched here; HR/admin assign it via
@@ -130,18 +129,6 @@ export function registerSelfServiceRoutes(
 
       return { success: true };
     });
-
-    if (result === "FORBIDDEN") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to change this PIN",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
 
     if (!result) {
       const problem = createProblemDetails({

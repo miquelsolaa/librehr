@@ -1,3 +1,5 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
+import { AppError } from "../errors/index.js";
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
@@ -121,7 +123,13 @@ export function createTimeRoutes(
       const emp = await employeeRepo.findByUserId(tx, user.id);
       if (!emp) {
         if (!withinWindow) throw new TimeEventOutOfWindowError(tolerance);
-        return { error: "NO_EMPLOYEE" as const };
+        throw new AppError({
+          status: 404,
+          title: "Not Found",
+          detail: "Employee profile required to clock",
+          code: "EMPLOYEE_NOT_FOUND",
+          includeRequestContext: false,
+        });
       }
 
       const input = {
@@ -150,18 +158,6 @@ export function createTimeRoutes(
         created: true,
       };
     });
-
-    if ("error" in result) {
-      const problem = createProblemDetails({
-        status: 404,
-        title: "Not Found",
-        detail: "Employee profile required to clock",
-        code: "EMPLOYEE_NOT_FOUND",
-      });
-      return c.json(problem, 404, {
-        "Content-Type": "application/problem+json",
-      });
-    }
 
     const { event: e } = result;
     return c.json(
@@ -206,13 +202,25 @@ export function createTimeRoutes(
       let locationId: string | null;
       if (!employeeId) {
         const currentEmp = await employeeRepo.findByUserId(tx, user.id);
-        if (!currentEmp) return "NO_EMPLOYEE";
+        if (!currentEmp)
+          throw legacyRouteError(
+            404,
+            "Not Found",
+            "EMPLOYEE_NOT_FOUND",
+            "Employee not found",
+          );
         employeeId = currentEmp.id;
         locationId = currentEmp.locationId;
       } else {
         // If viewing another employee's timesheet, check permission
         const emp = await employeeRepo.findById(tx, employeeId);
-        if (!emp) return "NOT_FOUND";
+        if (!emp)
+          throw legacyRouteError(
+            404,
+            "Not Found",
+            "EMPLOYEE_NOT_FOUND",
+            "Employee not found",
+          );
         locationId = emp.locationId;
         if (emp.userId !== user.id) {
           const allowed = canOnEmployee(
@@ -220,7 +228,13 @@ export function createTimeRoutes(
             "time.record.read",
             emp,
           );
-          if (!allowed) return "FORBIDDEN";
+          if (!allowed)
+            throw legacyRouteError(
+              403,
+              "Forbidden",
+              "FORBIDDEN",
+              "You do not have permission to view this timesheet",
+            );
         }
 
         if (user.role === "auditor") {
@@ -244,7 +258,13 @@ export function createTimeRoutes(
         startDate,
         endDate,
       });
-      if (!timesheet.ok) return "SCHEDULE_NOT_CONFIGURED" as const;
+      if (!timesheet.ok)
+        return legacyRouteError(
+          409,
+          "Schedule not configured",
+          "SCHEDULE_NOT_CONFIGURED",
+          "Configure a schedule rule for every day in the requested period.",
+        );
       const closure = await loadTimesheetClosure(tx, {
         employeeId,
         startDate,
@@ -254,44 +274,8 @@ export function createTimeRoutes(
       return closure ? { ...timesheet.summary, closure } : timesheet.summary;
     });
 
-    if (data === "SCHEDULE_NOT_CONFIGURED") {
-      return c.json(
-        createProblemDetails({
-          status: 409,
-          title: "Schedule not configured",
-          detail:
-            "Configure a schedule rule for every day in the requested period.",
-          code: "SCHEDULE_NOT_CONFIGURED",
-        }),
-        409,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
-
-    if (data === "NO_EMPLOYEE" || data === "NOT_FOUND") {
-      const problem = createProblemDetails({
-        status: 404,
-        title: "Not Found",
-        detail: "Employee not found",
-        code: "EMPLOYEE_NOT_FOUND",
-      });
-      return c.json(problem, 404, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (data === "FORBIDDEN") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to view this timesheet",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
+    // The auditor-access entry above must commit even when no schedule exists.
+    if (data instanceof AppError) throw data;
     return c.json(data);
   });
 

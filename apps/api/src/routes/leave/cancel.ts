@@ -1,6 +1,6 @@
+import { AppError } from "../../errors/index.js";
 // POST /leave/requests/:id/cancel (LEA-004).
 import type { Hono } from "hono";
-import { createProblemDetails } from "@librehr/contracts";
 import {} from "@librehr/db";
 import { requireAuth } from "../../middleware/auth.js";
 import { ConflictError } from "../../errors/index.js";
@@ -23,7 +23,14 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
 
     const result = await withUserTenant(sql, user, async (tx) => {
       const req = await leaveRepo.getLeaveRequestById(tx, requestId);
-      if (!req) return { error: "NOT_FOUND" as const };
+      if (!req)
+        throw new AppError({
+          status: 404,
+          title: "Not Found",
+          code: "REQUEST_NOT_FOUND",
+          detail: "Leave request not found",
+          includeRequestContext: false,
+        });
 
       const currentEmp = await employeeRepo.findByUserId(tx, user.id);
       const isSelf = currentEmp && currentEmp.id === req.employeeId;
@@ -32,7 +39,13 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
       const approvesAll = can(roleContext(user), "leave.request.approve");
 
       if (!isSelf && !approvesAll) {
-        return { error: "FORBIDDEN" as const };
+        throw new AppError({
+          status: 403,
+          title: "Forbidden",
+          code: "FORBIDDEN",
+          detail: "You do not have permission to cancel this request",
+          includeRequestContext: false,
+        });
       }
 
       // A reversal takes effect today in the employee's location zone.
@@ -66,7 +79,13 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
       const outcome = await leaveRepo.cancelLeaveRequest(tx, requestId, today);
       if (!outcome.ok) {
         if (outcome.reason === "NOT_FOUND") {
-          return { error: "NOT_FOUND" as const };
+          throw new AppError({
+            status: 404,
+            title: "Not Found",
+            code: "REQUEST_NOT_FOUND",
+            detail: "Leave request not found",
+            includeRequestContext: false,
+          });
         }
         throw new ConflictError({
           code: "INVALID_REQUEST_STATE",
@@ -88,29 +107,6 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
 
       return { request: cancelled };
     });
-
-    if ("error" in result) {
-      if (result.error === "NOT_FOUND") {
-        const problem = createProblemDetails({
-          status: 404,
-          title: "Not Found",
-          detail: "Leave request not found",
-          code: "REQUEST_NOT_FOUND",
-        });
-        return c.json(problem, 404, {
-          "Content-Type": "application/problem+json",
-        });
-      }
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to cancel this request",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
 
     const { request: cancelled } = result;
     return c.json({

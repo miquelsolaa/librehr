@@ -1,3 +1,4 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
 import { Hono } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
@@ -87,7 +88,12 @@ export function createDocumentRoutes(
         permissionScope(ctx, "document.read") === "organization" ||
         permissionScope(ctx, "document.write") === "organization";
       if (employeeId && !orgWide && employeeId !== ctx.employeeId) {
-        return "FORBIDDEN";
+        throw legacyRouteError(
+          403,
+          "Forbidden",
+          "FORBIDDEN",
+          "Employees can only view their own documents",
+        );
       }
 
       // Without organization scope, the personal folder is always your own.
@@ -106,19 +112,6 @@ export function createDocumentRoutes(
       // The policy stays the authority: the query filter only narrows.
       return results.filter((doc) => canListDocument(ctx, doc));
     });
-
-    if (docs === "FORBIDDEN") {
-      return c.json(
-        createProblemDetails({
-          status: 403,
-          title: "Forbidden",
-          detail: "Employees can only view their own documents",
-          code: "FORBIDDEN",
-        }),
-        403,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
 
     return c.json(
       docs.map((d) => ({

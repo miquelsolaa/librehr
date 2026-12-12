@@ -113,7 +113,7 @@ describe("personal access token scope inventory (ADM-006)", () => {
     for (const route of allRoutes) {
       const [method = "", template = ""] = route.split(" ");
       const closed =
-        /^\/v1\/(auth|tokens|sso|auditors|settings|reports)(\/|$)/.test(
+        /^\/v1\/(auth|tokens|sso|auditors|kiosks|settings|reports)(\/|$)/.test(
           template,
         ) ||
         /\/pin$/.test(template) ||

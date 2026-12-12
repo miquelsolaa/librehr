@@ -1,3 +1,4 @@
+import { AppError } from "../errors/index.js";
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
@@ -33,11 +34,7 @@ import {
 } from "../policies/approvals.js";
 import { permissionScope, roleContext } from "../policies/can.js";
 import { toTimeCorrectionResponse } from "../lib/approval-items.js";
-import { deliverNotices } from "../lib/notice-mail.js";
-import {
-  notifyCorrectionApprovers,
-  type OutboundNotice,
-} from "../lib/personal-notice-dispatch.js";
+import { notifyCorrectionApprovers } from "../lib/personal-notice-dispatch.js";
 import type { MailPort } from "../ports/mail.js";
 import {
   inEmployeeFilter,
@@ -50,7 +47,7 @@ export function createTimeCorrectionRoutes(
   sql: Sql,
   options: {
     sign: TimeChainSigner;
-    /** NOT-001: mail for approvers; absent in tests without SMTP. */
+    /** Retained for route compatibility; notice delivery is handled by the worker. */
     mailPort?: MailPort | undefined;
     /** Absolute links in emails; without it no email is sent. */
     appUrl?: string | undefined;
@@ -102,7 +99,6 @@ export function createTimeCorrectionRoutes(
     // NOT-001 (a): approvers are those `/v1/approvals/pending` lists this
     // correction to. Notices and mail go out only when this request created it,
     // so a replayed request notifies nobody again.
-    let outbound: OutboundNotice[] = [];
     const created = await withUserTenant(sql, user, async (tx) => {
       const emp = await employeeRepo.findByUserId(tx, user.id);
       if (!emp) return null;
@@ -130,7 +126,7 @@ export function createTimeCorrectionRoutes(
       });
 
       if (corr.created) {
-        outbound = await notifyCorrectionApprovers(tx, {
+        await notifyCorrectionApprovers(tx, {
           employeeId: emp.id,
           employeeName: `${emp.firstName} ${emp.lastName}`,
           occurredAt: corr.correction.proposedOccurredAt,
@@ -140,8 +136,6 @@ export function createTimeCorrectionRoutes(
 
       return corr;
     });
-
-    await deliverNotices(options.mailPort, outbound);
 
     if (!created) {
       const problem = createProblemDetails({
@@ -185,10 +179,24 @@ export function createTimeCorrectionRoutes(
 
     const result = await withUserTenant(sql, user, async (tx) => {
       const corr = await correctionRepo.findById(tx, correctionId);
-      if (!corr) return { error: "NOT_FOUND" as const };
+      if (!corr)
+        throw new AppError({
+          status: 404,
+          title: "Not Found",
+          code: "NOT_FOUND",
+          detail: "Correction not found",
+          includeRequestContext: false,
+        });
 
       const targetEmp = await employeeRepo.findById(tx, corr.employeeId);
-      if (!targetEmp) return { error: "NOT_FOUND" as const };
+      if (!targetEmp)
+        throw new AppError({
+          status: 404,
+          title: "Not Found",
+          code: "NOT_FOUND",
+          detail: "Correction not found",
+          includeRequestContext: false,
+        });
 
       const ctx = await resolvePolicyContext(c, tx);
       // TIM-003: nobody decides their own correction, admins included.
@@ -197,7 +205,14 @@ export function createTimeCorrectionRoutes(
         userId: targetEmp.userId,
       });
       if (!canDecideCorrection(ctx, targetEmp)) {
-        return { error: "FORBIDDEN" as const };
+        throw new AppError({
+          status: 403,
+          title: "Forbidden",
+          code: "FORBIDDEN",
+          detail:
+            "You do not have permission to approve/reject this correction",
+          includeRequestContext: false,
+        });
       }
 
       // Decided once: lock the row and re-read its status under the lock.
@@ -287,29 +302,6 @@ export function createTimeCorrectionRoutes(
 
       return { correction: updated };
     });
-
-    if ("error" in result) {
-      if (result.error === "NOT_FOUND") {
-        const problem = createProblemDetails({
-          status: 404,
-          title: "Not Found",
-          detail: "Correction not found",
-          code: "NOT_FOUND",
-        });
-        return c.json(problem, 404, {
-          "Content-Type": "application/problem+json",
-        });
-      }
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to approve/reject this correction",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
 
     const { correction: u } = result;
     return c.json({

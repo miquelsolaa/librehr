@@ -1727,6 +1727,80 @@ registry.registerPath({
   },
 });
 
+// Kiosk access (TIM-010)
+registry.registerPath({
+  method: "delete",
+  path: "/v1/kiosks/invitations/{id}",
+  summary: "Cancel a pending kiosk invitation (audit-logged)",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Invitation cancelled",
+      content: {
+        "application/json": { schema: z.object({ success: z.boolean() }) },
+      },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No pending kiosk invitation with this id",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/kiosks",
+  summary: "List the organization's kiosks and their access end dates",
+  responses: {
+    200: {
+      description: "Kiosks of the organization",
+      content: { "application/json": { schema: AuditorListResponseSchema } },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/v1/kiosks/{userId}/access",
+  summary:
+    "Move an kiosk's access end date or revoke access now (audit-logged)",
+  request: {
+    params: z.object({ userId: z.guid() }),
+    body: {
+      content: {
+        "application/json": { schema: UpdateAuditorAccessRequestSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "The kiosk with the new access end date",
+      content: { "application/json": { schema: AuditorSchema } },
+    },
+    400: {
+      description:
+        "End date in the past or beyond the organization's maximum (AUDITOR_ACCESS_END_IN_PAST, AUDITOR_ACCESS_END_TOO_FAR)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No kiosk with this user id in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Leave & Time off (M2)
 registry.registerPath({
   method: "get",
@@ -3978,6 +4052,23 @@ export class LibreHrApiClient {
 
   async cancelAuditorInvitation(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(\`/v1/auditors/invitations/\${id}\`, {
+      method: 'DELETE',
+    });
+  }
+
+  async listKiosks(): Promise<AuditorListResponse> {
+    return this.request<AuditorListResponse>('/v1/kiosks');
+  }
+
+  async updateKioskAccess(userId: string, data: UpdateAuditorAccessRequest): Promise<Auditor> {
+    return this.request<Auditor>(\`/v1/kiosks/\${userId}/access\`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async cancelKioskInvitation(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(\`/v1/kiosks/invitations/\${id}\`, {
       method: 'DELETE',
     });
   }

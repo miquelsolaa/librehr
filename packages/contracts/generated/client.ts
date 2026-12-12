@@ -519,6 +519,23 @@ export class LibreHrApiClient {
     });
   }
 
+  async listKiosks(): Promise<AuditorListResponse> {
+    return this.request<AuditorListResponse>('/v1/kiosks');
+  }
+
+  async updateKioskAccess(userId: string, data: UpdateAuditorAccessRequest): Promise<Auditor> {
+    return this.request<Auditor>(`/v1/kiosks/${userId}/access`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async cancelKioskInvitation(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/v1/kiosks/invitations/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   // Time off & Leave (M2)
   async listLeaveTypes(): Promise<LeaveType[]> {
     return this.request<LeaveType[]>('/v1/leave/types');

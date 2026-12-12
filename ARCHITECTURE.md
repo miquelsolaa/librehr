@@ -107,14 +107,14 @@ Leave: `leave_types`, `leave_policies`, `leave_policy_assignments`, `holiday_cal
 Time: `schedules` (+ `schedule_rules`), `time_events` (append-only: `clock_in|clock_out|break_start|break_end|correction`, `employee_id`, `occurred_at`, `recorded_at`, `source`, `actor_id`, `ref_event_id`, `reason`, `prev_hash`, `hash`), `time_corrections`, `time_exports` (TIM-006 background exports: outbox for the worker and record of what was issued; the stored file expires, the row is kept), `timesheet_closures`.
 Documents: `documents` (including category and audience fields), `document_versions`, `document_acknowledgements`, `document_templates`.
 Lifecycle: `checklist_templates`, `checklist_template_tasks`, `checklist_instances`, `checklist_tasks`.
-Cross-cutting: `audit_log` (append-only for ordinary application operations; not a verified hash chain), `notifications`, `webhooks`, and pg-boss job tables. Organization settings are stored on the organization and related configuration tables.
+Cross-cutting: `audit_log` (append-only with a per-organization hash chain), `notifications`, `webhooks`, and pg-boss job tables. Organization settings are stored on the organization and related configuration tables.
 
 Key constraints:
 
 - No overlapping active `employments` per employee (exclusion constraint with `daterange`).
 - Leave request validation checks existing requests for overlaps; this is not a `leave_request_days` database exclusion constraint.
 - `time_events` and `audit_log` are append-only for ordinary application operations. Audit-log retention has a narrowly scoped worker-only purge when explicitly enabled; time-record retention is report-only. See `COMPLIANCE.md` for categories and safeguards.
-- Time-record chain: version 2 events use HMAC-SHA256 keyed by `TIME_CHAIN_KEY` over a canonical payload with the previous hash and employee sequence. `audit.verify-chain` and exports verify the time-record chain; legacy events are reported as legacy. The audit log records verification results but is not itself a verified hash chain. See `COMPLIANCE.md` for limits.
+- Time-record chain: version 2 events use HMAC-SHA256 keyed by `TIME_CHAIN_KEY` over a canonical payload with the previous hash and employee sequence. `audit.verify-chain` and exports verify the time-record chain; legacy events are reported as legacy. The audit log records verification results and has its own separately verifiable chain (ADM-002). See `COMPLIANCE.md` for limits.
 
 Encryption: sensitive columns (national id, IBAN, salary, 2FA and SSO client secrets) use application-level envelope encryption (`packages/db/src/crypto/envelope.ts`): AES-256-GCM with a fresh data key per value, wrapped by an instance key from the environment (`ENVELOPE_MASTER_KEY`, base64 of exactly 32 bytes). Each stored value names the id of the instance key that wrapped it (`ENVELOPE_KEY_ID`), so keys rotate: the active key encrypts, keys listed in `ENVELOPE_PREVIOUS_KEYS` only decrypt. Version 2 values also bind both ciphers to a context naming the column and row (AAD), so a value copied to another row or column does not decrypt (`packages/db/src/crypto/encrypted-columns.ts` defines the context of each encrypted column; uploaded document files do not have one yet); version 1 values (no AAD) stay readable. There are no per-organization data keys and no KMS integration.
 

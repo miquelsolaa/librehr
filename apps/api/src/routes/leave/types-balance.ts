@@ -1,3 +1,4 @@
+import { legacyRouteError } from "../../lib/legacy-route-error.js";
 // GET/POST /leave/types and GET /leave/balance (LEA-001, LEA-005).
 import type { Hono } from "hono";
 import {
@@ -107,7 +108,12 @@ export function registerLeaveTypesAndBalanceRoutes(
       // Authorization check
       const emp = await employeeRepo.findById(tx, targetEmployeeId);
       if (!emp) {
-        return "NOT_FOUND";
+        throw legacyRouteError(
+          404,
+          "Not Found",
+          "EMPLOYEE_NOT_FOUND",
+          "Employee profile not found",
+        );
       }
 
       const isSelf = emp.userId === user.id;
@@ -120,7 +126,12 @@ export function registerLeaveTypesAndBalanceRoutes(
         );
 
       if (!allowed) {
-        return "FORBIDDEN";
+        throw legacyRouteError(
+          403,
+          "Forbidden",
+          "FORBIDDEN",
+          "You do not have permission to view this balance",
+        );
       }
 
       // The ledger is read once; every figure below is derived from it.
@@ -172,7 +183,7 @@ export function registerLeaveTypesAndBalanceRoutes(
       };
     });
 
-    if (summary === "NOT_FOUND" || summary === null) {
+    if (summary === null) {
       const problem = createProblemDetails({
         status: 404,
         title: "Not Found",
@@ -180,18 +191,6 @@ export function registerLeaveTypesAndBalanceRoutes(
         code: "EMPLOYEE_NOT_FOUND",
       });
       return c.json(problem, 404, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (summary === "FORBIDDEN") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to view this balance",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
         "Content-Type": "application/problem+json",
       });
     }

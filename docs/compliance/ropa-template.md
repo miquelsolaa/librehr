@@ -16,7 +16,7 @@ _(Article 30 GDPR - General Data Protection Regulation)_
 - **Categories of Personal Data:** Full name, contact details, DNI/NIE/SSN, bank details (IBAN), job title, manager, salary tier, emergency contacts.
 - **Recipients:** Internal HR, payroll advisors, social security & tax authorities (TGSS, AEAT).
 - **Retention Period:** 5 years post-termination (Spanish labor statute of limitations: Real Decreto Legislativo 5/2000, LISOS).
-- **Technical & Organizational Measures:** AES-256-GCM envelope encryption for sensitive fields, PostgreSQL Row-Level Security, role-based access control, an append-only audit log (hash-chained time records; the general audit log is append-only but not hash-chained).
+- **Technical & Organizational Measures:** AES-256-GCM envelope encryption for sensitive fields, PostgreSQL Row-Level Security, role-based access control, an append-only audit log and hash chains for audit and time records.
 
 ## 2. Working-Time Tracking (Registro de Jornada)
 

@@ -2,6 +2,10 @@ import { PgBoss } from "pg-boss";
 import pino from "pino";
 import { loadWorkerEnv } from "./env.js";
 import { handleEmailSend } from "./queues/email.send.js";
+import {
+  dispatchNoticeEmails,
+  handleNoticeEmailDispatch,
+} from "./queues/notice-email.dispatch.js";
 import { handleLeaveAccrue } from "./queues/leave.accrue.js";
 import { handleTimeCloseDay } from "./queues/time.close-day.js";
 import { handleRetentionEnforce } from "./queues/retention.enforce.js";
@@ -142,6 +146,17 @@ export async function startWorker(): Promise<void> {
       maxFileBytes: env.TIME_EXPORT.maxFileBytes,
       logger,
     }),
+  );
+  await register("notice.email.dispatch", (job) =>
+    handleNoticeEmailDispatch(job, () =>
+      dispatchNoticeEmails(sql, mailer, env.NOTICE_EMAIL_TTL_HOURS, logger),
+    ),
+  );
+  await boss.schedule(
+    "notice.email.dispatch",
+    "* * * * *",
+    {},
+    { tz: "UTC", singletonKey: "notice.email.dispatch", missed: "once" },
   );
   await register("time.export.dispatch", (job) =>
     handleTimeExportDispatch(job, {

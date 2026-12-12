@@ -6,7 +6,7 @@ import {
   isDeviceRole,
   roleHasEmployeeRecord,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import { AuditorAccessRepository, withTenant } from "@librehr/db";
 import {
   AppError,
   SsoBreakGlassRequiredError,
@@ -156,11 +156,14 @@ export function registerInvitationAcceptRoute(
         // outright; this check covers every other order of events. Throwing
         // rolls the acceptance back, so the invitation stays unused.
         if (
-          await auditorRepo.auditorMembershipChangedAfter(
+          (await auditorRepo.auditorMembershipChangedAfter(
             tx,
             user.id,
             accepted.createdAt,
-          )
+          )) ||
+          (await new AuditorAccessRepository(
+            "kiosk",
+          ).auditorMembershipChangedAfter(tx, user.id, accepted.createdAt))
         ) {
           throw new AppError({
             status: 400,

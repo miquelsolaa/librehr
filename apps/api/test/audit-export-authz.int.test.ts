@@ -1,3 +1,4 @@
+import { withTenant } from "@librehr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   bootTwoTenantApp,
@@ -17,9 +18,13 @@ describe("GET /v1/audit/export (ADM-002 audit export)", () => {
 
   beforeAll(async () => {
     ctx = await bootTwoTenantApp();
-    await ctx.db.sql`
+    await withTenant(
+      ctx.db.sql,
+      { organizationId: ctx.a.orgId },
+      (tx) => tx`
       INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, metadata)
-      VALUES (${ctx.a.orgId}, ${ctx.a.admin.id}, 'fixture.event', 'employee', ${ctx.ra.departmentId}, '{"note":"fixture"}')`;
+      VALUES (${ctx.a.orgId}, ${ctx.a.admin.id}, 'fixture.event', 'employee', ${ctx.ra.departmentId}, '{"note":"fixture"}')`,
+    );
   });
 
   afterAll(async () => {
@@ -50,14 +55,22 @@ describe("GET /v1/audit/export (ADM-002 audit export)", () => {
   it("exports the whole filtered range, not only the first page", async () => {
     // More than two server-side pages (500 rows each), with a formula-like
     // resource id that must be neutralised in every page.
-    await ctx.db.sql`
+    await withTenant(
+      ctx.db.sql,
+      { organizationId: ctx.a.orgId },
+      (tx) => tx`
       INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, created_at)
       SELECT ${ctx.a.orgId}, ${ctx.a.admin.id}, 'fixture.bulk', 'bulk', '=cmd' || n,
              '2025-06-01T10:00:00Z'::timestamptz + (n || ' seconds')::interval
-      FROM generate_series(1, 1203) AS n`;
-    await ctx.db.sql`
+      FROM generate_series(1, 1203) AS n`,
+    );
+    await withTenant(
+      ctx.db.sql,
+      { organizationId: ctx.a.orgId },
+      (tx) => tx`
       INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, created_at)
-      VALUES (${ctx.a.orgId}, ${ctx.a.admin.id}, 'fixture.bulk', 'bulk', 'next-day', '2025-06-03T10:00:00Z')`;
+      VALUES (${ctx.a.orgId}, ${ctx.a.admin.id}, 'fixture.bulk', 'bulk', 'next-day', '2025-06-03T10:00:00Z')`,
+    );
 
     const response = await request(
       "auditor",

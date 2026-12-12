@@ -158,3 +158,9 @@ organization) keep their 30-day retention of migration 0040, enforced daily by
 ## 8. Keeping this document current
 
 Add a dated entry to `docs/compliance/changelog.md` whenever a rule, default, or interpretation changes, link the source, and open issues for affected requirements.
+
+### Audit-log integrity (ADM-002)
+
+Migration 0078 establishes a per-organization SHA-256 chain over the audit entries present at upgrade and every later insert, including direct database writes. The upgrade baseline cannot establish whether earlier entries had already been altered. Run `SELECT * FROM public.librehr_verify_audit_chain()` with `app.current_org` set in a transaction; no rows means the retained chain verifies. The function checks retained entries and links, and authorized retention leaves a link containing the entry id and hashes after its payload is deleted. Those links remain tenant data and are not independently expired.
+
+This chain uses unkeyed hashes. It detects accidental corruption and changes that do not also rewrite the links, but a database owner or superuser can rewrite or truncate rows and links together. It has no independent external anchor and does not prove that a deleted tail existed. Protect database owner access and keep externally protected backups if stronger evidence is required. Migration takes a write-blocking audit-log lock while it backfills; plan for the duration on large installations.

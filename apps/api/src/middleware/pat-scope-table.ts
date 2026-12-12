@@ -196,6 +196,7 @@ export const PAT_INTERACTIVE_ONLY: readonly RegExp[] = [
   /^\/v1\/settings\/security(\/|$)/,
   // TIM-008: granting or extending auditor access is access control too.
   /^\/v1\/auditors(\/|$)/,
+  /^\/v1\/kiosks(\/|$)/,
   /^\/v1\/org\/setup-wizard$/,
 ];
 

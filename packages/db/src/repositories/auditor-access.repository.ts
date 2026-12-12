@@ -42,6 +42,7 @@ export interface AuditorRevocationResult {
  * tenant's organization id, so a missing RLS context cannot widen it.
  */
 export class AuditorAccessRepository {
+  constructor(private readonly role: "auditor" | "kiosk" = "auditor") {}
   async window(tx: TenantTx): Promise<AuditorAccessWindow> {
     const rows = await tx<AuditorAccessWindow[]>`
       SELECT now() AS "now", o.timezone AS "timeZone",
@@ -60,7 +61,7 @@ export class AuditorAccessRepository {
              m.access_expires_at AS "accessExpiresAt"
       FROM memberships m
       JOIN users u ON u.id = m.user_id
-      WHERE m.role = 'auditor'
+      WHERE m.role = ${this.role}
         AND m.organization_id = ${tx.__tenantContext.organizationId}
       ORDER BY u.name, m.user_id
     `;
@@ -73,7 +74,7 @@ export class AuditorAccessRepository {
       SELECT id, email, access_expires_at AS "accessExpiresAt",
              expires_at AS "expiresAt"
       FROM invitations
-      WHERE role = 'auditor' AND accepted_at IS NULL AND expires_at > now()
+      WHERE role = ${this.role} AND accepted_at IS NULL AND expires_at > now()
         AND organization_id = ${tx.__tenantContext.organizationId}
       ORDER BY created_at, id
     `;
@@ -83,7 +84,7 @@ export class AuditorAccessRepository {
   async cancelInvitation(tx: TenantTx, id: string): Promise<boolean> {
     const result = await tx`
       UPDATE invitations SET expires_at = now(), updated_at = now()
-      WHERE id = ${id} AND role = 'auditor'
+      WHERE id = ${id} AND role = ${this.role}
         AND accepted_at IS NULL AND expires_at > now()
         AND organization_id = ${tx.__tenantContext.organizationId}
     `;
@@ -118,7 +119,7 @@ export class AuditorAccessRepository {
              m.access_expires_at AS "accessExpiresAt"
       FROM memberships m
       JOIN users u ON u.id = m.user_id
-      WHERE m.user_id = ${userId} AND m.role = 'auditor'
+      WHERE m.user_id = ${userId} AND m.role = ${this.role}
         AND m.organization_id = ${tx.__tenantContext.organizationId}
       FOR UPDATE OF m
     `;
@@ -137,7 +138,7 @@ export class AuditorAccessRepository {
     const rows = await tx<{ changed: boolean }[]>`
       SELECT updated_at > ${since} AS changed
       FROM memberships
-      WHERE user_id = ${userId} AND role = 'auditor'
+      WHERE user_id = ${userId} AND role = ${this.role}
         AND organization_id = ${tx.__tenantContext.organizationId}
       FOR UPDATE
     `;
@@ -152,7 +153,7 @@ export class AuditorAccessRepository {
     const rows = await tx<{ accessExpiresAt: Date }[]>`
       UPDATE memberships
       SET access_expires_at = ${accessExpiresAt}, updated_at = now()
-      WHERE user_id = ${userId} AND role = 'auditor'
+      WHERE user_id = ${userId} AND role = ${this.role}
         AND organization_id = ${tx.__tenantContext.organizationId}
       RETURNING access_expires_at AS "accessExpiresAt"
     `;
@@ -173,7 +174,7 @@ export class AuditorAccessRepository {
     const rows = await tx<{ accessExpiresAt: Date }[]>`
       UPDATE memberships
       SET access_expires_at = now(), updated_at = now()
-      WHERE user_id = ${userId} AND role = 'auditor'
+      WHERE user_id = ${userId} AND role = ${this.role}
         AND organization_id = ${orgId}
       RETURNING access_expires_at AS "accessExpiresAt"
     `;

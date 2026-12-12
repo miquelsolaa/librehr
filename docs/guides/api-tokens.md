@@ -40,7 +40,7 @@ signed-in session, whatever the scopes:
 - Creating, listing and revoking tokens.
 - Organization security settings and retention settings.
 - SSO configuration.
-- Auditor access, and inviting an auditor or an administrator.
+- Auditor and kiosk account access, and inviting an auditor, kiosk, or administrator.
 - Setting a kiosk PIN and operating a kiosk.
 - Downloading document files (tokens see document metadata only).
 - Reports, including the gestoría export.

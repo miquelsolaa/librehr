@@ -12,7 +12,7 @@ import {
   generateRecoveryCodes,
   matchTotpStep,
 } from "@librehr/core";
-import {} from "@librehr/db";
+import { lockAuditOrganizations } from "@librehr/db";
 import type { AuthSession } from "../ports/auth.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConflictError, SsoBreakGlassRequiredError } from "../errors/index.js";
@@ -129,6 +129,10 @@ export function registerTwoFactorManageRoutes(
       // Cross-organization delete through the SECURITY DEFINER function of
       // migration 0039; each token is audited in its own organization.
       const revoked = await tokenRepo.revokeAllForUser(tx, user.id);
+      await lockAuditOrganizations(tx, [
+        tx.__tenantContext.organizationId,
+        ...revoked.map((token) => token.organizationId),
+      ]);
       for (const token of revoked) {
         await auditRepo.logInOrganization(tx, token.organizationId, {
           actorId: user.id,

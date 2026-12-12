@@ -1,4 +1,18 @@
+import type { TransactionSql } from "postgres";
 import type { TenantTx } from "../with-tenant.js";
+
+/** Acquire audit chain locks in a common order before a multi-tenant write. */
+export async function lockAuditOrganizations(
+  tx: TransactionSql,
+  organizationIds: readonly string[],
+): Promise<void> {
+  // UUID text returned by Postgres is canonical; normalize callers as well.
+  for (const id of [
+    ...new Set(organizationIds.map((value) => value.toLowerCase())),
+  ].sort()) {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('librehr-audit:' || ${id}::uuid::text, 0))`;
+  }
+}
 
 export interface AuditLogRow {
   id: string;

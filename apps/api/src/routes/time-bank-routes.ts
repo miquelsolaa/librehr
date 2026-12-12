@@ -1,3 +1,4 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
 // TIM-012 time bank routes: split from time.ts to keep files small.
 import type { Hono } from "hono";
 import type { Sql } from "postgres";
@@ -40,12 +41,24 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
       let employeeId = requestedEmpId;
       if (!employeeId) {
         const current = await employeeRepo.findByUserId(tx, user.id);
-        if (!current) return "NO_EMPLOYEE";
+        if (!current)
+          throw legacyRouteError(
+            404,
+            "Not Found",
+            "EMPLOYEE_NOT_FOUND",
+            "Employee not found",
+          );
         employeeId = current.id;
       }
 
       const emp = await employeeRepo.findById(tx, employeeId);
-      if (!emp) return "NOT_FOUND";
+      if (!emp)
+        throw legacyRouteError(
+          404,
+          "Not Found",
+          "EMPLOYEE_NOT_FOUND",
+          "Employee not found",
+        );
 
       // Check permission: employee can see self, manager can see reports, admin can see all
       if (emp.userId !== user.id) {
@@ -54,7 +67,13 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
           "time.record.read",
           emp,
         );
-        if (!allowed) return "FORBIDDEN";
+        if (!allowed)
+          throw legacyRouteError(
+            403,
+            "Forbidden",
+            "FORBIDDEN",
+            "You do not have permission to view this time bank",
+          );
       }
 
       const records = await timeBankRepo.getTimeBankRecords(tx, employeeId);
@@ -78,30 +97,6 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
         })),
       };
     });
-
-    if (result === "NO_EMPLOYEE" || result === "NOT_FOUND") {
-      const problem = createProblemDetails({
-        status: 404,
-        title: "Not Found",
-        detail: "Employee not found",
-        code: "EMPLOYEE_NOT_FOUND",
-      });
-      return c.json(problem, 404, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    if (result === "FORBIDDEN") {
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to view this time bank",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
 
     return c.json(result);
   });

@@ -1,10 +1,8 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
 // DOC-007 template render route: split from documents.ts to keep files small.
 import crypto from "node:crypto";
 import type { Hono } from "hono";
-import {
-  createProblemDetails,
-  RenderDocumentTemplateRequestSchema,
-} from "@librehr/contracts";
+import { RenderDocumentTemplateRequestSchema } from "@librehr/contracts";
 import { renderDocumentTemplate } from "@librehr/core";
 import {} from "@librehr/db";
 import {
@@ -52,10 +50,22 @@ export function registerTemplateRenderRoute(
 
     const result = await withUserTenant(sql, user, async (tx) => {
       const template = await docRepo.getTemplateById(tx, templateId);
-      if (!template) return "TEMPLATE_NOT_FOUND";
+      if (!template)
+        throw legacyRouteError(
+          404,
+          "Template Not Found",
+          "TEMPLATE_NOT_FOUND",
+          "The requested document template does not exist",
+        );
 
       const emp = await empRepo.findById(tx, input.employeeId);
-      if (!emp) return "EMPLOYEE_NOT_FOUND";
+      if (!emp)
+        throw legacyRouteError(
+          404,
+          "Employee Not Found",
+          "EMPLOYEE_NOT_FOUND",
+          "Target employee does not exist",
+        );
       if (
         !canOnEmployee(await resolvePolicyContext(c, tx), "document.write", emp)
       ) {
@@ -121,32 +131,6 @@ export function registerTemplateRenderRoute(
           : null,
       };
     });
-
-    if (result === "TEMPLATE_NOT_FOUND") {
-      return c.json(
-        createProblemDetails({
-          status: 404,
-          title: "Template Not Found",
-          detail: "The requested document template does not exist",
-          code: "TEMPLATE_NOT_FOUND",
-        }),
-        404,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
-
-    if (result === "EMPLOYEE_NOT_FOUND") {
-      return c.json(
-        createProblemDetails({
-          status: 404,
-          title: "Employee Not Found",
-          detail: "Target employee does not exist",
-          code: "EMPLOYEE_NOT_FOUND",
-        }),
-        404,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
 
     const { renderedContent, save } = result;
     if (!save) return c.json({ renderedContent });

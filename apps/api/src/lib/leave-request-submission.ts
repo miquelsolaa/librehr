@@ -19,6 +19,7 @@ import { can } from "../policies/can.js";
 import { businessToday } from "../lib/business-date.js";
 import { notifyLeaveApprovers } from "../lib/leave-notice-dispatch.js";
 import { checkLeaveCoverage } from "../lib/leave-coverage.js";
+import { leaveSubmissionError } from "./leave-submission-error.js";
 
 /** Longest leave request, in calendar years between its first and last day. */
 const MAX_REQUEST_SPAN_YEARS = 10;
@@ -49,7 +50,7 @@ export async function submitLeaveRequest(
 
   if (!employeeId) {
     if (!currentEmp) {
-      return { error: "NO_EMPLOYEE_PROFILE" as const };
+      throw leaveSubmissionError({ error: "NO_EMPLOYEE_PROFILE" });
     }
     employeeId = currentEmp.id;
   } else if (!currentEmp || currentEmp.id !== employeeId) {
@@ -63,13 +64,13 @@ export async function submitLeaveRequest(
       "employee.write",
     );
     if (!allowed) {
-      return { error: "FORBIDDEN" as const };
+      throw leaveSubmissionError({ error: "FORBIDDEN" });
     }
   }
 
   const targetEmp = await employeeRepo.findById(tx, employeeId);
   if (!targetEmp) {
-    return { error: "TARGET_EMPLOYEE_NOT_FOUND" as const };
+    throw leaveSubmissionError({ error: "TARGET_EMPLOYEE_NOT_FOUND" });
   }
 
   // One submission per employee at a time: everything read below
@@ -79,10 +80,10 @@ export async function submitLeaveRequest(
   // The leave type must belong to this tenant: its ledger entries
   // reference it (LEA-005, same-tenant foreign key since 0033).
   if (!(await leaveRepo.findLeaveTypeById(tx, reqData.leaveTypeId))) {
-    return {
-      error: "LEAVE_TYPE_NOT_FOUND" as const,
+    throw leaveSubmissionError({
+      error: "LEAVE_TYPE_NOT_FOUND",
       message: "Unknown leave type",
-    };
+    });
   }
 
   // Holidays of every year the request touches (LEA-003): a December
@@ -91,10 +92,10 @@ export async function submitLeaveRequest(
   const endYear = Number(reqData.endDate.slice(0, 4));
   // One calendar read per year, so an absurd span is refused up front.
   if (endYear - startYear > MAX_REQUEST_SPAN_YEARS) {
-    return {
-      error: "INVALID_DATES" as const,
+    throw leaveSubmissionError({
+      error: "INVALID_DATES",
       message: "Invalid date range",
-    };
+    });
   }
   const holidaysSet = new Set<string>();
   if (targetEmp.locationId) {
@@ -122,17 +123,17 @@ export async function submitLeaveRequest(
   } catch {
     // Inverted or impossible dates (e.g. 2027-02-30). The thrown text
     // echoes input and internals, so the client gets a fixed detail.
-    return {
-      error: "INVALID_DATES" as const,
+    throw leaveSubmissionError({
+      error: "INVALID_DATES",
       message: "Invalid date range",
-    };
+    });
   }
 
   if (workingDaysCalc.totalWorkingDays <= 0) {
-    return {
-      error: "ZERO_DAYS" as const,
+    throw leaveSubmissionError({
+      error: "ZERO_DAYS",
       message: "The requested period contains 0 working days",
-    };
+    });
   }
 
   // Blackouts and coverage across primary and secondary departments
@@ -146,7 +147,7 @@ export async function submitLeaveRequest(
     halfDayEnd: reqData.halfDayEnd,
     workingDays: workingDaysCalc.breakdown.workingDays,
   });
-  if (coverageFailure) return coverageFailure;
+  if (coverageFailure) throw leaveSubmissionError(coverageFailure);
 
   // Validate request against existing requests and ledger
   const ledgerRows = await leaveRepo.getLedgerEntries(tx, employeeId);
@@ -199,10 +200,10 @@ export async function submitLeaveRequest(
   });
 
   if (!validation.valid) {
-    return {
+    throw leaveSubmissionError({
       error: validation.reason,
       message: validation.message,
-    };
+    });
   }
 
   // Insert leave request
@@ -246,7 +247,7 @@ export async function submitLeaveRequest(
   }
 
   // NOT-001: approvers hear about the request by email after commit.
-  const outbound = await notifyLeaveApprovers(tx, {
+  await notifyLeaveApprovers(tx, {
     employee: targetEmp,
     employeeName: `${targetEmp.firstName} ${targetEmp.lastName}`,
     startDate: reqData.startDate,
@@ -254,5 +255,5 @@ export async function submitLeaveRequest(
     today: await businessToday(c, tx),
     appUrl: input.appUrl,
   });
-  return { request: newReq, employee: targetEmp, outbound };
+  return { request: newReq, employee: targetEmp };
 }

@@ -2,6 +2,20 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Notice delivery and audit integrity (migrations 0077 and 0078)
+
+Migration 0077 adds a tenant-isolated notice email outbox. The worker sends and retries
+committed notices, removing delivered entries; messages that cannot be delivered expire
+after `NOTICE_EMAIL_TTL_HOURS` (default 72 hours). Delivery is at least once, so a crash
+after SMTP acceptance can produce a duplicate. See [notice email delivery](notice-email-delivery.md).
+
+Migration 0078 establishes an audit-chain baseline for existing entries and links new
+entries per organization. It takes a write-blocking table lock while backfilling existing
+audit rows, so large installations should upgrade in a quiet window. The baseline cannot
+establish whether older entries were altered before the upgrade; the chain also has no
+independent external anchor. Authorized retention keeps hash-only links. Verification and
+its limitations are described in [COMPLIANCE.md](../../COMPLIANCE.md).
+
 ## Personal access tokens reach fewer routes
 
 Token scopes are now an allow-list ([api-tokens.md](api-tokens.md)). Existing
@@ -451,7 +465,7 @@ installs create it once as the bootstrap superuser, because migrations run as
 
 The script is idempotent and works before or after migration 0051: whichever
 runs second applies the worker grants (through
-`librehr_grant_worker_privileges()`). Re-running it resets the role's
+`librehr_grant_worker_privileges()`). This also restores the notice outbox worker grants from migration 0077. Re-running it resets the role's
 attributes and password. `pnpm run doctor` reports a missing role as a warning
 and fails if the role is a superuser, has `BYPASSRLS`, owns objects or is a
 member of `librehr_owner`.
@@ -926,6 +940,11 @@ step 4. Older installs, where `DATABASE_URL` pointed at the bootstrap superuser
      GRANT USAGE, SELECT ON SEQUENCES TO librehr_app;
    -- Append-only tables never accept UPDATE/DELETE (migration 0018 repeats this).
    REVOKE UPDATE, DELETE, TRUNCATE ON time_events, leave_ledger, audit_log FROM librehr_app;
+   -- Migration 0078: the audit chain links are maintained only by triggers.
+   REVOKE ALL ON audit_chain_links FROM librehr_app;
+   -- Migration 0077: the API inserts notice emails; only the worker reads or removes them.
+   REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON notice_email_outbox FROM librehr_app;
+   GRANT INSERT ON notice_email_outbox TO librehr_app;
 
    COMMIT;
    ```

@@ -11,14 +11,13 @@ import { requireAuth } from "../../middleware/auth.js";
 import { ForbiddenError } from "../../errors/index.js";
 import { permissionScope, roleContext } from "../../policies/can.js";
 import { toLeaveRequestResponse } from "../../lib/approval-items.js";
-import { deliverNotices } from "../../lib/notice-mail.js";
 import { parseQuery } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 import { submitLeaveRequest } from "../../lib/leave-request-submission.js";
 
 import { withUserTenant } from "../../lib/with-user-tenant.js";
 export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
-  const { sql, leaveRepo, employeeRepo, mailPort, options } = deps;
+  const { sql, leaveRepo, employeeRepo, options } = deps;
 
   // 4. GET /leave/requests - List requests (filtered by scope)
   router.get("/leave/requests", requireAuth, async (c) => {
@@ -89,90 +88,6 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
       }),
     );
 
-    if ("error" in result) {
-      if (result.error === "FORBIDDEN") {
-        const problem = createProblemDetails({
-          status: 403,
-          title: "Forbidden",
-          detail: "Cannot request leave on behalf of another employee",
-          code: "FORBIDDEN",
-        });
-        return c.json(problem, 403, {
-          "Content-Type": "application/problem+json",
-        });
-      }
-      if (result.error === "COVERAGE_UNVERIFIABLE") {
-        return c.json(
-          createProblemDetails({
-            status: 409,
-            title: "Coverage cannot be verified",
-            detail: result.message,
-            code: "COVERAGE_UNVERIFIABLE",
-          }),
-          409,
-          { "Content-Type": "application/problem+json" },
-        );
-      }
-      if (result.error === "COVERAGE_NOT_CONFIGURED") {
-        return c.json(
-          createProblemDetails({
-            status: 409,
-            title: "Coverage policy not configured",
-            detail: result.message,
-            code: "COVERAGE_NOT_CONFIGURED",
-          }),
-          409,
-          { "Content-Type": "application/problem+json" },
-        );
-      }
-      if (result.error === "TARGET_EMPLOYEE_NOT_FOUND") {
-        return c.json(
-          createProblemDetails({
-            status: 404,
-            title: "Not Found",
-            detail: "Employee not found",
-            code: "TARGET_EMPLOYEE_NOT_FOUND",
-          }),
-          404,
-          { "Content-Type": "application/problem+json" },
-        );
-      }
-      if (result.error === "LEAVE_TYPE_NOT_FOUND") {
-        // Same answer as POST /leave/adjust for an unknown leave type.
-        return c.json(
-          createProblemDetails({
-            status: 404,
-            title: "Not Found",
-            detail: "Leave type not found",
-            code: "LEAVE_TYPE_NOT_FOUND",
-          }),
-          404,
-          { "Content-Type": "application/problem+json" },
-        );
-      }
-      if (result.error === "OVERLAPPING_REQUEST") {
-        const problem = createProblemDetails({
-          status: 409,
-          title: "Conflict",
-          detail: result.message,
-          code: "OVERLAPPING_REQUEST",
-        });
-        return c.json(problem, 409, {
-          "Content-Type": "application/problem+json",
-        });
-      }
-      const problem = createProblemDetails({
-        status: 400,
-        title: "Validation Error",
-        detail: "message" in result ? result.message : "Invalid leave request",
-        code: result.error,
-      });
-      return c.json(problem, 400, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    await deliverNotices(mailPort, result.outbound);
     const { request: newReq } = result;
     return c.json(
       {

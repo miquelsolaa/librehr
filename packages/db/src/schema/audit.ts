@@ -5,6 +5,11 @@ import {
   jsonb,
   timestamp,
   index,
+  bigint,
+  boolean,
+  primaryKey,
+  unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { primaryId, organizationIdCol } from "./common.js";
 import { organizations } from "./platform.js";
@@ -26,11 +31,10 @@ export const auditLog = pgTable(
     metadata: jsonb("metadata"),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
-    // Unused: nothing writes these two columns and nothing verifies them. The
-    // audit log is append-only (trigger and privileges), not a hash chain;
-    // only time_events is chained (TIM-002).
+    // Database-managed chain; all writers are covered by the insert trigger.
+    chainSeq: bigint("chain_seq", { mode: "number" }).notNull(),
     prevHash: text("prev_hash"),
-    hash: text("hash"),
+    hash: text("hash").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .defaultNow()
       .notNull(),
@@ -49,6 +53,35 @@ export const auditLog = pgTable(
       table.organizationId,
       table.resourceType,
       table.resourceId,
+    ),
+    uniqueIndex("audit_log_org_chain_seq_idx").on(
+      table.organizationId,
+      table.chainSeq,
+    ),
+  ],
+);
+
+/** Hash links retained when the associated audit payload is purged. */
+export const auditChainLinks = pgTable(
+  "audit_chain_links",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    seq: bigint("seq", { mode: "number" }).notNull(),
+    auditId: uuid("audit_id").notNull(),
+    prevHash: text("prev_hash"),
+    hash: text("hash").notNull(),
+    purged: boolean("purged").default(false).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "audit_chain_links_pkey",
+      columns: [table.organizationId, table.seq],
+    }),
+    unique("audit_chain_links_organization_id_audit_id_key").on(
+      table.organizationId,
+      table.auditId,
     ),
   ],
 );

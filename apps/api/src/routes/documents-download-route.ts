@@ -1,3 +1,4 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
 // GET /documents/:id/download: split from documents.ts to keep files small.
 import type { Hono } from "hono";
 import { createProblemDetails } from "@librehr/contracts";
@@ -25,7 +26,12 @@ export function registerDocumentDownloadRoute(
 
       // DOC-003: payslips, personal folders and audiences.
       if (!canReadDocument(await resolvePolicyContext(c, tx), found)) {
-        return "FORBIDDEN";
+        throw legacyRouteError(
+          403,
+          "Forbidden",
+          "FORBIDDEN",
+          "Cannot access private documents of other employees",
+        );
       }
 
       // ADM-002: every document access is audited, with ids only.
@@ -43,19 +49,6 @@ export function registerDocumentDownloadRoute(
 
       return found;
     });
-
-    if (doc === "FORBIDDEN") {
-      return c.json(
-        createProblemDetails({
-          status: 403,
-          title: "Forbidden",
-          detail: "Cannot access private documents of other employees",
-          code: "FORBIDDEN",
-        }),
-        403,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
 
     if (!doc) {
       return c.json(

@@ -224,6 +224,23 @@ describe("backup and restore keep owners, grants and RLS (NFR-8)", () => {
     expect(result.exitCode).toBe(0);
   });
 
+  it("rejects direct runtime reads of the audit links or notice outbox", async () => {
+    const admin = adminPool(source);
+    await admin`GRANT SELECT ON audit_chain_links, notice_email_outbox TO librehr_app`;
+    try {
+      const result = await verify(source);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toMatch(
+        /librehr_app can SELECT from audit_chain_links/,
+      );
+      expect(result.stderr).toMatch(
+        /librehr_app can SELECT from notice_email_outbox/,
+      );
+    } finally {
+      await admin`REVOKE SELECT ON audit_chain_links, notice_email_outbox FROM librehr_app`;
+    }
+  });
+
   it("the old --no-owner --no-privileges dump loses owners and grants (negative control)", async () => {
     await dumpAndRestore("restored_old_flags", "old");
 

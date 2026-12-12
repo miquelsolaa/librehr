@@ -1,3 +1,4 @@
+import { AppError } from "../../errors/index.js";
 // POST /leave/requests/:id/decide (LEA-004, LEA-008).
 import type { Hono } from "hono";
 import {
@@ -17,22 +18,14 @@ import {
 } from "../../policies/approvals.js";
 import { canOnEmployee, resolvePolicyContext } from "../../policies/context.js";
 import { businessToday } from "../../lib/business-date.js";
-import { deliverNotices } from "../../lib/notice-mail.js";
 import { notifyLeaveDecision } from "../../lib/leave-notice-dispatch.js";
 import { IdParamSchema, parseParams } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 
 import { withUserTenant } from "../../lib/with-user-tenant.js";
 export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
-  const {
-    sql,
-    leaveRepo,
-    employeeRepo,
-    notificationRepo,
-    auditRepo,
-    mailPort,
-    options,
-  } = deps;
+  const { sql, leaveRepo, employeeRepo, notificationRepo, auditRepo, options } =
+    deps;
 
   // 6. POST /leave/requests/:id/decide - Approve or Reject request
   router.post("/leave/requests/:id/decide", requireAuth, async (c) => {
@@ -62,10 +55,24 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
 
     const result = await withUserTenant(sql, user, async (tx) => {
       const req = await leaveRepo.getLeaveRequestById(tx, requestId);
-      if (!req) return { error: "NOT_FOUND" as const };
+      if (!req)
+        throw new AppError({
+          status: 404,
+          title: "Not Found",
+          code: "REQUEST_NOT_FOUND",
+          detail: "Leave request not found",
+          includeRequestContext: false,
+        });
 
       const targetEmp = await employeeRepo.findById(tx, req.employeeId);
-      if (!targetEmp) return { error: "NOT_FOUND" as const };
+      if (!targetEmp)
+        throw new AppError({
+          status: 404,
+          title: "Not Found",
+          code: "REQUEST_NOT_FOUND",
+          detail: "Leave request not found",
+          includeRequestContext: false,
+        });
 
       const ctx = await resolvePolicyContext(c, tx);
       const subject = { employeeId: targetEmp.id, userId: targetEmp.userId };
@@ -112,7 +119,13 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
         !selfApproval &&
         !canDecideLeave(ctx, targetEmp, delegatedManagerIds)
       ) {
-        return { error: "FORBIDDEN" as const };
+        throw new AppError({
+          status: 403,
+          title: "Forbidden",
+          code: "FORBIDDEN",
+          detail: "You do not have permission to approve/reject this request",
+          includeRequestContext: false,
+        });
       }
 
       // Decided once: lock the row and re-read its status under the lock.
@@ -181,42 +194,18 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
         });
       }
 
-      // NOT-001: the requester hears the decision by email after commit.
-      const outbound = await notifyLeaveDecision(tx, {
+      // NOT-001: queue the requester’s decision email in the transaction.
+      await notifyLeaveDecision(tx, {
         employee: targetEmp,
         decision: parsed.data.decision,
         startDate: req.startDate,
         endDate: req.endDate,
         appUrl: options.appUrl,
       });
-      return { request: updated, outbound };
+      return updated;
     });
 
-    if ("error" in result) {
-      if (result.error === "NOT_FOUND") {
-        const problem = createProblemDetails({
-          status: 404,
-          title: "Not Found",
-          detail: "Leave request not found",
-          code: "REQUEST_NOT_FOUND",
-        });
-        return c.json(problem, 404, {
-          "Content-Type": "application/problem+json",
-        });
-      }
-      const problem = createProblemDetails({
-        status: 403,
-        title: "Forbidden",
-        detail: "You do not have permission to approve/reject this request",
-        code: "FORBIDDEN",
-      });
-      return c.json(problem, 403, {
-        "Content-Type": "application/problem+json",
-      });
-    }
-
-    await deliverNotices(mailPort, result.outbound);
-    const { request: updated } = result;
+    const updated = result;
     return c.json({
       id: updated.id,
       employeeId: updated.employeeId,

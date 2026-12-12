@@ -1,3 +1,4 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
 import { Hono } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
@@ -62,7 +63,12 @@ export function createDsrRoutes(sql: Sql, options: DsrRouteOptions) {
         ctx.employeeId !== subject.id &&
         !canOnEmployee(ctx, "employee.read_sensitive", subject)
       ) {
-        return "FORBIDDEN";
+        throw legacyRouteError(
+          403,
+          "Forbidden",
+          "FORBIDDEN",
+          "Cannot access other employee's DSR export",
+        );
       }
 
       const dump = await dsrRepo.exportEmployeeData(tx, employeeId);
@@ -76,19 +82,6 @@ export function createDsrRoutes(sql: Sql, options: DsrRouteOptions) {
       }
       return dump;
     });
-
-    if (data === "FORBIDDEN") {
-      return c.json(
-        createProblemDetails({
-          status: 403,
-          title: "Forbidden",
-          detail: "Cannot access other employee's DSR export",
-          code: "FORBIDDEN",
-        }),
-        403,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
 
     if (!data) {
       return c.json(

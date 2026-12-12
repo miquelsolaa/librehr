@@ -62,6 +62,7 @@ export function mountRecordRoutes(app: Hono, ctx: AppContext): void {
   app.route("/v1", createRetentionSettingsRoutes(deps.sql));
   app.route("/v1", createSettingsSecurityRoutes(deps.sql));
   app.route("/v1", createAuditorAccessRoutes(deps.sql));
+  app.route("/v1", createAuditorAccessRoutes(deps.sql, "kiosk"));
   app.route(
     "/v1",
     createWebhookRoutes(

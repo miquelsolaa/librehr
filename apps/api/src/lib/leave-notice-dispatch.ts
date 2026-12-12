@@ -11,14 +11,10 @@ import {
 } from "../policies/approvals.js";
 import type { ScopedEmployee } from "../policies/context.js";
 import { emailOfUser } from "../policies/notice-recipients.js";
+import { queueNoticeEmails } from "./notice-outbox.js";
 import type { OutboundNotice } from "./personal-notice-dispatch.js";
 import { noticeLocale } from "./personal-notices.js";
-import {
-  leaveDecidedEmail,
-  leaveRange,
-  leaveRequestedEmail,
-  type LeaveDecision,
-} from "./leave-notices.js";
+import { leaveRange, type LeaveDecision } from "./leave-notices.js";
 
 const employeeRepo = new EmployeeRepository();
 const orgRepo = new OrganizationRepository();
@@ -30,8 +26,7 @@ const userRepo = new UserRepository();
  * active member's own context and active LEA-008 delegations, so a delegate
  * hears about requests they can act on.
  *
- * Email is returned, not sent: the caller sends it after commit, and only
- * when the request was created by this call. Without an `appUrl` there are no
+ * Email is queued in the transaction, only when the request was created by this call. Without an `appUrl` there are no
  * absolute links, so nothing is sent.
  */
 export async function notifyLeaveApprovers(
@@ -44,9 +39,9 @@ export async function notifyLeaveApprovers(
     today: string;
     appUrl: string | undefined;
   },
-): Promise<OutboundNotice[]> {
+): Promise<void> {
   const outbound: OutboundNotice[] = [];
-  if (!input.appUrl) return outbound;
+  if (!input.appUrl) return;
 
   const org = await orgRepo.findById(tx, input.employee.organizationId);
   const locale = noticeLocale(org?.defaultLocale);
@@ -76,11 +71,15 @@ export async function notifyLeaveApprovers(
     const to = await emailOfUser(tx, member.userId);
     if (!to) continue;
     outbound.push({
-      ...leaveRequestedEmail(input.appUrl, locale, input.employeeName, range),
+      template: "leave-requested",
+      appUrl: input.appUrl,
+      locale,
+      employeeName: input.employeeName,
+      range,
       to,
     });
   }
-  return outbound;
+  await queueNoticeEmails(tx, outbound);
 }
 
 /**
@@ -97,17 +96,21 @@ export async function notifyLeaveDecision(
     endDate: string;
     appUrl: string | undefined;
   },
-): Promise<OutboundNotice[]> {
-  if (!input.appUrl || !input.employee.userId) return [];
+): Promise<void> {
+  if (!input.appUrl || !input.employee.userId) return;
   const to = await emailOfUser(tx, input.employee.userId);
-  if (!to) return [];
+  if (!to) return;
   const org = await orgRepo.findById(tx, input.employee.organizationId);
   const locale = noticeLocale(org?.defaultLocale);
   const range = leaveRange(input.startDate, input.endDate);
-  return [
+  await queueNoticeEmails(tx, [
     {
-      ...leaveDecidedEmail(input.appUrl, locale, input.decision, range),
+      template: "leave-decided",
+      appUrl: input.appUrl,
+      locale,
+      decision: input.decision,
+      range,
       to,
     },
-  ];
+  ]);
 }

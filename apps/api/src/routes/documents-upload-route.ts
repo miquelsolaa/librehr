@@ -15,11 +15,7 @@ import {
   isUniqueViolation,
   readIdempotencyKey,
 } from "../lib/upload-idempotency.js";
-import { deliverNotices } from "../lib/notice-mail.js";
-import {
-  notifyDocumentEmployee,
-  type OutboundNotice,
-} from "../lib/personal-notice-dispatch.js";
+import { notifyDocumentEmployee } from "../lib/personal-notice-dispatch.js";
 import { parseJsonBody } from "../lib/validate.js";
 import {
   requireDepartmentInTenant,
@@ -131,7 +127,6 @@ export function registerDocumentUploadRoute(
 
     // NOT-001 (b): only an individual upload notifies anyone. Company, department
     // and location documents notify nobody (not done in this batch).
-    let outbound: OutboundNotice[] = [];
     const runCreate = () =>
       withTenant(sql, tenant, async (tx) => {
         // Checked again: a target may have gone while the file was stored.
@@ -169,7 +164,7 @@ export function registerDocumentUploadRoute(
         });
 
         if (data.audienceType === "individual" && data.employeeId) {
-          outbound = await notifyDocumentEmployee(tx, {
+          await notifyDocumentEmployee(tx, {
             organizationId: user.organizationId,
             employeeId: data.employeeId,
             appUrl: options.appUrl,
@@ -193,8 +188,6 @@ export function registerDocumentUploadRoute(
       if (!winner) throw err;
       return c.json(serializeDocument(winner), 200);
     }
-
-    await deliverNotices(options.mailPort, outbound);
 
     return c.json(serializeDocument(document), 201);
   });
