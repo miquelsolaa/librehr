@@ -1,7 +1,6 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type TimeExportJob,
   OFFICIAL_EXPORT_ASYNC_MAX_EMPLOYEE_DAYS,
   TimeExportJobRequestSchema,
@@ -47,8 +46,7 @@ export interface TimeExportJobRouteOptions {
   rateLimit?: { windowMs: number; max: number } | undefined;
 }
 
-const currentUser = (c: { get: unknown }) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 

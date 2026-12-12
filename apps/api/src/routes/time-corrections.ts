@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateTimeCorrectionSchema,
   DecideTimeCorrectionSchema,
@@ -66,7 +65,7 @@ export function createTimeCorrectionRoutes(
 
   // 1. GET /time/corrections - List proposed corrections
   router.get("/time/corrections", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { employeeId: requestedEmpId, status } = parseQuery(
       c,
       ListTimeCorrectionsQuerySchema,
@@ -95,7 +94,7 @@ export function createTimeCorrectionRoutes(
 
   // 2. POST /time/corrections - Submit a forgotten clocking correction
   router.post("/time/corrections", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!permissionScope(roleContext(user), "time.clock")) {
       throw new ForbiddenError({
         detail: "You cannot submit a time correction",
@@ -186,7 +185,7 @@ export function createTimeCorrectionRoutes(
 
   // 3. POST /time/corrections/:id/decide - Approve or Reject correction
   router.post("/time/corrections/:id/decide", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: correctionId } = parseParams(c, IdParamSchema, {
       detail: "Correction not found",
     });

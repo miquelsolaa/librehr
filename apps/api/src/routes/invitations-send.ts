@@ -1,6 +1,5 @@
 // Create and resend invitation endpoints (AUTH-005), split from invitations.ts.
 import {
-  type AuthUser,
   createProblemDetails,
   CreateInvitationRequestSchema,
   INVITATION_NOT_PENDING_CODE,
@@ -40,7 +39,7 @@ export function registerInvitationSendRoutes(
     auditorRepo,
   } = ctx;
   router.post("/invitations", requireAuth, limit.create, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -171,7 +170,7 @@ export function registerInvitationSendRoutes(
     limit.resendUser,
     limit.resend,
     async (c) => {
-      const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+      const user = c.get("user");
 
       const allowed = can(
         {

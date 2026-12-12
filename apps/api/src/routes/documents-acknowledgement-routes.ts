@@ -1,6 +1,6 @@
 // DOC-006 acknowledgement routes: split from documents.ts to keep files small.
 import type { Hono } from "hono";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
+import { createProblemDetails } from "@librehr/contracts";
 import { withTenant } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
@@ -19,7 +19,7 @@ export function registerAcknowledgementRoutes(
   const { sql, docRepo, empRepo, auditRepo } = deps;
   // DOC-006: Acknowledge document policy / read receipt
   router.post("/documents/:id/acknowledge", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: documentId } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
     });
@@ -79,7 +79,7 @@ export function registerAcknowledgementRoutes(
   });
 
   router.get("/documents/:id/acknowledgements", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: documentId } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
     });

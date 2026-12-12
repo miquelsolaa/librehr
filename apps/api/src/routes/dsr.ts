@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
+import { createProblemDetails } from "@librehr/contracts";
 import {
   withTenant,
   EmployeeRepository,
@@ -45,7 +45,7 @@ export function createDsrRoutes(sql: Sql, options: DsrRouteOptions) {
 
   // GET /employees/:id/dsr-export - GDPR Art. 15/20 Machine-readable DSR Export (ADM-004)
   router.get("/employees/:id/dsr-export", exportAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });

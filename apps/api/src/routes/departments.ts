@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateDepartmentRequestSchema,
   DepartmentCoverageSchema,
@@ -22,7 +21,7 @@ export function createDepartmentRoutes(sql: Sql) {
   const auditRepo = new AuditRepository();
 
   router.get("/org/departments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const list = await withTenant(
       sql,
@@ -36,7 +35,7 @@ export function createDepartmentRoutes(sql: Sql) {
   });
 
   router.post("/org/departments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -78,7 +77,7 @@ export function createDepartmentRoutes(sql: Sql) {
   });
 
   router.put("/org/departments/:id/coverage", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {

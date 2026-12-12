@@ -1,5 +1,5 @@
 // Org chart endpoints (ORG-004), split from employees.ts.
-import { type AuthUser } from "@librehr/contracts";
+
 import { buildOrgChart, type OrgChartMembershipItem } from "@librehr/core";
 import { withTenant } from "@librehr/db";
 import { ForbiddenError } from "../errors/index.js";
@@ -17,7 +17,7 @@ export function registerOrgChartRoutes(
   const { sql, employeeRepo, membershipRepo } = ctx;
   // Org Chart endpoint (ORG-004) - supports /people/org-chart and /employees/org-chart
   const handleOrgChart = async (c: import("hono").Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     // Org chart nodes carry directory fields only, so it follows the
     // directory rule (EMP-001).

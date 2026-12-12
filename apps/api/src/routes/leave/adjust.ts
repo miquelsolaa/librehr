@@ -1,7 +1,6 @@
 // POST /leave/adjust: HR balance adjustment (LEA-010).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   AdjustBalanceRequestSchema,
 } from "@librehr/contracts";
@@ -16,7 +15,7 @@ export function registerLeaveAdjustRoute(router: Hono, deps: LeaveRouteDeps) {
 
   // 8. POST /leave/adjust - Direct HR balance adjustment (LEA-010)
   router.post("/leave/adjust", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {

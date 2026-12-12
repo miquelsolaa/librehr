@@ -1,7 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   KioskClockRequestSchema,
 } from "@librehr/contracts";
@@ -72,7 +71,7 @@ export function createTimeKioskRoutes(
   });
 
   const requireKioskPermission: MiddlewareHandler = async (c, next) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const scope = permissionScope(
       {
         userId: user.id,
@@ -100,7 +99,7 @@ export function createTimeKioskRoutes(
     requireKioskPermission,
     ipRateLimit,
     async (c) => {
-      const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+      const user = c.get("user");
       const { identifier, pin, eventType } = await parseJsonBody(
         c,
         KioskClockRequestSchema,

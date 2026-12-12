@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   UpdateOrgSecuritySettingsSchema,
   createProblemDetails,
 } from "@librehr/contracts";
@@ -21,7 +20,7 @@ export function createSettingsSecurityRoutes(sql: Sql) {
 
   // 1. GET /v1/settings/security - Get organization security settings
   router.get("/settings/security", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const org = await withTenant(
       sql,
@@ -53,7 +52,7 @@ export function createSettingsSecurityRoutes(sql: Sql) {
 
   // 2. PATCH /v1/settings/security - Update organization security settings (admin only)
   router.patch("/settings/security", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (
       !can(

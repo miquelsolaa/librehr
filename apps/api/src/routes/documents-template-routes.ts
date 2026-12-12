@@ -1,7 +1,6 @@
 // DOC-007 template list, create and delete routes: split from documents.ts to keep files small.
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateDocumentTemplateSchema,
   ListDocumentTemplatesQuerySchema,
@@ -24,7 +23,7 @@ export function registerTemplateListAndCreateRoutes(
   const { sql, docRepo, auditRepo } = deps;
   // DOC-007: Document Templates & Merge Generation
   router.get("/documents/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!can(roleContext(user), "document.write")) {
       throw new ForbiddenError({
         detail: "You cannot view document templates",
@@ -50,7 +49,7 @@ export function registerTemplateListAndCreateRoutes(
   });
 
   router.post("/documents/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!can(roleContext(user), "document.write")) {
       return c.json(
@@ -108,7 +107,7 @@ export function registerTemplateDeleteRoute(
 ) {
   const { sql, docRepo } = deps;
   router.delete("/documents/templates/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!can(roleContext(user), "document.write")) {
       return c.json(

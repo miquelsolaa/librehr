@@ -2,7 +2,6 @@
 import type { Hono } from "hono";
 import type { ShiftRouteDeps } from "./shifts-deps.js";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateShiftTemplateRequestSchema,
   CreateShiftPatternRequestSchema,
@@ -21,7 +20,7 @@ export function registerShiftDefinitionRoutes(
   const { sql, shiftRepo } = deps;
   // 1. GET /shifts/templates - List shift templates
   router.get("/shifts/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     requireShiftDefinitionAccess(user);
     const templates = await withTenant(
       sql,
@@ -33,7 +32,7 @@ export function registerShiftDefinitionRoutes(
 
   // 2. POST /shifts/templates - Create shift template (admin only)
   router.post("/shifts/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
@@ -58,7 +57,7 @@ export function registerShiftDefinitionRoutes(
 
   // 3. GET /shifts/patterns - List rotational patterns with steps
   router.get("/shifts/patterns", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     requireShiftDefinitionAccess(user);
     const patterns = await withTenant(
       sql,
@@ -77,7 +76,7 @@ export function registerShiftDefinitionRoutes(
 
   // 4. POST /shifts/patterns - Create rotational pattern (admin only)
   router.post("/shifts/patterns", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,

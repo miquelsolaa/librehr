@@ -2,7 +2,6 @@
 import crypto from "node:crypto";
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   BulkPayslipUploadRequestSchema,
 } from "@librehr/contracts";
@@ -28,7 +27,7 @@ export function registerBulkPayslipsRoute(
   const { sql, storagePort, options, auth, docRepo, empRepo, auditRepo } = deps;
   // 5. POST /documents/payslips/bulk - Bulk payslip matcher and upload (DOC-005)
   router.post("/documents/payslips/bulk", auth.bulkPayslips, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!can(roleContext(user), "document.write")) {
       return c.json(

@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateCustomFieldDefinitionSchema,
   SetCustomFieldValueSchema,
@@ -32,7 +31,7 @@ export function createCustomFieldRoutes(sql: Sql) {
 
   // List custom field definitions
   router.get("/custom-fields", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const viewer = customFieldDefinitionViewer(roleContext(user));
     if (!viewer) {
@@ -56,7 +55,7 @@ export function createCustomFieldRoutes(sql: Sql) {
 
   // Create custom field definition (org.write)
   router.post("/custom-fields", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
@@ -96,7 +95,7 @@ export function createCustomFieldRoutes(sql: Sql) {
 
   // Delete custom field definition (org.write)
   router.delete("/custom-fields/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!can(roleContext(user), "org.write")) {
       const problem = createProblemDetails({
         status: 403,
@@ -136,7 +135,7 @@ export function createCustomFieldRoutes(sql: Sql) {
 
   // Get custom field values for employee
   router.get("/people/:id/custom-fields", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
@@ -168,7 +167,7 @@ export function createCustomFieldRoutes(sql: Sql) {
 
   // Set custom field value for employee
   router.post("/people/:id/custom-fields", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });

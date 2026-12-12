@@ -31,14 +31,11 @@ const retention = new RetentionRepository();
 const audit = new AuditRepository();
 
 function currentUser(c: Context): AuthUser {
-  return (c.get as (key: string) => unknown)("user") as AuthUser;
+  return c.get("user");
 }
 
 const requireRetentionAdmin: MiddlewareHandler = async (c, next) => {
-  if (
-    !can(roleContext(currentUser(c)), "org.write") ||
-    (c.get as (key: string) => unknown)("patId")
-  ) {
+  if (!can(roleContext(currentUser(c)), "org.write") || c.get("patId")) {
     throw new ForbiddenError({ detail: "Administrator session required" });
   }
   await next();

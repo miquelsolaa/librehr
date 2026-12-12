@@ -76,7 +76,7 @@ export function createCalendarRoutes(sql: Sql) {
 
   // 1. GET /calendar/holidays - List holidays for a location and year
   router.get("/calendar/holidays", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const query = parseQuery(c, ListHolidaysQuerySchema);
     const locationId = query.locationId;
 
@@ -108,7 +108,7 @@ export function createCalendarRoutes(sql: Sql) {
 
   // 1b. POST /calendar/holidays - Add a holiday to a location's calendar (LEA-003)
   router.post("/calendar/holidays", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // LEA-003: holiday calendars are organization settings (admin/HR).
     if (!canConfigureOrg(user)) {
       const problem = createProblemDetails({
@@ -158,7 +158,7 @@ export function createCalendarRoutes(sql: Sql) {
 
   // 1c. DELETE /calendar/holidays/:id - Remove a holiday (LEA-003)
   router.delete("/calendar/holidays/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // LEA-003: holiday calendars are organization settings (admin/HR).
     if (!canConfigureOrg(user)) {
       const problem = createProblemDetails({
@@ -201,7 +201,7 @@ export function createCalendarRoutes(sql: Sql) {
 
   // 1d. POST /calendar/seed-statutory - Populate official 3-tier Spanish holidays (LEA-003)
   router.post("/calendar/seed-statutory", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // LEA-003: holiday calendars are organization settings (admin/HR).
     if (!canConfigureOrg(user)) {
       const problem = createProblemDetails({
@@ -260,7 +260,7 @@ export function createCalendarRoutes(sql: Sql) {
 
   // 2. GET /calendar/team-absences - Team calendar with GDPR Art. 9 privacy masking
   router.get("/calendar/team-absences", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     assertReadsAbsenceCalendar(user);
     const query = parseQuery(c, TeamAbsencesQuerySchema);
     const departmentId = query.departmentId;
@@ -304,7 +304,7 @@ export function createCalendarRoutes(sql: Sql) {
 
   // 3. GET /calendar/feed.ics - iCalendar (RFC 5545) subscription feed (LEA-009)
   router.get("/calendar/feed.ics", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     assertReadsAbsenceCalendar(user);
 
     const icsContent = await withTenant(

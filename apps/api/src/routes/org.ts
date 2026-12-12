@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
-import type { AuthUser } from "@librehr/contracts";
 import {
   createProblemDetails,
   UpdateOrganizationSchema,
@@ -16,7 +15,7 @@ export function createOrgRoutes(sql: Sql) {
   const router = new Hono();
 
   router.get("/org", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const orgs = await sql<
       {
@@ -56,11 +55,8 @@ export function createOrgRoutes(sql: Sql) {
   // Administrator sessions only: org.write is admin-only, and personal access
   // tokens are refused as reports are, so a token never changes org settings.
   router.patch("/org", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    if (
-      !can(roleContext(user), "org.write") ||
-      (c.get as (key: string) => unknown)("patId")
-    )
+    const user = c.get("user");
+    if (!can(roleContext(user), "org.write") || c.get("patId"))
       throw new ForbiddenError({
         detail: "Administrator session required",
       });

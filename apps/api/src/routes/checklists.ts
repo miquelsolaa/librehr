@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateChecklistTemplateSchema,
   InstantiateChecklistSchema,
@@ -42,7 +41,7 @@ export function createChecklistRoutes(sql: Sql) {
 
   // 1. GET /checklists/templates - List templates
   router.get("/checklists/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!mayAssignChecklists(roleContext(user))) {
       throw new ForbiddenError({
         detail: "You cannot view checklist templates",
@@ -69,7 +68,7 @@ export function createChecklistRoutes(sql: Sql) {
 
   // 2. POST /checklists/templates - Create template (org.write)
   router.post("/checklists/templates", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!can(roleContext(user), "org.write")) {
       return c.json(
@@ -117,7 +116,7 @@ export function createChecklistRoutes(sql: Sql) {
 
   // 3. GET /checklists/instances - List checklist instances
   router.get("/checklists/instances", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { employeeId, status } = parseQuery(
       c,
       ListChecklistInstancesQuerySchema,
@@ -175,7 +174,7 @@ export function createChecklistRoutes(sql: Sql) {
 
   // 4. POST /checklists/instances - Instantiate a checklist (ONB-001, ONB-002)
   router.post("/checklists/instances", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!mayAssignChecklists(user)) {
       throw new ForbiddenError({
@@ -271,7 +270,7 @@ export function createChecklistRoutes(sql: Sql) {
 
   // 5. PATCH /checklists/tasks/:id - Toggle task completion status
   router.patch("/checklists/tasks/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: taskId } = parseParams(c, IdParamSchema, {
       detail: "Checklist task not found",
     });

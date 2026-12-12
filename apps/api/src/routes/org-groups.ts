@@ -37,8 +37,7 @@ const repo = new OrgGroupRepository();
 const audit = new AuditRepository();
 const departments = new DepartmentRepository();
 
-const currentUser = (c: Context) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 const nameTaken = () =>
   new ConflictError({

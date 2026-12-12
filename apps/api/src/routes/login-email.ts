@@ -39,8 +39,7 @@ interface LoginEmailRouteOptions extends SessionCookieOptions {
 
 function interactiveSession(c: Context): AuthSession {
   requireInteractiveSession(c);
-  const session = (c.get as (key: string) => unknown)("session") as
-    AuthSession | undefined;
+  const session = c.get("session") as AuthSession | undefined;
   if (!session) throw new UnauthorizedError();
   return session;
 }

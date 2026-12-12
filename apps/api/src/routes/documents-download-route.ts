@@ -1,6 +1,6 @@
 // GET /documents/:id/download: split from documents.ts to keep files small.
 import type { Hono } from "hono";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
+import { createProblemDetails } from "@librehr/contracts";
 import { withTenant, decryptEnvelope } from "@librehr/db";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { resolvePolicyContext } from "../policies/context.js";
@@ -13,7 +13,7 @@ export function registerDocumentDownloadRoute(
   const { sql, storagePort, auth, docRepo, auditRepo } = deps;
   // 3. GET /documents/:id/download - Download and decrypt document
   router.get("/documents/:id/download", auth.download, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
     });

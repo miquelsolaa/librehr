@@ -2,7 +2,6 @@
 import crypto from "node:crypto";
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateDocumentRequestSchema,
 } from "@librehr/contracts";
@@ -37,7 +36,7 @@ export function registerDocumentUploadRoute(
   const { sql, storagePort, options, auth, docRepo, auditRepo } = deps;
   // 2. POST /documents - Upload a document (DOC-001, DOC-002, DOC-004)
   router.post("/documents", auth.upload, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {

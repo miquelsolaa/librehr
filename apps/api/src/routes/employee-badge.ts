@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type EmployeeBadgeResponse,
   SetEmployeeBadgeSchema,
 } from "@librehr/contracts";
@@ -40,7 +39,7 @@ export function createEmployeeBadgeRoutes(sql: Sql) {
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     return mapPgErrors(
       () =>
         withTenant(

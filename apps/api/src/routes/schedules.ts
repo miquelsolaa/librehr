@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateScheduleAssignmentSchema,
 } from "@librehr/contracts";
@@ -24,7 +23,7 @@ export function createScheduleRoutes(sql: Sql) {
 
   // 1. GET /schedules - List organization schedules
   router.get("/schedules", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!permissionScope(roleContext(user), "time.clock")) {
       throw new ForbiddenError({
@@ -44,7 +43,7 @@ export function createScheduleRoutes(sql: Sql) {
 
   // 2. GET /schedules/my-schedule - Active schedule for current employee
   router.get("/schedules/my-schedule", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const data = await withTenant(
       sql,
@@ -76,7 +75,7 @@ export function createScheduleRoutes(sql: Sql) {
   });
 
   router.post("/schedules/assignments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {

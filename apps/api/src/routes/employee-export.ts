@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   ListEmployeesQuerySchema,
 } from "@librehr/contracts";
@@ -62,7 +61,7 @@ export function createEmployeeExportRoutes(
 
   // Registered before GET /employees/:id so "export" is not read as an id.
   router.get("/employees/export", exportAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const parsed = ListEmployeesQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {

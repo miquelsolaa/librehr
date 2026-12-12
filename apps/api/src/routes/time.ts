@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   ClockRequestSchema,
   TimesheetQuerySchema,
@@ -38,7 +37,7 @@ export function createTimeRoutes(
 
   // 1. GET /time/current-status - Current employee's clock state
   router.get("/time/current-status", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const result = await withTenant(
       sql,
@@ -96,7 +95,7 @@ export function createTimeRoutes(
 
   // 2. POST /time/clock - Append clock event to the employee's hash chain
   router.post("/time/clock", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // TIM-001 / TIM-008: only roles that keep their own time record may punch.
     // An auditor's event would put them back into the organization's exports.
     // Role check only: the self scope is enforced by resolving the employee
@@ -196,7 +195,7 @@ export function createTimeRoutes(
 
   // 3. GET /time/timesheet - Calculated daily/weekly/monthly breakdown
   router.get("/time/timesheet", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const query = TimesheetQuerySchema.safeParse(c.req.query());
 
     if (!query.success) {

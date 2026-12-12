@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   ListNotificationsQuerySchema,
 } from "@librehr/contracts";
@@ -15,7 +14,7 @@ export function createNotificationRoutes(sql: Sql) {
 
   // 1. GET /notifications - List user's notifications and unread count
   router.get("/notifications", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { limit } = parseQuery(c, ListNotificationsQuerySchema);
 
     const data = await withTenant(
@@ -42,7 +41,7 @@ export function createNotificationRoutes(sql: Sql) {
 
   // 2. PATCH /notifications/:id/read - Mark notification as read
   router.patch("/notifications/:id/read", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: notificationId } = parseParams(c, IdParamSchema, {
       detail: "Notification not found",
       code: "NOTIFICATION_NOT_FOUND",
@@ -74,7 +73,7 @@ export function createNotificationRoutes(sql: Sql) {
 
   // 3. POST /notifications/read-all - Mark all user notifications as read
   router.post("/notifications/read-all", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const count = await withTenant(
       sql,

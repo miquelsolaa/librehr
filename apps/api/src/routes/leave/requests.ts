@@ -1,7 +1,6 @@
 // GET/POST /leave/requests: listing and submission (LEA-003, LEA-004, LEA-007).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateLeaveRequestSchema,
   ListLeaveRequestsQuerySchema,
@@ -22,7 +21,7 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
 
   // 4. GET /leave/requests - List requests (filtered by scope)
   router.get("/leave/requests", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const {
       employeeId: requestedEmployeeId,
       status,
@@ -59,7 +58,7 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
 
   // 5. POST /leave/requests - Submit a leave request
   router.post("/leave/requests", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!permissionScope(roleContext(user), "leave.request.create")) {
       throw new ForbiddenError({ detail: "You cannot create leave requests" });
     }

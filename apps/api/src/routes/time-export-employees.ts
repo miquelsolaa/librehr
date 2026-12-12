@@ -1,7 +1,6 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type ExportEmployeesResponse,
   ExportEmployeesQuerySchema,
 } from "@librehr/contracts";
@@ -35,8 +34,7 @@ export interface TimeExportEmployeesRouteOptions {
   rateLimit?: { windowMs: number; max: number } | undefined;
 }
 
-const currentUser = (c: { get: unknown }) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 /**
  * TIM-006 / TIM-008: employee picker of the working-time export, i.e. whom

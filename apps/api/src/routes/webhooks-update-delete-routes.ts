@@ -1,7 +1,6 @@
 // PATCH and DELETE /webhooks/:id: split from webhooks.ts to keep files small.
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   UpdateWebhookRequestSchema,
   createProblemDetails,
 } from "@librehr/contracts";
@@ -20,7 +19,7 @@ export function registerWebhookUpdateDeleteRoutes(
   const { sql, urlPolicy, webhookRepo, auditRepo } = deps;
   // 3. PATCH /webhooks/:id - Update webhook
   router.patch("/webhooks/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: webhookId } = parseParams(c, IdParamSchema, {
       detail: "Webhook subscription not found",
       code: "WEBHOOK_NOT_FOUND",
@@ -123,7 +122,7 @@ export function registerWebhookUpdateDeleteRoutes(
 
   // 4. DELETE /webhooks/:id - Delete webhook
   router.delete("/webhooks/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: webhookId } = parseParams(c, IdParamSchema, {
       detail: "Webhook subscription not found",
       code: "WEBHOOK_NOT_FOUND",

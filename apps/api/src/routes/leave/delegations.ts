@@ -1,7 +1,6 @@
 // Approval delegation routes (LEA-008).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateApprovalDelegationSchema,
   ListDelegationsQuerySchema,
@@ -24,7 +23,7 @@ export function registerLeaveDelegationRoutes(
 
   // 12. GET /leave/delegations - List approval delegations (LEA-008)
   router.get("/leave/delegations", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // A malformed id must not reach the uuid cast (500).
     const { employeeId: empId } = parseQuery(c, ListDelegationsQuerySchema);
 
@@ -62,7 +61,7 @@ export function registerLeaveDelegationRoutes(
 
   // 13. POST /leave/delegations - Create approval delegation (LEA-008)
   router.post("/leave/delegations", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const body = await c.req.json().catch(() => null);
     const parsed = CreateApprovalDelegationSchema.safeParse(body);
 

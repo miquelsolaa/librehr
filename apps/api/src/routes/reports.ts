@@ -2,7 +2,6 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   DEFAULT_REPORT_MIN_GROUP_SIZE,
   type HeadcountBreakdown,
@@ -49,11 +48,8 @@ export interface ReportRouteOptions {
  * work, so a non-admin never learns whether the report is available.
  */
 const requireAdminSession: MiddlewareHandler = async (c, next) => {
-  const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-  if (
-    !can(roleContext(user), "org.write") ||
-    (c.get as (key: string) => unknown)("patId")
-  )
+  const user = c.get("user");
+  if (!can(roleContext(user), "org.write") || c.get("patId"))
     throw new ForbiddenError({ detail: "Administrator session required" });
   await next();
 };
@@ -74,9 +70,9 @@ export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
   );
 
   const headcountHandler = (exportCsv: boolean) => async (c: Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // Personal access tokens are not authorized until report-specific scopes exist.
-    if (user.role !== "admin" || (c.get as (key: string) => unknown)("patId")) {
+    if (user.role !== "admin" || c.get("patId")) {
       return c.json(
         createProblemDetails({
           status: 403,

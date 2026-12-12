@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   EmployeeImportRequestSchema,
 } from "@librehr/contracts";
@@ -50,7 +49,7 @@ export function createEmployeeImportRoutes(
 
   // POST /employees/import - Atomic CSV Employee Import (EMP-006)
   router.post("/employees/import", requireAuth, importLimit, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     // Creates records across the organization, so it needs organization-wide
     // employee.write (ADM-001).

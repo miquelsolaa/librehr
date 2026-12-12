@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
-import { type AuthUser, PENDING_APPROVALS_LIMIT } from "@librehr/contracts";
+import { PENDING_APPROVALS_LIMIT } from "@librehr/contracts";
 import {
   EmployeeRepository,
   LeaveRepository,
@@ -44,7 +44,7 @@ export function createApprovalRoutes(sql: Sql) {
   const correctionRepo = new TimeCorrectionRepository();
 
   router.get("/approvals/pending", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const result = await withTenant(
       sql,

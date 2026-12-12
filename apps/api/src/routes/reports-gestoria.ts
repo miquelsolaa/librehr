@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { Sql } from "postgres";
-import { type AuthUser, GestoriaExportQuerySchema } from "@librehr/contracts";
+import { GestoriaExportQuerySchema } from "@librehr/contracts";
 import {
   buildGestoriaRow,
   buildXlsx,
@@ -38,7 +38,7 @@ export function createGestoriaExportHandler(
 ) {
   const maxEmployeeDays = options.maxEmployeeDays ?? MAX_MONTHLY_EMPLOYEE_DAYS;
   return async (c: Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const query = parseQuery(c, GestoriaExportQuerySchema);
     const month = query.periodYearMonth;
     const period = monthPeriod(month);

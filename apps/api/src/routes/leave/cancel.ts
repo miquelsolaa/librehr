@@ -1,6 +1,6 @@
 // POST /leave/requests/:id/cancel (LEA-004).
 import type { Hono } from "hono";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
+import { createProblemDetails } from "@librehr/contracts";
 import { withTenant } from "@librehr/db";
 import { requireAuth } from "../../middleware/auth.js";
 import { ConflictError } from "../../errors/index.js";
@@ -14,7 +14,7 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
 
   // 7. POST /leave/requests/:id/cancel - Cancel request (appends compensating reversal if approved)
   router.post("/leave/requests/:id/cancel", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: requestId } = parseParams(c, IdParamSchema, {
       detail: "Leave request not found",
       code: "REQUEST_NOT_FOUND",

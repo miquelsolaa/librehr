@@ -1,7 +1,6 @@
 // GET/POST /leave/types and GET /leave/balance (LEA-001, LEA-005).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateLeaveTypeRequestSchema,
   LeaveBalanceQuerySchema,
@@ -26,7 +25,7 @@ export function registerLeaveTypesAndBalanceRoutes(
 
   // 1. GET /leave/types - List configurable leave types
   router.get("/leave/types", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const types = await withTenant(
       sql,
@@ -41,7 +40,7 @@ export function registerLeaveTypesAndBalanceRoutes(
 
   // 2. POST /leave/types - Create leave type (admin only)
   router.post("/leave/types", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -95,7 +94,7 @@ export function registerLeaveTypesAndBalanceRoutes(
 
   // 3. GET /leave/balance - Get employee's leave balance summary & ledger timeline
   router.get("/leave/balance", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { employeeId: requestedEmployeeId } = parseQuery(
       c,
       LeaveBalanceQuerySchema,

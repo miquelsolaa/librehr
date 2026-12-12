@@ -1,8 +1,5 @@
 // Emergency contact endpoints (EMP-002), split from employees.ts.
-import {
-  type AuthUser,
-  CreateEmergencyContactSchema,
-} from "@librehr/contracts";
+import { CreateEmergencyContactSchema } from "@librehr/contracts";
 import { withTenant, type TenantTx } from "@librehr/db";
 import { z } from "zod";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
@@ -41,7 +38,7 @@ export function registerEmergencyContactRoutes(
   };
 
   router.get("/people/:id/emergency-contacts", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
@@ -59,7 +56,7 @@ export function registerEmergencyContactRoutes(
   });
 
   router.post("/people/:id/emergency-contacts", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
@@ -98,7 +95,7 @@ export function registerEmergencyContactRoutes(
     "/people/:id/emergency-contacts/:contactId",
     requireAuth,
     async (c) => {
-      const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+      const user = c.get("user");
       const { id: employeeId, contactId } = parseParams(
         c,
         z.object({ id: z.guid(), contactId: z.guid() }),

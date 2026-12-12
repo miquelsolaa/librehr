@@ -2,7 +2,6 @@
 import type { Hono } from "hono";
 import type { ShiftRouteDeps } from "./shifts-deps.js";
 import {
-  type AuthUser,
   createProblemDetails,
   AssignShiftsRequestSchema,
   GenerateRosterRequestSchema,
@@ -35,7 +34,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
   const { sql, shiftRepo, employeeRepo } = deps;
   // 5. GET /shifts/assignments - Get shift roster
   router.get("/shifts/assignments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const query = parseQuery(c, ShiftAssignmentsQuerySchema);
     const { employeeId } = query;
 
@@ -75,7 +74,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
 
   // 6. POST /shifts/assignments - Assign shifts manually
   router.post("/shifts/assignments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!mayRoster(user)) {
       const problem = createProblemDetails({
         status: 403,
@@ -123,7 +122,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
 
   // 7. POST /shifts/generate-roster - Generate continuous rotational cycle roster (TIM-004, TIM-005)
   router.post("/shifts/generate-roster", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!mayRoster(user)) {
       const problem = createProblemDetails({
         status: 403,

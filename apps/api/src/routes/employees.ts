@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   ListEmployeesQuerySchema,
   CreateEmployeeRequestSchema,
@@ -75,7 +74,7 @@ export function createEmployeeRoutes(
   // EMP-001 directory: visible to anyone holding employee.read at any scope,
   // limited to directory fields whatever the caller's scope.
   router.get("/employees", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const queryParse = ListEmployeesQuerySchema.safeParse(c.req.query());
     if (!queryParse.success) {
@@ -124,7 +123,7 @@ export function createEmployeeRoutes(
   });
 
   router.post("/employees", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -221,7 +220,7 @@ export function createEmployeeRoutes(
 
   // EMP-004: field-level visibility by relationship; never ciphertext.
   router.get("/employees/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });

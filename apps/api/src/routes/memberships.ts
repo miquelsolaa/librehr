@@ -90,7 +90,7 @@ export function createMembershipRoutes(sql: Sql) {
       employee: { departmentId: string | null },
     ) => Promise<T>,
   ) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     return mapPgErrors(
       () =>
         withTenant(
@@ -119,7 +119,7 @@ export function createMembershipRoutes(sql: Sql) {
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const result = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },

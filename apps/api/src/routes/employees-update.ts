@@ -1,6 +1,5 @@
 // Employee update endpoint (EMP-001, EMP-004), split from employees.ts.
 import {
-  type AuthUser,
   createProblemDetails,
   UpdateEmployeeRequestSchema,
 } from "@librehr/contracts";
@@ -29,7 +28,7 @@ export function registerUpdateRoute(
 ): void {
   const { sql, employeeRepo, auditRepo } = ctx;
   router.patch("/employees/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });

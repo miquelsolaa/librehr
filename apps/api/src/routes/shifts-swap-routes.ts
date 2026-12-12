@@ -2,7 +2,6 @@
 import type { Hono } from "hono";
 import type { ShiftRouteDeps } from "./shifts-deps.js";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateShiftSwapRequestSchema,
   DecideShiftSwapRequestSchema,
@@ -36,7 +35,7 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
   const { sql, shiftRepo, employeeRepo, auditRepo } = deps;
   // 8. GET /shifts/swaps - List shift swap requests
   router.get("/shifts/swaps", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { status } = parseQuery(c, ListShiftSwapsQuerySchema);
     const swaps = await withTenant(
       sql,
@@ -67,7 +66,7 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
 
   // 9. POST /shifts/swaps - Request shift swap (employee)
   router.post("/shifts/swaps", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!permissionScope(roleContext(user), "time.clock")) {
       throw new ForbiddenError({
         detail: "You cannot request a shift swap",
@@ -105,7 +104,7 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
 
   // 10. PATCH /shifts/swaps/:id - Decide shift swap (manager or admin)
   router.patch("/shifts/swaps/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!mayRoster(user)) {
       const problem = createProblemDetails({
         status: 403,

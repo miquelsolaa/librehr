@@ -1,6 +1,5 @@
 // Terminate and field reveal endpoints, split from employees.ts.
 import {
-  type AuthUser,
   createProblemDetails,
   TerminateEmployeeRequestSchema,
   RevealFieldRequestSchema,
@@ -28,7 +27,7 @@ export function registerLifecycleRoutes(
     ssoRepo,
   } = ctx;
   router.post("/employees/:id/terminate", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
@@ -104,7 +103,7 @@ export function registerLifecycleRoutes(
   });
 
   router.post("/employees/:id/reveal", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });

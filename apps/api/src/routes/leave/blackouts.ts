@@ -1,7 +1,6 @@
 // Blackout period routes (LEA-007).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   CreateBlackoutPeriodSchema,
   ListBlackoutPeriodsQuerySchema,
 } from "@librehr/contracts";
@@ -29,7 +28,7 @@ export function registerLeaveBlackoutRoutes(
 
   // 10. GET /leave/blackouts - List blackout periods (LEA-007)
   router.get("/leave/blackouts", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { departmentId: deptId } = parseQuery(
       c,
       ListBlackoutPeriodsQuerySchema,
@@ -53,7 +52,7 @@ export function registerLeaveBlackoutRoutes(
 
   // 11. POST /leave/blackouts - Create a blackout period (LEA-007)
   router.post("/leave/blackouts", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const data = await parseJsonBody(c, CreateBlackoutPeriodSchema);
     if (!mayManageBlackouts(user)) throw blackoutForbidden();
 
@@ -101,7 +100,7 @@ export function registerLeaveBlackoutRoutes(
 
   // 11b. DELETE /leave/blackouts/:id - Remove a blackout period (LEA-007)
   router.delete("/leave/blackouts/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       code: "BLACKOUT_NOT_FOUND",
       detail: "Blackout period not found",

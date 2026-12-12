@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   ListDocumentsQuerySchema,
 } from "@librehr/contracts";
@@ -74,7 +73,7 @@ export function createDocumentRoutes(
 
   // 1. GET /documents - List accessible documents
   router.get("/documents", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { employeeId, category, isCompanyWide } = parseQuery(
       c,
       ListDocumentsQuerySchema,
@@ -139,7 +138,7 @@ export function createDocumentRoutes(
 
   // 4. DELETE /documents/:id - Delete a document
   router.delete("/documents/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
     });

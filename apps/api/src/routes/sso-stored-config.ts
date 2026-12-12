@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import type { Sql } from "postgres";
-import type { AuthUser } from "@librehr/contracts";
 import {
   withTenant,
   SsoRepository,
@@ -42,7 +41,7 @@ export function createStoredSsoConfigRoutes(
   const auditRepo = new AuditRepository();
 
   router.get("/sso/config", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // Identity-provider settings are organization configuration (ADM-001).
     if (!can(roleContext(user), "org.write")) {
       throw new ForbiddenError({
@@ -58,7 +57,7 @@ export function createStoredSsoConfigRoutes(
   });
 
   router.post("/sso/config/disable", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (!can(roleContext(user), "org.write")) {
       throw new ForbiddenError({
         detail: "Only organization admins can disable SSO",

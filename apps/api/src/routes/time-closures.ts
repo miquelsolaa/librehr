@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type CloseTimesheetPeriodResponse,
   type CloseTimesheetPeriodResult,
   type TimesheetClosureItem,
@@ -46,8 +45,7 @@ const PERMISSION = "time.period.close" as const;
 /** Most employees one close request may snapshot (one timesheet each). */
 export const MAX_CLOSE_EMPLOYEES = 1000;
 
-const currentUser = (c: { get: unknown }) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 function requireClosePermission(ctx: PolicyUserContext): void {
   if (!permissionScope(ctx, PERMISSION)) {

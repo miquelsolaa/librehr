@@ -1,6 +1,5 @@
 // Self-service profile and kiosk PIN endpoints (EMP-005, TIM-010), split from employees.ts.
 import {
-  type AuthUser,
   createProblemDetails,
   SelfServiceUpdateSchema,
   SetEmployeePinSchema,
@@ -21,7 +20,7 @@ export function registerSelfServiceRoutes(
   const { sql, employeeRepo, auditRepo } = ctx;
   // Self-Service Profile Update (EMP-005)
   router.patch("/people/:id/self-service", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
@@ -96,7 +95,7 @@ export function registerSelfServiceRoutes(
 
   // TIM-010: Set or update employee Kiosk PIN
   router.patch("/people/:id/pin", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });

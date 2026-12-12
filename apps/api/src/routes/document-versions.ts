@@ -33,7 +33,7 @@ import { createDocumentRateLimiters } from "./document-rate-limits.js";
 const notFound = () => new NotFoundError({ detail: "Document not found" });
 
 function userOf(c: Context): AuthUser {
-  return (c.get as (key: string) => unknown)("user") as AuthUser;
+  return c.get("user");
 }
 
 /**

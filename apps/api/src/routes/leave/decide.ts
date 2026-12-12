@@ -1,7 +1,6 @@
 // POST /leave/requests/:id/decide (LEA-004, LEA-008).
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   DecideLeaveRequestSchema,
   hasDecisionReason,
@@ -36,7 +35,7 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
 
   // 6. POST /leave/requests/:id/decide - Approve or Reject request
   router.post("/leave/requests/:id/decide", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: requestId } = parseParams(c, IdParamSchema, {
       detail: "Leave request not found",
       code: "REQUEST_NOT_FOUND",

@@ -62,12 +62,11 @@ const tokenScopeInsufficient = () =>
   });
 
 /** Whether the auth middleware resolved this request from a token. */
-const isTokenRequest = (c: Context): boolean =>
-  Boolean((c.get as (key: string) => unknown)("patId"));
+const isTokenRequest = (c: Context): boolean => Boolean(c.get("patId"));
 
 /** The scopes of the token this request was authenticated with. */
 const getPatScopes = (c: Context): string[] =>
-  normalizePatScopes((c.get as (key: string) => unknown)("patScopes"));
+  normalizePatScopes(c.get("patScopes"));
 
 /**
  * Refuses a request authenticated with a personal access token, with the

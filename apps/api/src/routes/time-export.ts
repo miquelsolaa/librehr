@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type OfficialExportResponse,
   OFFICIAL_EXPORT_ASYNC_MAX_EMPLOYEE_DAYS,
   OFFICIAL_EXPORT_MAX_EMPLOYEE_DAYS,
@@ -62,8 +61,7 @@ export interface TimeExportRouteOptions {
   rateLimit?: { windowMs: number; max: number } | undefined;
 }
 
-const currentUser = (c: { get: unknown }) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 /**
  * TIM-006: official working-time record for the Labour Inspectorate

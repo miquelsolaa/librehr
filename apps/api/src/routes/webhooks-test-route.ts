@@ -1,6 +1,6 @@
 // POST /webhooks/:id/test: split from webhooks.ts to keep files small.
 import type { Hono } from "hono";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
+import { createProblemDetails } from "@librehr/contracts";
 import { withTenant } from "@librehr/db";
 import { signWebhookPayload } from "@librehr/core";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
@@ -13,7 +13,7 @@ export function registerWebhookTestRoute(router: Hono, deps: WebhookRouteDeps) {
   const { sql, urlPolicy, send, testLimit, webhookRepo } = deps;
   // 5. POST /webhooks/:id/test - Send test ping to webhook URL
   router.post("/webhooks/:id/test", requireAuth, testLimit, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: webhookId } = parseParams(c, IdParamSchema, {
       detail: "Webhook subscription not found",
       code: "WEBHOOK_NOT_FOUND",

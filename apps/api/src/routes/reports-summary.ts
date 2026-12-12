@@ -1,7 +1,6 @@
 import type { Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   REPORT_MAX_EMPLOYEE_DAYS,
   ReportsSummaryQuerySchema,
   type ReportsSummaryResponse,
@@ -38,7 +37,7 @@ export interface ReportSummaryOptions {
 export function createSummaryHandler(sql: Sql, options: ReportSummaryOptions) {
   const maxEmployeeDays = options.maxEmployeeDays ?? REPORT_MAX_EMPLOYEE_DAYS;
   return async (c: Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const period = parseQuery(c, ReportsSummaryQuerySchema);
     const body = await withTenant(
       sql,

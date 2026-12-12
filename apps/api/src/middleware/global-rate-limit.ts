@@ -115,8 +115,7 @@ export function createGlobalRateLimiter(
   const afterAuth: MiddlewareHandler = async (c, next) => {
     if (EXEMPT_PATHS.has(c.req.path)) return next();
 
-    const user = (c.get as (key: string) => unknown)("user") as
-      AuthUser | undefined;
+    const user = c.get("user") as AuthUser | undefined;
     let retryInMs: number | null = null;
     if (user) {
       if (userPerMinute > 0) retryInMs = hit(`u:${user.id}`, userPerMinute);

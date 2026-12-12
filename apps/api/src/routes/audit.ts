@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   encodeAuditCursor,
   ExportAuditLogQuerySchema,
@@ -86,7 +85,7 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
   );
 
   router.get("/audit", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -132,7 +131,7 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
   // ADM-002: every entry the filters of GET /audit match, as CSV. The export
   // is audited with its filter ids, dates and row count only, never the rows.
   router.get("/audit/export", exportAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const allowed = can(
       {
         userId: user.id,

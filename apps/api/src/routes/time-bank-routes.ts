@@ -2,7 +2,6 @@
 import type { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateTimeBankEntrySchema,
   TimeBankQuerySchema,
@@ -34,7 +33,7 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
   const { sql, timeBankRepo, employeeRepo, auditRepo } = deps;
   // TIM-012: GET /time/time-bank - Get employee time bank summary and history
   router.get("/time/time-bank", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { employeeId: requestedEmpId } = parseQuery(c, TimeBankQuerySchema);
 
     const result = await withTenant(
@@ -113,7 +112,7 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
 
   // TIM-012: POST /time/time-bank/entries - Record overtime accrual or compensatory rest
   router.post("/time/time-bank/entries", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const body = await c.req.json().catch(() => null);
     const parse = CreateTimeBankEntrySchema.safeParse(body);
 

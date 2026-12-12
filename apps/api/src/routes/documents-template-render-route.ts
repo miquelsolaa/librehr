@@ -2,7 +2,6 @@
 import crypto from "node:crypto";
 import type { Hono } from "hono";
 import {
-  type AuthUser,
   createProblemDetails,
   RenderDocumentTemplateRequestSchema,
 } from "@librehr/contracts";
@@ -24,7 +23,7 @@ export function registerTemplateRenderRoute(
 ) {
   const { sql, storagePort, auth, docRepo, empRepo, orgRepo } = deps;
   router.post("/documents/templates/:id/render", auth.render, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // DOC-007: rendering merges another person's personal data (address,
     // email) and can file the result in their folder, so it is an HR/admin
     // document write on that employee.

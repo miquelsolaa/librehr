@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   CreateWebhookRequestSchema,
   createProblemDetails,
 } from "@librehr/contracts";
@@ -64,7 +63,7 @@ export function createWebhookRoutes(
 
   // 1. GET /webhooks - List webhooks (admin/org.write)
   router.get("/webhooks", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (
       !can(
@@ -101,7 +100,7 @@ export function createWebhookRoutes(
 
   // 2. POST /webhooks - Create webhook (org.write)
   router.post("/webhooks", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (
       !can(

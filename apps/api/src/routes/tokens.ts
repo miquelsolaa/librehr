@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreatePersonalAccessTokenSchema,
   parsePatScopes,
@@ -24,7 +23,7 @@ export function createTokenRoutes(sql: Sql) {
 
   // 1. GET /tokens - List PATs for current user (ADM-006)
   router.get("/tokens", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const tokens = await withTenant(
       sql,
@@ -47,15 +46,14 @@ export function createTokenRoutes(sql: Sql) {
 
   // 2. POST /tokens - Generate a new PAT (ADM-006)
   router.post("/tokens", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const input = await parseJsonBody(c, CreatePersonalAccessTokenSchema, {
       status: 422,
       detail: "Invalid token creation payload",
     });
 
-    const session = (c.get as (key: string) => unknown)("session") as
-      AuthSession | undefined;
+    const session = c.get("session") as AuthSession | undefined;
     if (!session) throw new UnauthorizedError();
 
     const { name, scopes, expiresInDays } = input;
@@ -116,7 +114,7 @@ export function createTokenRoutes(sql: Sql) {
 
   // 3. DELETE /tokens/:id - Revoke a PAT
   router.delete("/tokens/:id", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Token not found or not owned by user",
     });

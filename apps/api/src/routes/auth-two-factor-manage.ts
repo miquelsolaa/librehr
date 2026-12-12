@@ -104,9 +104,7 @@ export function registerTwoFactorManageRoutes(
     // Promotion, revocation and the audit entries share one transaction: if
     // any step fails, 2FA stays off and every session and token still works,
     // and once it commits none of the revoked credentials do.
-    const currentToken = (
-      (c.get as (key: string) => unknown)("session") as AuthSession | undefined
-    )?.token;
+    const currentToken = (c.get("session") as AuthSession | undefined)?.token;
     const revokedTokens = await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },
@@ -191,8 +189,7 @@ export function registerTwoFactorManageRoutes(
     // The check locks the user's organization rows, so it runs in the same
     // transaction as the change: two admins disabling 2FA at once are
     // serialized and the second one re-checks (#219).
-    const session = (c.get as (key: string) => unknown)("session") as
-      AuthSession | undefined;
+    const session = c.get("session") as AuthSession | undefined;
     await withTenant(
       sql,
       { organizationId: user.organizationId, userId: user.id },

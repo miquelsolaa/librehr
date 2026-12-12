@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateLocationRequestSchema,
   CreateLegalEntityRequestSchema,
@@ -17,7 +16,7 @@ export function createLocationRoutes(sql: Sql) {
   const auditRepo = new AuditRepository();
 
   router.get("/org/locations", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const list = await withTenant(
       sql,
@@ -31,7 +30,7 @@ export function createLocationRoutes(sql: Sql) {
   });
 
   router.get("/org/legal-entities", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {
@@ -62,7 +61,7 @@ export function createLocationRoutes(sql: Sql) {
   });
 
   router.post("/org/legal-entities", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {
@@ -110,7 +109,7 @@ export function createLocationRoutes(sql: Sql) {
   });
 
   router.post("/org/locations", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
