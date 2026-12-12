@@ -83,6 +83,24 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     ).toContain("REPORT_MIN_GROUP_SIZE");
   });
 
+  it("defaults the database pool to 20 connections and rejects nonsense", () => {
+    expect(loadEnv({ NODE_ENV: "development" }).DATABASE_POOL_MAX).toBe(20);
+    expect(
+      loadEnv({ NODE_ENV: "development", DATABASE_POOL_MAX: "" })
+        .DATABASE_POOL_MAX,
+    ).toBe(20);
+    expect(
+      loadEnv({ NODE_ENV: "development", DATABASE_POOL_MAX: "40" })
+        .DATABASE_POOL_MAX,
+    ).toBe(40);
+    for (const bad of ["0", "-1", "2.5", "many", "501"]) {
+      expect(
+        errorMessage(() => loadEnv({ DATABASE_POOL_MAX: bad })),
+        bad,
+      ).toContain("DATABASE_POOL_MAX");
+    }
+  });
+
   it("accepts strong, explicit values in production", () => {
     const env = loadEnv(strongProdEnv);
     expect(env.NODE_ENV).toBe("production");

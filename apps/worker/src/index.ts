@@ -20,6 +20,7 @@ import { createDatabaseClient } from "@librehr/db";
 import { SystemClock } from "@librehr/core";
 import { enqueue, type QueueName } from "./lib/enqueue.js";
 import { ensureQueues } from "./lib/queue-setup.js";
+import { QUEUE_WORK_OPTIONS } from "./lib/work-options.js";
 import { configureSchedule, dispatchDueJobs } from "./lib/scheduler.js";
 import {
   clearHeartbeatFile,
@@ -68,13 +69,16 @@ export async function startWorker(): Promise<void> {
   await ensureQueues(boss, logger);
 
   // perJobResults: every job in a batch is settled on its own, so one bad job cannot fail or
-  // block the rest of the batch.
+  // block the rest of the batch. Batch size and concurrency are explicit per queue
+  // (lib/work-options.ts); pg-boss would otherwise default both to 1.
   const register = (
     queue: QueueName,
     handler: (job: BatchJob<unknown>) => Promise<unknown>,
   ) =>
-    boss.work<unknown>(queue, { perJobResults: true }, (jobs) =>
-      processBatch(queue, jobs, handler, logger),
+    boss.work<unknown>(
+      queue,
+      { perJobResults: true, ...QUEUE_WORK_OPTIONS[queue] },
+      (jobs) => processBatch(queue, jobs, handler, logger),
     );
 
   // Handlers run as librehr_worker (NOBYPASSRLS, no UPDATE/DELETE on the

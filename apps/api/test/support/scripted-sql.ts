@@ -29,7 +29,10 @@ export function scriptedSql(handler: QueryHandler): Sql {
   }) as unknown as Sql;
 }
 
-/** Matches the policy-context lookup issued by EmployeeRepository. */
+/**
+ * Matches the policy-context lookup issued by PolicyContextRepository: the
+ * identity joined with the organization's time zone and lead visibility.
+ */
 export function isPolicyIdentityQuery(text: string): boolean {
   return text.includes('as "reports"') && text.includes("FROM employees e");
 }

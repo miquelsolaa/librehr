@@ -5,12 +5,9 @@ import {
   type ScheduledJob,
 } from "@librehr/core";
 import { SchedulerRepository, withTenant, type Sql } from "@librehr/db";
-import {
-  enqueue,
-  prepareJob,
-  type JobSender,
-  type QueueName,
-} from "./enqueue.js";
+import { EnqueuedIndex, type SchedulerBoss } from "./enqueued-index.js";
+
+export type { SchedulerBoss };
 import type { TimeCloseDayPayload } from "../queues/time.close-day.js";
 import type { AuditVerifyChainPayload } from "../queues/audit.verify-chain.js";
 import type { RetentionEnforcePayload } from "../queues/retention.enforce.js";
@@ -19,29 +16,12 @@ import type { LeaveAccruePayload } from "../queues/leave.accrue.js";
 
 export const SCHEDULER_TICK_QUEUE = "scheduler.tick";
 
-/** Job states that mean "this period was already enqueued": all but cancelled. */
-const ENQUEUED_STATES = new Set([
-  "created",
-  "retry",
-  "active",
-  "completed",
-  "failed",
-]);
-
 export interface SchedulerConfig {
   enabled: boolean;
   /** pg-boss cron expression of the dispatcher tick, evaluated in UTC. */
   tickCron: string;
   graceMinutes: number;
   jobs: readonly ScheduledJob[];
-}
-
-/** The subset of PgBoss the dispatcher uses, so it can be faked in tests. */
-export interface SchedulerBoss extends JobSender {
-  findJobs(
-    name: string,
-    options: { key: string },
-  ): Promise<ReadonlyArray<{ state: string }>>;
 }
 
 /** The subset of PgBoss used to install or remove the tick schedule. */
@@ -173,8 +153,13 @@ export async function dispatchDueJobs(
     failed: 0,
   };
 
+  // Which periods are already enqueued is read once per queue for the whole
+  // tick, not once per organization and period.
+  const enqueued = new EnqueuedIndex(deps.boss);
+
   for (const org of organizations) {
     try {
+      // Tenant data: read under the organization's own RLS context.
       const locationZones = await withTenant(
         deps.sql,
         { organizationId: org.organizationId },
@@ -187,8 +172,7 @@ export async function dispatchDueJobs(
         jobs: deps.config.jobs,
       });
       for (const d of due) {
-        const sent = await enqueueOnce(
-          deps.boss,
+        const sent = await enqueued.enqueueOnce(
           d.job,
           payloadFor(org.organizationId, d),
         );
@@ -212,8 +196,7 @@ export async function dispatchDueJobs(
       runDate: instant.toISOString().slice(0, 10),
     };
     try {
-      const sent = await enqueueOnce(
-        deps.boss,
+      const sent = await enqueued.enqueueOnce(
         "retention.sweep-global",
         payload,
       );
@@ -230,21 +213,6 @@ export async function dispatchDueJobs(
 
   deps.logger.info({ msg: "scheduler tick finished", jobId, ...report });
   return report;
-}
-
-/**
- * Enqueues a job unless pg-boss still holds one with its singleton key in any
- * state but cancelled. Returns false when it was already enqueued.
- */
-async function enqueueOnce(
-  boss: SchedulerBoss,
-  queue: QueueName,
-  payload: object,
-): Promise<boolean> {
-  const { singletonKey: key } = prepareJob(queue, payload);
-  const existing = await boss.findJobs(queue, { key });
-  if (existing.some((j) => ENQUEUED_STATES.has(j.state))) return false;
-  return (await enqueue(boss, queue, payload)) !== null;
 }
 
 /**

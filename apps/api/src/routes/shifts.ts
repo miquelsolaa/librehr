@@ -223,7 +223,7 @@ export function createShiftRoutes(sql: Sql) {
           await resolvePolicyContext(c, tx),
           ROSTER_PERMISSION,
           data.assignments.map((a) => a.employeeId),
-          (id) => employeeRepo.findById(tx, id),
+          (ids) => employeeRepo.findScopeByIds(tx, ids),
         );
         await requireShiftTemplatesInTenant(
           tx,
@@ -273,7 +273,7 @@ export function createShiftRoutes(sql: Sql) {
           await resolvePolicyContext(c, tx),
           ROSTER_PERMISSION,
           employeeIds,
-          (id) => employeeRepo.findById(tx, id),
+          (ids) => employeeRepo.findScopeByIds(tx, ids),
         );
 
         // Fetch pattern and its steps
@@ -466,7 +466,7 @@ export function createShiftRoutes(sql: Sql) {
           ctx,
           ROSTER_PERMISSION,
           [swap.requesterId, swap.targetEmployeeId],
-          (empId) => employeeRepo.findById(tx, empId),
+          (ids) => employeeRepo.findScopeByIds(tx, ids),
         );
         return shiftRepo.decideShiftSwap(tx, id, {
           status: data.status,

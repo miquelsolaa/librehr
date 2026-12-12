@@ -10,9 +10,11 @@ import {
 } from "@librehr/core";
 import {
   withTenant,
+  accrualEntryKey,
   loadEmploymentPeriodsWithHours,
   LeaveAccrualRepository,
   type AccrualAssignmentRow,
+  type AccrualEntry,
   type EmploymentSpanWithHours,
   type Sql,
   type TenantTx,
@@ -226,6 +228,7 @@ async function accruePass(
     ]);
   }
 
+  const entries: (AccrualEntry & { trueUp: boolean })[] = [];
   for (const p of plans) {
     const spans = employment.get(p.employeeId);
     if (spans === undefined) {
@@ -262,15 +265,21 @@ async function accruePass(
     // A negative entry is a true-up: it is an `accrual` too, so the
     // year-to-date sum stays equal to the target and the next run is
     // up to date (an `adjustment` would be invisible to that sum).
-    const inserted = await repo.appendAccrualOnce(tx, {
+    entries.push({
       employeeId: p.employeeId,
       leaveTypeId: p.leaveTypeId,
       amount: plan.amount,
       sourceRef: plan.sourceRef,
       effectiveDate: plan.effectiveDate,
+      trueUp: plan.status === "over_accrued",
     });
-    if (!inserted) counts.alreadyAccrued++;
-    else if (plan.status === "over_accrued") counts.trueUps++;
+  }
+  // One multi-row insert for the pass instead of one statement per plan;
+  // the ledger's unique index still accepts each entry only once.
+  const written = await repo.appendAccrualsOnce(tx, entries);
+  for (const entry of entries) {
+    if (!written.has(accrualEntryKey(entry))) counts.alreadyAccrued++;
+    else if (entry.trueUp) counts.trueUps++;
     else counts.written++;
   }
   return counts;
