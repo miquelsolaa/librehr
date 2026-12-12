@@ -17,6 +17,12 @@ export default function TimeCorrectionsPage() {
   const searchParams = useSearchParams();
   const locale = (params?.["locale"] as string | undefined) ?? "ca";
   const defaultDate = searchParams.get("date") ?? localIsoDate();
+  // A clock action that was not recorded arrives with its own time and type.
+  const timeParam = searchParams.get("time") ?? "";
+  const defaultTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(timeParam)
+    ? timeParam
+    : "18:00";
+  const typeParam = searchParams.get("type");
 
   const t = useTranslations("timeTracking");
   const tTimeOff = useTranslations("timeOff");
@@ -56,9 +62,15 @@ export default function TimeCorrectionsPage() {
   const [loadError, setLoadError] = React.useState(false);
   const [proposedType, setProposedType] = React.useState<
     "clock_in" | "clock_out" | "break_start" | "break_end"
-  >("clock_out");
+  >(
+    typeParam === "clock_in" ||
+      typeParam === "break_start" ||
+      typeParam === "break_end"
+      ? typeParam
+      : "clock_out",
+  );
   const [proposedTime, setProposedTime] = React.useState(
-    `${defaultDate}T18:00`,
+    `${defaultDate}T${defaultTime}`,
   );
   const [reason, setReason] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
