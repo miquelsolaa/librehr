@@ -136,7 +136,15 @@
     "generic": "Se ha producido un error inesperado.",
     "notFound": "No se ha encontrado el recurso solicitado.",
     "unauthorized": "Es necesario iniciar sesión para acceder.",
-    "forbidden": "No tienes permiso para realizar esta acción."
+    "forbidden": "No tienes permiso para realizar esta acción.",
+    "pageErrorTitle": "No se ha podido mostrar esta página",
+    "pageErrorDescription": "Algo ha fallado al mostrar esta página. Vuelve a intentarlo.",
+    "pageErrorRetry": "Volver a intentarlo",
+    "pageErrorSupport": "Si sigue ocurriendo, contacta con tu administrador.",
+    "pageNotFoundTitle": "Página no encontrada",
+    "pageNotFoundDescription": "Esta dirección no corresponde a ninguna página. Puede que se haya movido o que el enlace esté incompleto.",
+    "pageNotFoundHome": "Ir al inicio",
+    "pageLoading": "Cargando la página"
   },
   "home": {
     "homeTitle": "Inicio",
