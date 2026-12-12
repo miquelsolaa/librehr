@@ -1,12 +1,10 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateScheduleAssignmentSchema,
 } from "@librehr/contracts";
 import {
-  withTenant,
   ScheduleRepository,
   EmployeeRepository,
   AuditRepository,
@@ -16,6 +14,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { ForbiddenError } from "../errors/index.js";
 import { can, permissionScope, roleContext } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createScheduleRoutes(sql: Sql) {
   const router = new Hono();
   const scheduleRepo = new ScheduleRepository();
@@ -24,41 +23,33 @@ export function createScheduleRoutes(sql: Sql) {
 
   // 1. GET /schedules - List organization schedules
   router.get("/schedules", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (!permissionScope(roleContext(user), "time.clock")) {
       throw new ForbiddenError({
         detail: "You cannot view schedule definitions",
       });
     }
-    const schedules = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return scheduleRepo.list(tx);
-      },
-    );
+    const schedules = await withUserTenant(sql, user, async (tx) => {
+      return scheduleRepo.list(tx);
+    });
 
     return c.json(schedules);
   });
 
   // 2. GET /schedules/my-schedule - Active schedule for current employee
   router.get("/schedules/my-schedule", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
-    const data = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const emp = await employeeRepo.findByUserId(tx, user.id);
-        if (!emp) return null;
-        return scheduleRepo.getForEmployee(
-          tx,
-          emp.id,
-          await businessToday(c, tx, emp.locationId),
-        );
-      },
-    );
+    const data = await withUserTenant(sql, user, async (tx) => {
+      const emp = await employeeRepo.findByUserId(tx, user.id);
+      if (!emp) return null;
+      return scheduleRepo.getForEmployee(
+        tx,
+        emp.id,
+        await businessToday(c, tx, emp.locationId),
+      );
+    });
 
     if (!data) {
       const problem = createProblemDetails({
@@ -76,7 +67,7 @@ export function createScheduleRoutes(sql: Sql) {
   });
 
   router.post("/schedules/assignments", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {
@@ -111,25 +102,21 @@ export function createScheduleRoutes(sql: Sql) {
         400,
         { "Content-Type": "application/problem+json" },
       );
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const created = await scheduleRepo.createAssignment(tx, parsed.data);
-        if (typeof created !== "string")
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "schedule.assign",
-            resourceType: "schedule",
-            resourceId: created.id,
-            metadata: {
-              employeeId: parsed.data.employeeId,
-              effectiveFrom: parsed.data.effectiveFrom,
-            },
-          });
-        return created;
-      },
-    );
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const created = await scheduleRepo.createAssignment(tx, parsed.data);
+      if (typeof created !== "string")
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "schedule.assign",
+          resourceType: "schedule",
+          resourceId: created.id,
+          metadata: {
+            employeeId: parsed.data.employeeId,
+            effectiveFrom: parsed.data.effectiveFrom,
+          },
+        });
+      return created;
+    });
     if (result === "NOT_FOUND")
       return c.json(
         createProblemDetails({

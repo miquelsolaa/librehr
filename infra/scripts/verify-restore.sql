@@ -111,6 +111,9 @@ BEGIN
       AND c.relname <> 'sso_login_requests'
       -- 0057 (TEN-1): sessions is reached only through functions as well.
       AND c.relname <> 'sessions'
+      -- 0077/0078: the API inserts outbox messages and triggers maintain
+      -- audit links; neither table is directly readable by the API role.
+      AND c.relname NOT IN ('notice_email_outbox', 'audit_chain_links')
       AND NOT has_table_privilege(app_role, c.oid, 'SELECT')
     ORDER BY 1
   LOOP
@@ -126,6 +129,25 @@ BEGIN
        OR has_table_privilege(app_role, 'public.sessions', 'UPDATE')
        OR has_table_privilege(app_role, 'public.sessions', 'DELETE')) THEN
     problems := problems || format('%s has direct privileges on sessions (migration 0057 revokes them)', app_role);
+  END IF;
+
+  FOR item IN
+    SELECT format('%s can %s from %s directly', app_role, t.priv, t.tbl)
+    FROM (VALUES
+      ('audit_chain_links', 'SELECT'), ('audit_chain_links', 'INSERT'),
+      ('audit_chain_links', 'UPDATE'), ('audit_chain_links', 'DELETE'),
+      ('audit_chain_links', 'TRUNCATE'), ('notice_email_outbox', 'SELECT'),
+      ('notice_email_outbox', 'UPDATE'), ('notice_email_outbox', 'DELETE'),
+      ('notice_email_outbox', 'TRUNCATE')
+    ) AS t(tbl, priv)
+    WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+      AND has_table_privilege(app_role, ('public.' || t.tbl)::regclass, t.priv)
+  LOOP
+    problems := problems || item;
+  END LOOP;
+  IF to_regclass('public.notice_email_outbox') IS NOT NULL
+     AND NOT has_table_privilege(app_role, 'public.notice_email_outbox', 'INSERT') THEN
+    problems := problems || format('%s cannot INSERT into notice_email_outbox', app_role);
   END IF;
 
   -- 4. ...but cannot rewrite the append-only tables.

@@ -5,6 +5,7 @@ import { createProblemDetails, type AuthUser } from "@librehr/contracts";
 import { IdentityRepository, TokenRepository, withTenant } from "@librehr/db";
 import type { AuthPort } from "../ports/auth.js";
 import { readSessionCookie } from "../lib/session-cookie.js";
+import { logger } from "./logger.js";
 
 export function createAuthMiddleware(
   authPort: AuthPort,
@@ -51,12 +52,21 @@ export function createAuthMiddleware(
           c.set("patScopes", pat.scopes);
 
           // Record usage without blocking; a failed timestamp update must not
-          // fail an otherwise authenticated request.
+          // fail an otherwise authenticated request. The repository throttles
+          // the write in SQL. Failures are logged by token id and error class
+          // only: never the token, and driver messages can quote row values.
           void withTenant(
             sql,
             { organizationId: pat.organizationId, userId: pat.userId },
             (tx) => tokenRepo.recordUsage(tx, pat.id),
-          ).catch(() => {});
+          ).catch((err: unknown) => {
+            logger.warn({
+              msg: "could not record personal access token usage",
+              patId: pat.id,
+              organizationId: pat.organizationId,
+              errName: err instanceof Error ? err.name : "unknown",
+            });
+          });
         }
       } else if (!token.startsWith("lhr_")) {
         const session = await authPort.getSession(token);

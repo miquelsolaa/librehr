@@ -7,6 +7,7 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
+import { withTenant } from "@librehr/db";
 import { createApp } from "../src/app.js";
 import type { MailMessage, MailPort } from "../src/ports/mail.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
@@ -81,6 +82,21 @@ describe("document upload idempotency", () => {
     expect(first.status).toBe(201);
     const created = (await first.json()) as { id: string };
 
+    const queued = () =>
+      withTenant(
+        db.sql,
+        { organizationId: a.orgId },
+        (tx) =>
+          tx<
+            { recipient: string; payload: unknown }[]
+          >`SELECT recipient, payload FROM notice_email_outbox`,
+      );
+    const afterFirst = await queued();
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]?.recipient).toBe(a.report.email);
+    expect(JSON.stringify(afterFirst[0]?.payload)).not.toContain("ZZ-IDEM-1");
+    expect(sent).toHaveLength(0);
+
     const retry = await upload(a.admin, a.report.employeeId, "ZZ-IDEM-1", key);
     expect(retry.status).toBe(200);
     expect(((await retry.json()) as { id: string }).id).toBe(created.id);
@@ -91,7 +107,8 @@ describe("document upload idempotency", () => {
       WHERE organization_id = ${a.orgId} AND action = 'document.create'
         AND resource_id = ${created.id}`;
     expect(audits[0]?.n).toBe(1);
-    expect(sent.filter((m) => m.to === a.report.email)).toHaveLength(1);
+    expect(await queued()).toEqual(afterFirst);
+    expect(sent).toHaveLength(0);
   });
 
   it("creates a separate document for a different key", async () => {

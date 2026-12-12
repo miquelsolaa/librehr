@@ -24,14 +24,20 @@ export async function withTenant<T>(
   fn: (tx: TenantTx) => Promise<T>,
 ): Promise<T> {
   const result = await sql.begin(async (rawTx) => {
-    // Escape string values safely using parameterized queries
-    await rawTx`SELECT set_config('app.current_org', ${ctx.organizationId}, true)`;
-    if (ctx.userId) {
-      await rawTx`SELECT set_config('app.current_user', ${ctx.userId}, true)`;
-    }
-    if (ctx.role) {
-      await rawTx`SELECT set_config('app.current_role', ${ctx.role}, true)`;
-    }
+    // One round trip for every setting (they used to be one statement each).
+    // Values are bound parameters; `true` keeps each setting transaction-local.
+    // A setting whose value is absent is left out of the statement, not set
+    // to an empty string, exactly as before.
+    const userSetting = ctx.userId
+      ? rawTx`, set_config('app.current_user', ${ctx.userId}, true)`
+      : rawTx``;
+    const roleSetting = ctx.role
+      ? rawTx`, set_config('app.current_role', ${ctx.role}, true)`
+      : rawTx``;
+    await rawTx`
+      SELECT set_config('app.current_org', ${ctx.organizationId}, true)
+             ${userSetting}${roleSetting}
+    `;
 
     const tenantTx = rawTx as unknown as TenantTx;
     Object.defineProperty(tenantTx, "__tenantContext", {

@@ -218,6 +218,19 @@ export class LibreHrApiClient {
     this.getHeaders = options.getHeaders;
   }
 
+  /**
+   * A client whose requests are cancelled when `signal` aborts, e.g. when
+   * the screen that asked is closed. The original client is not changed.
+   */
+  withSignal(signal: AbortSignal): LibreHrApiClient {
+    const fetchFn = this.fetchFn;
+    return new LibreHrApiClient({
+      baseUrl: this.baseUrl,
+      fetchFn: (input, init) => fetchFn(input, { ...init, signal }),
+      getHeaders: this.getHeaders,
+    });
+  }
+
   private async request<T>(path: string, init?: RequestInit, responseType: boolean | 'blob' = false): Promise<T> {
     const extraHeaders = this.getHeaders ? await this.getHeaders() : {};
     const res = await this.fetchFn(`${this.baseUrl}${path}`, {
@@ -506,6 +519,23 @@ export class LibreHrApiClient {
     });
   }
 
+  async listKiosks(): Promise<AuditorListResponse> {
+    return this.request<AuditorListResponse>('/v1/kiosks');
+  }
+
+  async updateKioskAccess(userId: string, data: UpdateAuditorAccessRequest): Promise<Auditor> {
+    return this.request<Auditor>(`/v1/kiosks/${userId}/access`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async cancelKioskInvitation(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/v1/kiosks/invitations/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   // Time off & Leave (M2)
   async listLeaveTypes(): Promise<LeaveType[]> {
     return this.request<LeaveType[]>('/v1/leave/types');
@@ -523,11 +553,13 @@ export class LibreHrApiClient {
     return this.request<LeaveBalanceSummary>(`/v1/leave/balance${qs}`);
   }
 
-  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number }): Promise<LeaveRequest[]> {
+  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number; page?: number; pageSize?: number }): Promise<LeaveRequest[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.status) searchParams.set('status', params.status);
     if (params?.year) searchParams.set('year', String(params.year));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<LeaveRequest[]>(`/v1/leave/requests${qs ? '?' + qs : ''}`);
   }
@@ -1214,12 +1246,12 @@ export class LibreHrApiClient {
   }
 
   // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
-  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<AuditLogListResponse> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<AuditLogListResponse>(`/v1/audit?${params}`);
   }
 
-  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string } = {}): Promise<string> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<string>(`/v1/audit/export?${params}`, undefined, true);
   }

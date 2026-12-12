@@ -6,14 +6,11 @@ import {
   CreateEmploymentPeriodSchema,
   createProblemDetails,
 } from "@librehr/contracts";
-import {
-  AuditRepository,
-  EmploymentHistoryRepository,
-  withTenant,
-} from "@librehr/db";
+import { AuditRepository, EmploymentHistoryRepository } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createEmploymentHistoryRoutes(sql: Sql) {
   const router = new Hono();
   const repository = new EmploymentHistoryRepository();
@@ -71,66 +68,62 @@ export function createEmploymentHistoryRoutes(sql: Sql) {
         );
       input = parsed.data;
     }
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // The employee lock serializes concurrent period insertions for the same employee.
-        const rows = await tx<
-          { userId: string | null; managerId: string | null }[]
-        >`
+    const result = await withUserTenant(sql, user, async (tx) => {
+      // The employee lock serializes concurrent period insertions for the same employee.
+      const rows = await tx<
+        { userId: string | null; managerId: string | null }[]
+      >`
         SELECT user_id AS "userId", manager_id AS "managerId" FROM employees
         WHERE id = ${id} AND organization_id = ${user.organizationId} FOR UPDATE`;
-        const target = rows[0];
-        if (!target) return { kind: "missing" as const };
-        const actors = await tx<
-          { id: string }[]
-        >`SELECT id FROM employees WHERE user_id = ${user.id} AND organization_id = ${user.organizationId} LIMIT 1`;
-        const actorId = actors[0]?.id;
-        const allowed = can(
-          {
-            userId: user.id,
-            employeeId: actorId,
-            organizationId: user.organizationId,
-            role: user.role,
-            reports: actorId && target.managerId === actorId ? [id] : [],
-          },
-          write ? "employee.write" : "employee.read",
-          {
-            organizationId: user.organizationId,
-            employeeId: id,
-            ...(target.userId ? { userId: target.userId } : {}),
-          },
-        );
-        if (!allowed) return { kind: "forbidden" as const };
-        if (!write || !input)
-          return {
-            kind: "list" as const,
-            periods: await repository.list(tx, id),
-          };
-        const created = await repository.create(tx, id, input);
-        if (!created) return { kind: "conflict" as const };
-        const { period, closed } = created;
-        if (closed)
-          await audit.log(tx, {
-            actorId: user.id,
-            action: "employee.employment_period_closed",
-            resourceType: "employee",
-            resourceId: id,
-            metadata: {
-              employmentPeriodId: closed.id,
-              endDate: closed.endDate,
-            },
-          });
+      const target = rows[0];
+      if (!target) return { kind: "missing" as const };
+      const actors = await tx<
+        { id: string }[]
+      >`SELECT id FROM employees WHERE user_id = ${user.id} AND organization_id = ${user.organizationId} LIMIT 1`;
+      const actorId = actors[0]?.id;
+      const allowed = can(
+        {
+          userId: user.id,
+          employeeId: actorId,
+          organizationId: user.organizationId,
+          role: user.role,
+          reports: actorId && target.managerId === actorId ? [id] : [],
+        },
+        write ? "employee.write" : "employee.read",
+        {
+          organizationId: user.organizationId,
+          employeeId: id,
+          ...(target.userId ? { userId: target.userId } : {}),
+        },
+      );
+      if (!allowed) return { kind: "forbidden" as const };
+      if (!write || !input)
+        return {
+          kind: "list" as const,
+          periods: await repository.list(tx, id),
+        };
+      const created = await repository.create(tx, id, input);
+      if (!created) return { kind: "conflict" as const };
+      const { period, closed } = created;
+      if (closed)
         await audit.log(tx, {
           actorId: user.id,
-          action: "employee.employment_period_created",
+          action: "employee.employment_period_closed",
           resourceType: "employee",
           resourceId: id,
+          metadata: {
+            employmentPeriodId: closed.id,
+            endDate: closed.endDate,
+          },
         });
-        return { kind: "created" as const, period };
-      },
-    );
+      await audit.log(tx, {
+        actorId: user.id,
+        action: "employee.employment_period_created",
+        resourceType: "employee",
+        resourceId: id,
+      });
+      return { kind: "created" as const, period };
+    });
     if (result.kind === "missing")
       return c.json(
         createProblemDetails({

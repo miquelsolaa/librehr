@@ -50,6 +50,10 @@ const RawEnvSchema = z.object({
   SMTP_USER: optionalString,
   SMTP_PASS: optionalString,
   SMTP_FROM: z.string().default("LibreHR <noreply@librehr.local>"),
+  NOTICE_EMAIL_TTL_HOURS: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce.number().int().min(1).max(168).default(72),
+  ),
   // Same key as the API: the audit.verify-chain job recomputes the HMACs.
   TIME_CHAIN_KEY: optionalString,
   TIME_CHAIN_KEY_FILE: optionalString,
@@ -113,6 +117,7 @@ export interface WorkerEnv {
   /** Job handlers: librehr_worker in production, bound by RLS. */
   RUNTIME_DATABASE_URL: string;
   LOG_LEVEL: string;
+  NOTICE_EMAIL_TTL_HOURS: number;
   /** HMAC key of the time-event chain (TIM-002); required in production. */
   TIME_CHAIN_KEY: string;
   /** null when SMTP is not configured: email jobs then fail instead of being dropped. */
@@ -259,6 +264,7 @@ export function loadWorkerEnv(
     QUEUE_DATABASE_URL: queueDatabaseUrl,
     RUNTIME_DATABASE_URL: runtimeDatabaseUrl,
     LOG_LEVEL: parsed.LOG_LEVEL,
+    NOTICE_EMAIL_TTL_HOURS: parsed.NOTICE_EMAIL_TTL_HOURS,
     TIME_CHAIN_KEY: timeChainKey ?? DEV_DEFAULTS.TIME_CHAIN_KEY,
     SMTP: smtpHost
       ? {

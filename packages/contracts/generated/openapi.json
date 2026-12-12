@@ -1904,21 +1904,14 @@
             ],
             "format": "uuid"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "active",
-              "on_leave",
-              "terminated"
-            ]
-          },
           "nationalId": {
             "type": "string"
           },
           "iban": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "TerminateEmployeeRequest": {
         "type": "object",
@@ -1994,7 +1987,8 @@
               "admin",
               "manager",
               "employee",
-              "auditor"
+              "auditor",
+              "kiosk"
             ],
             "default": "employee"
           },
@@ -11720,21 +11714,14 @@
                     ],
                     "format": "uuid"
                   },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "active",
-                      "on_leave",
-                      "terminated"
-                    ]
-                  },
                   "nationalId": {
                     "type": "string"
                   },
                   "iban": {
                     "type": "string"
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -17030,7 +17017,8 @@
                       "admin",
                       "manager",
                       "employee",
-                      "auditor"
+                      "auditor",
+                      "kiosk"
                     ],
                     "default": "employee"
                   },
@@ -19881,6 +19869,579 @@
         }
       }
     },
+    "/v1/kiosks/invitations/{id}": {
+      "delete": {
+        "summary": "Cancel a pending kiosk invitation (audit-logged)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitation cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an organization admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No pending kiosk invitation with this id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kiosks": {
+      "get": {
+        "summary": "List the organization's kiosks and their access end dates",
+        "responses": {
+          "200": {
+            "description": "Kiosks of the organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          "accessExpiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "accessUntil": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "name",
+                          "email",
+                          "accessExpiresAt",
+                          "accessUntil"
+                        ]
+                      }
+                    },
+                    "pendingInvitations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "email": {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          "accessExpiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "accessUntil": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "email",
+                          "accessExpiresAt",
+                          "accessUntil",
+                          "expiresAt"
+                        ]
+                      }
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "today": {
+                      "type": "string"
+                    },
+                    "latestAccessUntil": {
+                      "type": "string"
+                    },
+                    "auditorAccessMaxDays": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 366
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pendingInvitations",
+                    "timeZone",
+                    "today",
+                    "latestAccessUntil",
+                    "auditorAccessMaxDays"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an organization admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kiosks/{userId}/access": {
+      "patch": {
+        "summary": "Move an kiosk's access end date or revoke access now (audit-logged)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "accessUntil": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      }
+                    },
+                    "required": [
+                      "accessUntil"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "revoke": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "revoke"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The kiosk with the new access end date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "accessExpiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "accessUntil": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "name",
+                    "email",
+                    "accessExpiresAt",
+                    "accessUntil"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "End date in the past or beyond the organization's maximum (AUDITOR_ACCESS_END_IN_PAST, AUDITOR_ACCESS_END_TOO_FAR)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an organization admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No kiosk with this user id in the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/leave/types": {
       "get": {
         "summary": "List leave types configured for organization",
@@ -20265,7 +20826,7 @@
     },
     "/v1/leave/requests": {
       "get": {
-        "summary": "List leave requests",
+        "summary": "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more)",
         "parameters": [
           {
             "schema": {
@@ -20298,6 +20859,25 @@
             },
             "required": false,
             "name": "year",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "pageSize",
             "in": "query"
           }
         ],
@@ -21058,7 +21638,7 @@
             }
           },
           "409": {
-            "description": "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+            "description": "INVALID_REQUEST_STATE: the request is already rejected or cancelled. LEAVE_ALREADY_STARTED: the requester cannot cancel approved leave whose start date has been reached (a pending request can always be withdrawn); an organization-wide approver other than the requester can",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22302,7 +22882,7 @@
     },
     "/v1/calendar/team-absences": {
       "get": {
-        "summary": "Get team absence schedule respecting GDPR privacy rules. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
+        "summary": "Get team absence schedule respecting GDPR privacy rules, for roles holding leave.request.read at any scope. The range defaults to today and the next 30 days and covers at most 366 days. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
         "parameters": [
           {
             "schema": {
@@ -22410,6 +22990,118 @@
                       "status"
                     ]
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_DATE_RANGE: impossible dates, end before start, or more than 366 days",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role holds no leave.request.read (external auditor)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
                 }
               }
             }
@@ -25861,7 +26553,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date"
             },
             "required": true,
             "name": "startDate",
@@ -25870,7 +26562,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date"
             },
             "required": true,
             "name": "endDate",
@@ -30219,7 +30911,7 @@
     },
     "/v1/audit": {
       "get": {
-        "summary": "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+        "summary": "The organization's audit log, newest first (ADM-002): up to `limit` rows (default 50, at most 100) per page; send the last row's `cursor` to read older entries. `from`/`to` are calendar days in the organization's time zone. Admins and auditors only (audit.read)",
         "parameters": [
           {
             "schema": {
@@ -30250,11 +30942,38 @@
           },
           {
             "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "cursor",
             "in": "query"
           }
         ],
@@ -30305,6 +31024,9 @@
                       "createdAt": {
                         "type": "string",
                         "format": "date-time"
+                      },
+                      "cursor": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -30315,7 +31037,8 @@
                       "resourceType",
                       "resourceId",
                       "metadata",
-                      "createdAt"
+                      "createdAt",
+                      "cursor"
                     ]
                   }
                 }
@@ -30495,7 +31218,7 @@
     },
     "/v1/audit/export": {
       "get": {
-        "summary": "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
+        "summary": "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export with filter ids, dates and row count only",
         "parameters": [
           {
             "schema": {
@@ -30526,11 +31249,20 @@
           },
           {
             "schema": {
-              "type": "integer",
-              "minimum": 1
+              "type": "string",
+              "format": "date"
             },
             "required": false,
-            "name": "limit",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "to",
             "in": "query"
           }
         ],

@@ -25,6 +25,25 @@ export interface AccrualAssignmentRow {
 }
 
 /** Reads and writes of the periodic leave accrual job (LEA-002). */
+export interface AccrualEntry {
+  employeeId: string;
+  /** The policy's leave type: the balance this accrual counts toward. */
+  leaveTypeId: string;
+  amount: number;
+  sourceRef: string;
+  /** Business date in the organization's zone. */
+  effectiveDate: string;
+}
+
+/** Rows per accrual insert statement (7 bound values each). */
+export const ACCRUAL_INSERT_BATCH = 500;
+
+/** Identity of an accrual entry within an organization's ledger. */
+export const accrualEntryKey = (e: {
+  employeeId: string;
+  sourceRef: string;
+}): string => `${e.employeeId}:${e.sourceRef}`;
+
 export class LeaveAccrualRepository {
   /**
    * Assignments of the current tenant that apply on some day of
@@ -92,35 +111,45 @@ export class LeaveAccrualRepository {
   }
 
   /**
-   * Appends an accrual entry once: a second insert with the same employee
-   * and `sourceRef` is ignored (unique index `leave_ledger_accrual_once`).
-   * Returns false when the entry already existed.
+   * Appends accrual entries once each, with one multi-row insert per
+   * {@link ACCRUAL_INSERT_BATCH} entries: an entry whose employee and
+   * `sourceRef` already exist is ignored (unique index
+   * `leave_ledger_accrual_once`), also when it repeats inside `entries`.
+   * Returns {@link accrualEntryKey} of the entries that were written.
    */
-  async appendAccrualOnce(
+  async appendAccrualsOnce(
     tx: TenantTx,
-    data: {
-      employeeId: string;
-      /** The policy's leave type: the balance this accrual counts toward. */
-      leaveTypeId: string;
-      amount: number;
-      sourceRef: string;
-      /** Business date in the organization's zone. */
-      effectiveDate: string;
-    },
-  ): Promise<boolean> {
-    const rows = await tx<{ id: string }[]>`
-      INSERT INTO leave_ledger (
-        employee_id, leave_type_id, entry_type, amount, unit, source_ref,
-        effective_date
-      ) VALUES (
-        ${data.employeeId}, ${data.leaveTypeId}, 'accrual', ${data.amount}, 'days',
-        ${data.sourceRef}, ${data.effectiveDate}
-      )
-      ON CONFLICT (organization_id, employee_id, source_ref)
-        WHERE entry_type = 'accrual'
-      DO NOTHING
-      RETURNING id
-    `;
-    return rows.length > 0;
+    entries: readonly AccrualEntry[],
+  ): Promise<Set<string>> {
+    const written = new Set<string>();
+    for (let i = 0; i < entries.length; i += ACCRUAL_INSERT_BATCH) {
+      const rows = entries.slice(i, i + ACCRUAL_INSERT_BATCH).map((e) => ({
+        employee_id: e.employeeId,
+        leave_type_id: e.leaveTypeId,
+        entry_type: "accrual",
+        amount: e.amount,
+        unit: "days",
+        source_ref: e.sourceRef,
+        effective_date: e.effectiveDate,
+      }));
+      const inserted = await tx<{ employeeId: string; sourceRef: string }[]>`
+        INSERT INTO leave_ledger ${tx(
+          rows,
+          "employee_id",
+          "leave_type_id",
+          "entry_type",
+          "amount",
+          "unit",
+          "source_ref",
+          "effective_date",
+        )}
+        ON CONFLICT (organization_id, employee_id, source_ref)
+          WHERE entry_type = 'accrual'
+        DO NOTHING
+        RETURNING employee_id as "employeeId", source_ref as "sourceRef"
+      `;
+      for (const row of inserted) written.add(accrualEntryKey(row));
+    }
+    return written;
   }
 }

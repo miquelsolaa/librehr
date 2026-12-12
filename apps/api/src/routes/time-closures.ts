@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type CloseTimesheetPeriodResponse,
   type CloseTimesheetPeriodResult,
   type TimesheetClosureItem,
@@ -16,7 +15,6 @@ import {
   type PeriodTimesheetSummary,
 } from "@librehr/core";
 import {
-  withTenant,
   AuditRepository,
   EmployeeRepository,
   TimesheetClosureRepository,
@@ -41,13 +39,13 @@ import { businessToday } from "../lib/business-date.js";
 import { buildTimesheet } from "../lib/timesheet.js";
 import { closureTotals } from "../lib/timesheet-closure.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const PERMISSION = "time.period.close" as const;
 
 /** Most employees one close request may snapshot (one timesheet each). */
 export const MAX_CLOSE_EMPLOYEES = 1000;
 
-const currentUser = (c: { get: unknown }) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 function requireClosePermission(ctx: PolicyUserContext): void {
   if (!permissionScope(ctx, PERMISSION)) {
@@ -133,118 +131,105 @@ export function createTimeClosureRoutes(sql: Sql) {
     const body = await parseJsonBody(c, CloseTimesheetPeriodRequestSchema);
     const period = monthPeriod(body.month);
 
-    const results = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const ctx = await resolvePolicyContext(c, tx);
-        requireClosePermission(ctx);
-        await requireEndedMonth(c, tx, body.month);
+    const results = await withUserTenant(sql, user, async (tx) => {
+      const ctx = await resolvePolicyContext(c, tx);
+      requireClosePermission(ctx);
+      await requireEndedMonth(c, tx, body.month);
 
-        let subjects: { id: string; locationId: string | null }[];
-        if (body.employeeIds) {
-          const loaded = new Map<
-            string,
-            { id: string; locationId: string | null }
-          >();
-          await requireEmployeesInScope(
-            ctx,
-            PERMISSION,
-            body.employeeIds,
-            async (id) => {
-              const emp = await employeeRepo.findById(tx, id);
-              if (emp) loaded.set(id, emp);
-              return emp;
-            },
-          );
-          subjects = [...loaded.values()];
-        } else {
-          const inScope = employeeIdsInScope(ctx, PERMISSION);
-          const allowed = inScope === "all" ? null : new Set(inScope);
-          const employed = await employeeRepo.listEmployedDuring(
-            tx,
-            period.startDate,
-            period.endDate,
-          );
-          subjects = employed.filter(
-            (e) => allowed === null || allowed.has(e.id),
-          );
-        }
-        if (subjects.length > MAX_CLOSE_EMPLOYEES) {
-          throw new ValidationError({
-            status: 422,
-            code: "CLOSE_TOO_LARGE",
-            detail: `Close at most ${MAX_CLOSE_EMPLOYEES} employees per request; pass employeeIds in batches`,
-          });
-        }
+      let subjects: { id: string; locationId: string | null }[];
+      if (body.employeeIds) {
+        subjects = await requireEmployeesInScope(
+          ctx,
+          PERMISSION,
+          body.employeeIds,
+          (ids) => employeeRepo.findScopeByIds(tx, ids),
+        );
+      } else {
+        const inScope = employeeIdsInScope(ctx, PERMISSION);
+        const allowed = inScope === "all" ? null : new Set(inScope);
+        const employed = await employeeRepo.listEmployedDuring(
+          tx,
+          period.startDate,
+          period.endDate,
+        );
+        subjects = employed.filter(
+          (e) => allowed === null || allowed.has(e.id),
+        );
+      }
+      if (subjects.length > MAX_CLOSE_EMPLOYEES) {
+        throw new ValidationError({
+          status: 422,
+          code: "CLOSE_TOO_LARGE",
+          detail: `Close at most ${MAX_CLOSE_EMPLOYEES} employees per request; pass employeeIds in batches`,
+        });
+      }
 
-        const out: CloseTimesheetPeriodResult[] = [];
-        for (const subject of subjects) {
-          await closureRepo.lockPeriod(tx, subject.id, period.startDate);
-          const latest = await closureRepo.findLatest(
-            tx,
-            subject.id,
-            period.startDate,
-          );
-          if (latest?.action === "close") {
-            out.push({
-              employeeId: subject.id,
-              status: "already_closed",
-              closedAt: latest.createdAt.toISOString(),
-            });
-            continue;
-          }
-          // Read before the snapshot, so a concurrent clocking can only be
-          // flagged needlessly, never missed (see chainHighWaterMark).
-          const lastEventSeq = await closureRepo.chainHighWaterMark(
-            tx,
-            subject.id,
-          );
-          const { timesheet, timeZone } = await buildTimesheet(c, tx, {
+      const out: CloseTimesheetPeriodResult[] = [];
+      for (const subject of subjects) {
+        await closureRepo.lockPeriod(tx, subject.id, period.startDate);
+        const latest = await closureRepo.findLatest(
+          tx,
+          subject.id,
+          period.startDate,
+        );
+        if (latest?.action === "close") {
+          out.push({
             employeeId: subject.id,
-            locationId: subject.locationId,
-            startDate: period.startDate,
-            endDate: period.endDate,
+            status: "already_closed",
+            closedAt: latest.createdAt.toISOString(),
           });
-          if (!timesheet.ok) {
-            out.push({
-              employeeId: subject.id,
-              status: "schedule_not_configured",
-              closedAt: null,
-            });
-            continue;
-          }
-          const row = await closureRepo.create(tx, {
+          continue;
+        }
+        // Read before the snapshot, so a concurrent clocking can only be
+        // flagged needlessly, never missed (see chainHighWaterMark).
+        const lastEventSeq = await closureRepo.chainHighWaterMark(
+          tx,
+          subject.id,
+        );
+        const { timesheet, timeZone } = await buildTimesheet(c, tx, {
+          employeeId: subject.id,
+          locationId: subject.locationId,
+          startDate: period.startDate,
+          endDate: period.endDate,
+        });
+        if (!timesheet.ok) {
+          out.push({
+            employeeId: subject.id,
+            status: "schedule_not_configured",
+            closedAt: null,
+          });
+          continue;
+        }
+        const row = await closureRepo.create(tx, {
+          employeeId: subject.id,
+          periodStart: period.startDate,
+          periodEnd: period.endDate,
+          action: "close",
+          totals: snapshotTotals(timesheet.summary),
+          lastEventSeq,
+          timeZone,
+          reason: null,
+          actorId: user.id,
+        });
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "time.period.close",
+          resourceType: "timesheet_closure",
+          resourceId: row.id,
+          metadata: {
             employeeId: subject.id,
             periodStart: period.startDate,
             periodEnd: period.endDate,
-            action: "close",
-            totals: snapshotTotals(timesheet.summary),
-            lastEventSeq,
-            timeZone,
-            reason: null,
-            actorId: user.id,
-          });
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "time.period.close",
-            resourceType: "timesheet_closure",
-            resourceId: row.id,
-            metadata: {
-              employeeId: subject.id,
-              periodStart: period.startDate,
-              periodEnd: period.endDate,
-            },
-          });
-          out.push({
-            employeeId: subject.id,
-            status: "closed",
-            closedAt: row.createdAt.toISOString(),
-          });
-        }
-        return out;
-      },
-    );
+          },
+        });
+        out.push({
+          employeeId: subject.id,
+          status: "closed",
+          closedAt: row.createdAt.toISOString(),
+        });
+      }
+      return out;
+    });
 
     const response: CloseTimesheetPeriodResponse = {
       month: body.month,
@@ -260,53 +245,45 @@ export function createTimeClosureRoutes(sql: Sql) {
     const body = await parseJsonBody(c, ReopenTimesheetPeriodRequestSchema);
     const period = monthPeriod(body.month);
 
-    const item = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const ctx = await resolvePolicyContext(c, tx);
-        requireClosePermission(ctx);
-        const emp = await requireEmployeeInScope(ctx, PERMISSION, () =>
-          employeeRepo.findById(tx, body.employeeId),
-        );
-        await closureRepo.lockPeriod(tx, emp.id, period.startDate);
-        const latest = await closureRepo.findLatest(
-          tx,
-          emp.id,
-          period.startDate,
-        );
-        if (latest?.action !== "close") {
-          throw new ConflictError({
-            code: "PERIOD_NOT_CLOSED",
-            detail: "This month is not closed for the employee",
-          });
-        }
-        const row = await closureRepo.create(tx, {
+    const item = await withUserTenant(sql, user, async (tx) => {
+      const ctx = await resolvePolicyContext(c, tx);
+      requireClosePermission(ctx);
+      const emp = await requireEmployeeInScope(ctx, PERMISSION, () =>
+        employeeRepo.findById(tx, body.employeeId),
+      );
+      await closureRepo.lockPeriod(tx, emp.id, period.startDate);
+      const latest = await closureRepo.findLatest(tx, emp.id, period.startDate);
+      if (latest?.action !== "close") {
+        throw new ConflictError({
+          code: "PERIOD_NOT_CLOSED",
+          detail: "This month is not closed for the employee",
+        });
+      }
+      const row = await closureRepo.create(tx, {
+        employeeId: emp.id,
+        periodStart: period.startDate,
+        periodEnd: period.endDate,
+        action: "reopen",
+        totals: null,
+        lastEventSeq: null,
+        timeZone: null,
+        reason: body.reason,
+        actorId: user.id,
+      });
+      // The reason is free text and may name people: ids only here.
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "time.period.reopen",
+        resourceType: "timesheet_closure",
+        resourceId: row.id,
+        metadata: {
           employeeId: emp.id,
           periodStart: period.startDate,
           periodEnd: period.endDate,
-          action: "reopen",
-          totals: null,
-          lastEventSeq: null,
-          timeZone: null,
-          reason: body.reason,
-          actorId: user.id,
-        });
-        // The reason is free text and may name people: ids only here.
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "time.period.reopen",
-          resourceType: "timesheet_closure",
-          resourceId: row.id,
-          metadata: {
-            employeeId: emp.id,
-            periodStart: period.startDate,
-            periodEnd: period.endDate,
-          },
-        });
-        return toItem(row, `${emp.firstName} ${emp.lastName}`);
-      },
-    );
+        },
+      });
+      return toItem(row, `${emp.firstName} ${emp.lastName}`);
+    });
     return c.json(item, 200);
   });
 
@@ -315,23 +292,16 @@ export function createTimeClosureRoutes(sql: Sql) {
     const { month } = parseQuery(c, TimesheetClosuresQuerySchema);
     const period = monthPeriod(month);
 
-    const items = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const ctx = await resolvePolicyContext(c, tx);
-        requireClosePermission(ctx);
-        const inScope = employeeIdsInScope(ctx, PERMISSION);
-        const allowed = inScope === "all" ? null : new Set(inScope);
-        const rows = await closureRepo.listLatestForPeriod(
-          tx,
-          period.startDate,
-        );
-        return rows
-          .filter((row) => allowed === null || allowed.has(row.employeeId))
-          .map((row) => toItem(row, `${row.firstName} ${row.lastName}`));
-      },
-    );
+    const items = await withUserTenant(sql, user, async (tx) => {
+      const ctx = await resolvePolicyContext(c, tx);
+      requireClosePermission(ctx);
+      const inScope = employeeIdsInScope(ctx, PERMISSION);
+      const allowed = inScope === "all" ? null : new Set(inScope);
+      const rows = await closureRepo.listLatestForPeriod(tx, period.startDate);
+      return rows
+        .filter((row) => allowed === null || allowed.has(row.employeeId))
+        .map((row) => toItem(row, `${row.firstName} ${row.lastName}`));
+    });
 
     const response: TimesheetClosuresResponse = {
       month,

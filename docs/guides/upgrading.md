@@ -2,6 +2,65 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Notice delivery and audit integrity (migrations 0077 and 0078)
+
+Migration 0077 adds a tenant-isolated notice email outbox. The worker sends and retries
+committed notices, removing delivered entries; messages that cannot be delivered expire
+after `NOTICE_EMAIL_TTL_HOURS` (default 72 hours). Delivery is at least once, so a crash
+after SMTP acceptance can produce a duplicate. See [notice email delivery](notice-email-delivery.md).
+
+Migration 0078 establishes an audit-chain baseline for existing entries and links new
+entries per organization. It takes a write-blocking table lock while backfilling existing
+audit rows, so large installations should upgrade in a quiet window. The baseline cannot
+establish whether older entries were altered before the upgrade; the chain also has no
+independent external anchor. Authorized retention keeps hash-only links. Verification and
+its limitations are described in [COMPLIANCE.md](../../COMPLIANCE.md).
+
+## Personal access tokens reach fewer routes
+
+Token scopes are now an allow-list ([api-tokens.md](api-tokens.md)). Existing
+tokens keep working for the routes on the list, with these changes:
+
+- A `read` or `write` token no longer reaches administration. Creating,
+  editing and terminating employees, memberships, organization structure,
+  leave types, policies and adjustments, month closures, uploading or
+  deleting documents, and the employee and official time exports now need
+  the `admin` scope. Create a new token with `admin` for integrations that
+  do this; scopes of an existing token cannot be changed.
+- No token reaches retention settings, kiosk PINs, the kiosk, or document
+  file downloads any more, whatever its scopes.
+- A route that is not on the list answers `403` with code
+  `TOKEN_SCOPE_INSUFFICIENT`.
+
+Nothing is migrated and no token is revoked.
+
+## Kiosk device role (migration 0076)
+
+A new built-in role, `kiosk`, lets a shared clock-in tablet sign in with an
+account that can only operate the kiosk
+([self-hosting.md](self-hosting.md#kiosk-devices-shared-clock-in-tablet)).
+Nothing changes for existing installs: administrators can still open the
+kiosk with their own session. Moving each shared device to a kiosk account is
+recommended.
+
+Migration 0076 adds two `CHECK` constraints (a kiosk membership or invitation
+always has an access end date). It is additive; it takes a brief exclusive
+lock on `memberships` and `invitations`, like migration 0029.
+
+Kiosk PIN lockouts are now counted per employee instead of per typed
+identifier, so an employee is locked after five failed PINs in total, not
+five per identifier.
+
+## Runtime database role is checked at start-up
+
+In production the API and the worker now refuse to start when `DATABASE_URL`
+or `WORKER_DATABASE_URL` connects as a role that is a superuser or has
+`BYPASSRLS`, whatever its name (before, only `librehr_owner`, `postgres` and
+`POSTGRES_USER` were refused, by name). The bundled compose file already
+connects as `librehr_app` and `librehr_worker` and is not affected. If the
+API exits with this message, point the variable at the runtime role; see
+[self-hosting.md](self-hosting.md).
+
 ## Pending password sign-in challenges
 
 A password sign-in waiting for a two-factor code must be restarted if its
@@ -111,6 +170,73 @@ stack that was built from source:
   `LIBREHR_IMAGE_PREFIX` are still required (any prefix, for example
   `localhost/librehr`); the version only tags your local images. For a Business edition build,
   set `LIBREHR_EDITION=business` in `.env`.
+
+## One employee record per user and organization (migration 0074)
+
+Before this release, accepting a second invitation to the same organization
+(after a role change or a re-invite) added another employee record for the
+same person. Accepting now reuses the existing record, and migration 0074
+(AUTH-005) adds the unique index `employees_org_user_uidx` so that a user
+account is linked to at most one employee record per organization.
+
+Where a user already has several records in one organization, the migration
+keeps one linked to the account and unlinks the others. Nothing is deleted
+and no other field changes: the unlinked records stay in the directory, with
+their history, but no longer belong to a sign-in. The record that stays
+linked is, in this order: a terminated one (so access that was withdrawn is
+never given back by the upgrade), then the one most other data refers to
+(time events, leave, employment periods, documents), then the oldest.
+
+For each unlinked record the audit log gets one entry
+`employee.user_unlinked_by_migration` (the unlinked employee as the resource,
+the kept employee's id in the metadata), and the migration output prints the
+totals. After upgrading, list them and decide per person whether to move
+data by hand, terminate the extra record or leave it:
+
+```sql
+SELECT organization_id, resource_id AS unlinked_employee_id,
+       metadata->>'keptEmployeeId' AS kept_employee_id
+FROM audit_log
+WHERE action = 'employee.user_unlinked_by_migration';
+```
+
+If the person signs in and sees an empty history, the data is on the
+unlinked record. If someone who was rehired by a new invitation still cannot
+sign in, their linked record is the terminated one: this was already the case
+before the upgrade and needs an admin decision.
+
+Writes to `employees` wait until the migration commits. Installs without
+duplicates only get the index. Rollback: see the header of
+`packages/db/migrations/0074_employees_org_user_unique.sql`.
+
+## Employee CSV import no longer fills in missing values
+
+Earlier releases stored made-up values for cells the CSV left empty: the
+national ID `00000000T`, the job title `Employee`, the contract type
+`indefinido` and the organization's first location (by name). The import now
+stores only what the file holds. New optional columns `contract_type`
+(`employmentType`) and `location_name` (`location`); a row with a job title
+must give its contract type, and the reverse, and a location name must match
+exactly one location. Such rows are reported per row and nothing is imported.
+
+Records imported before this release keep the made-up values, and the
+upgrade cannot remove them: the national ID is encrypted per row, so the
+database cannot tell `00000000T` from a real ID, and an invented job title or
+location is indistinguishable from a real one. Until corrected, the
+placeholder ID appears in the gestoría export and in data-subject exports.
+Review the employees created by CSV import (audit action
+`employee.bulk_import` gives the dates) and correct their national ID,
+employment period and location from each profile.
+
+## Employee status is no longer writable through `PATCH /v1/employees/:id`
+
+API clients and personal access tokens that sent `status` in
+`PATCH /v1/employees/:id` now get `400 VALIDATION_FAILED`, as does any field
+the endpoint does not know. End an employment with
+`POST /v1/employees/:id/terminate`, which checks the last break-glass admin
+of an SSO-required organization, revokes access and writes its own audit
+entry. There is no API to set `on_leave` or to reinstate a terminated
+employee in this release. The web app never used the removed field.
 
 ## Legacy teams (migration 0055)
 
@@ -339,7 +465,7 @@ installs create it once as the bootstrap superuser, because migrations run as
 
 The script is idempotent and works before or after migration 0051: whichever
 runs second applies the worker grants (through
-`librehr_grant_worker_privileges()`). Re-running it resets the role's
+`librehr_grant_worker_privileges()`). This also restores the notice outbox worker grants from migration 0077. Re-running it resets the role's
 attributes and password. `pnpm run doctor` reports a missing role as a warning
 and fails if the role is a superuser, has `BYPASSRLS`, owns objects or is a
 member of `librehr_owner`.
@@ -814,6 +940,11 @@ step 4. Older installs, where `DATABASE_URL` pointed at the bootstrap superuser
      GRANT USAGE, SELECT ON SEQUENCES TO librehr_app;
    -- Append-only tables never accept UPDATE/DELETE (migration 0018 repeats this).
    REVOKE UPDATE, DELETE, TRUNCATE ON time_events, leave_ledger, audit_log FROM librehr_app;
+   -- Migration 0078: the audit chain links are maintained only by triggers.
+   REVOKE ALL ON audit_chain_links FROM librehr_app;
+   -- Migration 0077: the API inserts notice emails; only the worker reads or removes them.
+   REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON notice_email_outbox FROM librehr_app;
+   GRANT INSERT ON notice_email_outbox TO librehr_app;
 
    COMMIT;
    ```

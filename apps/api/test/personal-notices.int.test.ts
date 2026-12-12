@@ -12,6 +12,7 @@ import { createApp } from "../src/app.js";
 import { logger } from "../src/middleware/logger.js";
 import type { MailMessage, MailPort } from "../src/ports/mail.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
+import { collectNoticeEmails } from "./support/drain-notice-outbox.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
 
 // NOT-001 (a, b): a time correction notifies the people who can decide it
@@ -42,8 +43,8 @@ describe("personal notices (NOT-001)", () => {
       WHERE organization_id = ${orgId} AND category = ${category}
     `;
 
-  const submitCorrection = (who: FixturePerson) =>
-    app.request("/v1/time/corrections", {
+  const submitCorrection = async (who: FixturePerson) => {
+    const response = await app.request("/v1/time/corrections", {
       method: "POST",
       headers: as(who, true),
       body: JSON.stringify({
@@ -52,9 +53,12 @@ describe("personal notices (NOT-001)", () => {
         reason: REASON,
       }),
     });
+    await collectNoticeEmails(db.sql, a.orgId, sent);
+    return response;
+  };
 
-  const uploadDocument = (who: FixturePerson, employeeId: string) =>
-    app.request("/v1/documents", {
+  const uploadDocument = async (who: FixturePerson, employeeId: string) => {
+    const response = await app.request("/v1/documents", {
       method: "POST",
       headers: as(who, true),
       body: JSON.stringify({
@@ -67,6 +71,9 @@ describe("personal notices (NOT-001)", () => {
         fileDataBase64: Buffer.from("%PDF-1.4\n%%EOF\n").toString("base64"),
       }),
     });
+    await collectNoticeEmails(db.sql, a.orgId, sent);
+    return response;
+  };
 
   async function pending(who: FixturePerson): Promise<PendingApprovals> {
     const res = await app.request("/v1/approvals/pending", {

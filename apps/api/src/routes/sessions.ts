@@ -35,8 +35,7 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
     windowMs: 60_000,
     max: 30,
     trustProxy: options.trustProxy,
-    account: (c) =>
-      ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+    account: (c) => c.get("user").id,
   });
 
   const tenant = (user: AuthUser) => ({
@@ -47,9 +46,8 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
   // 1. GET /sessions - the user's active sessions, newest first.
   router.get("/sessions", requireAuth, limit, async (c) => {
     requireInteractiveSession(c);
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const session = (c.get as (key: string) => unknown)("session") as
-      AuthSession | undefined;
+    const user = c.get("user");
+    const session = c.get("session") as AuthSession | undefined;
 
     const rows = await withTenant(sql, tenant(user), (tx) =>
       sessionRepo.listForUser(tx, user.id, session?.token),
@@ -70,9 +68,8 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
   // person, not to an organization.
   router.delete("/sessions/:id", requireAuth, limit, async (c) => {
     requireInteractiveSession(c);
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const session = (c.get as (key: string) => unknown)("session") as
-      AuthSession | undefined;
+    const user = c.get("user");
+    const session = c.get("session") as AuthSession | undefined;
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Session not found",
     });

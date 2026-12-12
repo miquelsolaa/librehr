@@ -1,4 +1,18 @@
+import type { TransactionSql } from "postgres";
 import type { TenantTx } from "../with-tenant.js";
+
+/** Acquire audit chain locks in a common order before a multi-tenant write. */
+export async function lockAuditOrganizations(
+  tx: TransactionSql,
+  organizationIds: readonly string[],
+): Promise<void> {
+  // UUID text returned by Postgres is canonical; normalize callers as well.
+  for (const id of [
+    ...new Set(organizationIds.map((value) => value.toLowerCase())),
+  ].sort()) {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('librehr-audit:' || ${id}::uuid::text, 0))`;
+  }
+}
 
 export interface AuditLogRow {
   id: string;
@@ -19,11 +33,24 @@ export interface LogAuditEntryData {
   metadata?: Record<string, unknown> | undefined;
 }
 
-export interface ListAuditLogFilters {
+export interface AuditLogFilters {
   resourceType?: string | undefined;
   resourceId?: string | undefined;
   actorId?: string | undefined;
+  /** First and last calendar day included, in the organization's time zone. */
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+export interface ListAuditLogFilters extends AuditLogFilters {
   limit?: number | undefined;
+  /** Keyset position: only entries older than it are returned. */
+  before?: { createdAt: string; id: string } | undefined;
+}
+
+/** A listed row, with its stored instant at full (microsecond) precision. */
+export interface AuditLogPageRow extends AuditLogRow {
+  createdAtExact: string;
 }
 
 function parseMetadata(val: unknown): Record<string, unknown> | null {
@@ -55,18 +82,9 @@ export class AuditRepository {
                 metadata, created_at as "createdAt"
     `;
     const row = rows[0];
-    if (!row) {
-      return {
-        id: "mock_audit_id",
-        organizationId: "",
-        actorId: data.actorId ?? null,
-        action: data.action,
-        resourceType: data.resourceType,
-        resourceId: data.resourceId ?? null,
-        metadata: data.metadata ?? null,
-        createdAt: new Date(),
-      };
-    }
+    // ADM-002: no entry, no action. Throwing aborts the caller's transaction,
+    // so nothing audited can commit without its audit row.
+    if (!row) throw new Error("Audit log entry was not written");
     return {
       ...row,
       metadata: parseMetadata(row.metadata),
@@ -151,22 +169,54 @@ export class AuditRepository {
     }));
   }
 
+  /** The filters shared by list and count, as a WHERE fragment. */
+  private where(tx: TenantTx, filters: AuditLogFilters) {
+    const org = tx.__tenantContext.organizationId;
+    // from/to are calendar days of the organization, never UTC midnights.
+    const zone = tx`(SELECT timezone FROM organizations WHERE id = ${org})`;
+    return tx`
+      organization_id = ${org}
+      AND (${filters.resourceType ?? null}::text IS NULL OR resource_type = ${filters.resourceType ?? null})
+      AND (${filters.resourceId ?? null}::text IS NULL OR resource_id = ${filters.resourceId ?? null})
+      AND (${filters.actorId ?? null}::uuid IS NULL OR actor_id = ${filters.actorId ?? null})
+      AND (${filters.from ?? null}::date IS NULL
+           OR created_at >= (${filters.from ?? null}::date)::timestamp AT TIME ZONE ${zone})
+      AND (${filters.to ?? null}::date IS NULL
+           OR created_at < (${filters.to ?? null}::date + 1)::timestamp AT TIME ZONE ${zone})
+    `;
+  }
+
+  /** How many entries of the current tenant match the filters. */
+  async count(tx: TenantTx, filters: AuditLogFilters = {}): Promise<number> {
+    const rows = await tx<{ count: string }[]>`
+      SELECT COUNT(*)::text as count FROM audit_log
+      WHERE ${this.where(tx, filters)}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  /**
+   * One page, newest first by (created_at, id). `before` continues after the
+   * last row of the previous page; `maxLimit` is 100 unless a server-side
+   * reader (the export) asks for bigger pages.
+   */
   async list(
     tx: TenantTx,
     filters: ListAuditLogFilters = {},
-  ): Promise<AuditLogRow[]> {
-    const limit = Math.min(100, Math.max(1, filters.limit ?? 50));
+    maxLimit = 100,
+  ): Promise<AuditLogPageRow[]> {
+    const limit = Math.min(maxLimit, Math.max(1, filters.limit ?? 50));
+    const before = filters.before;
 
-    const rows = await tx<AuditLogRow[]>`
+    const rows = await tx<AuditLogPageRow[]>`
       SELECT id, organization_id as "organizationId", actor_id as "actorId",
              action, resource_type as "resourceType", resource_id as "resourceId",
-             metadata, created_at as "createdAt"
+             metadata, created_at as "createdAt",
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAtExact"
       FROM audit_log
-      WHERE organization_id = ${tx.__tenantContext.organizationId}
-        AND (${filters.resourceType ?? null}::text IS NULL OR resource_type = ${filters.resourceType ?? null})
-        AND (${filters.resourceId ?? null}::text IS NULL OR resource_id = ${filters.resourceId ?? null})
-        AND (${filters.actorId ?? null}::uuid IS NULL OR actor_id = ${filters.actorId ?? null})
-      ORDER BY created_at DESC
+      WHERE ${this.where(tx, filters)}
+        ${before ? tx`AND (created_at, id) < (${before.createdAt}::timestamptz, ${before.id}::uuid)` : tx``}
+      ORDER BY created_at DESC, id DESC
       LIMIT ${limit}
     `;
     return rows.map((r) => ({

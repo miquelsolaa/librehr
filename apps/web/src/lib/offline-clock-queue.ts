@@ -53,3 +53,44 @@ export async function listQueuedClockEvents(
 export async function removeQueuedClockEvent(id: string): Promise<void> {
   await withClockQueueStore("readwrite", (store) => store.delete(id));
 }
+
+/**
+ * A punch the API refused for good, kept so the person can see it and act
+ * (TIM-001/TIM-003: never dropped silently). It is stored under `refused`,
+ * without the top-level owner ids, so nothing treats it as waiting to send.
+ */
+const RefusedClockEventSchema = z.object({
+  id: z.string().min(1),
+  refused: QueuedClockEventSchema.omit({ id: true }),
+});
+
+/** Moves a queued action out of the send queue; it stays on the device. */
+export async function markClockEventRefused(
+  event: QueuedClockEvent,
+): Promise<void> {
+  const { id, ...refused } = QueuedClockEventSchema.parse(event);
+  await withClockQueueStore("readwrite", (store) =>
+    store.put(RefusedClockEventSchema.parse({ id, refused })),
+  );
+}
+
+/** The owner's refused actions, oldest tap first. */
+export async function listRefusedClockEvents(
+  owner: QueueOwner,
+): Promise<QueuedClockEvent[]> {
+  const rows = await withClockQueueStore<unknown[]>("readonly", (store) =>
+    store.getAll(),
+  );
+  return rows
+    .flatMap((row) => {
+      const parsed = RefusedClockEventSchema.safeParse(row);
+      return parsed.success
+        ? [{ id: parsed.data.id, ...parsed.data.refused }]
+        : [];
+    })
+    .filter(
+      (e) =>
+        e.userId === owner.userId && e.organizationId === owner.organizationId,
+    )
+    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+}

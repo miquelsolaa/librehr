@@ -1,3 +1,4 @@
+import { withTenant } from "@librehr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   bootTwoTenantApp,
@@ -14,10 +15,14 @@ describe("security settings and audit authorization", () => {
   beforeAll(async () => {
     ctx = await bootTwoTenantApp();
     for (const tenant of [ctx.a, ctx.b]) {
-      await ctx.db.sql`
+      await withTenant(
+        ctx.db.sql,
+        { organizationId: tenant.orgId },
+        (tx) => tx`
         INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id)
         VALUES (${tenant.orgId}, ${tenant.admin.id}, 'fixture.security.review',
-                'employee', ${tenant.report.employeeId})`;
+                'employee', ${tenant.report.employeeId})`,
+      );
     }
     await ctx.db.sql`
       UPDATE organizations SET auditor_access_max_days = 37

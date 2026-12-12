@@ -109,6 +109,12 @@ describe("audit_log retention purge (0053)", () => {
       "retention.run@2021",
       "employee.updated@2026",
     ]);
+    expect(
+      await asWorker(
+        orgA,
+        (tx) => tx`SELECT * FROM librehr_verify_audit_chain()`,
+      ),
+    ).toEqual([]);
     // orgB holds the same rows and did not enable anything.
     expect(await actions(orgB)).toHaveLength(6);
 

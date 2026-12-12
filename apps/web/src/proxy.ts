@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import createMiddleware from "next-intl/middleware";
 import { locales, defaultLocale } from "@librehr/i18n";
+import { buildContentSecurityPolicy } from "@/lib/csp";
 
 const intlMiddleware = createMiddleware({
   locales,
@@ -10,6 +11,10 @@ const intlMiddleware = createMiddleware({
   // that v3 used so a chosen locale still survives a browser restart.
   localeCookie: { maxAge: 60 * 60 * 24 * 365 },
 });
+
+// Same value and default as the browser API client (lib/api-client.ts).
+const API_BASE_URL =
+  process.env["NEXT_PUBLIC_API_URL"] ?? "http://localhost:3001";
 
 export function proxy(request: NextRequest): NextResponse {
   // Pass through internal next paths, static files, and healthz API
@@ -21,10 +26,21 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.next();
   }
 
-  const response = intlMiddleware(request);
-
-  // Generate CSP nonce
+  // SEC-2: a fresh nonce per response. Next reads the policy from the
+  // request headers while rendering and puts the nonce on every script it
+  // emits, so nothing inline runs without it.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const cspHeader = buildContentSecurityPolicy({
+    nonce,
+    production: process.env["NODE_ENV"] === "production",
+    apiBaseUrl: API_BASE_URL,
+  });
+  // Set on the request before next-intl copies its headers onward to the
+  // renderer. A client cannot choose the nonce: both values are overwritten.
+  request.headers.set("x-nonce", nonce);
+  request.headers.set("Content-Security-Policy", cspHeader);
+
+  const response = intlMiddleware(request);
 
   // Security headers per COMPLIANCE.md & ARCHITECTURE.md
   response.headers.set("X-Frame-Options", "DENY");
@@ -34,28 +50,6 @@ export function proxy(request: NextRequest): NextResponse {
     "Permissions-Policy",
     "camera=(), microphone=(), geolocation=()",
   );
-  response.headers.set("x-nonce", nonce);
-
-  // Content-Security-Policy (strictly self-hosted, no external CDNs).
-  // SEC-2: 'unsafe-eval' is needed only by the Next.js dev server, so it is
-  // dropped in production. Removing 'unsafe-inline' needs the nonce mode and
-  // is tracked as an accepted limitation for v1.0.
-  const scriptEval =
-    process.env["NODE_ENV"] === "production" ? "" : "'unsafe-eval'";
-  const cspHeader = `
-    default-src 'self';
-    script-src 'self' 'unsafe-inline' ${scriptEval};
-    style-src 'self' 'unsafe-inline';
-    img-src 'self' data: blob:;
-    font-src 'self' data:;
-    connect-src 'self' http://localhost:* http://127.0.0.1:*;
-    frame-ancestors 'none';
-    base-uri 'self';
-    form-action 'self';
-  `
-    .replace(/\s{2,}/g, " ")
-    .trim();
-
   response.headers.set("Content-Security-Policy", cspHeader);
 
   return response;

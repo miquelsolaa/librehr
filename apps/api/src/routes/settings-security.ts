@@ -1,19 +1,15 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   UpdateOrgSecuritySettingsSchema,
   createProblemDetails,
 } from "@librehr/contracts";
-import {
-  withTenant,
-  OrganizationRepository,
-  AuditRepository,
-} from "@librehr/db";
+import { OrganizationRepository, AuditRepository } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 import { readJsonBody } from "../lib/validate.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createSettingsSecurityRoutes(sql: Sql) {
   const router = new Hono();
   const orgRepo = new OrganizationRepository();
@@ -21,15 +17,11 @@ export function createSettingsSecurityRoutes(sql: Sql) {
 
   // 1. GET /v1/settings/security - Get organization security settings
   router.get("/settings/security", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
-    const org = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return orgRepo.findById(tx, user.organizationId);
-      },
-    );
+    const org = await withUserTenant(sql, user, async (tx) => {
+      return orgRepo.findById(tx, user.organizationId);
+    });
 
     if (!org) {
       return c.json(
@@ -53,7 +45,7 @@ export function createSettingsSecurityRoutes(sql: Sql) {
 
   // 2. PATCH /v1/settings/security - Update organization security settings (admin only)
   router.patch("/settings/security", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     if (
       !can(
@@ -94,40 +86,36 @@ export function createSettingsSecurityRoutes(sql: Sql) {
       );
     }
 
-    const stored = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const updated = await orgRepo.updateSecuritySettings(
-          tx,
-          user.organizationId,
-          {
-            requireTwoFactor: parsed.data.requireTwoFactor,
-            auditorAccessMaxDays: parsed.data.auditorAccessMaxDays,
-            secondaryLeadVisibility: parsed.data.secondaryLeadVisibility,
-          },
-        );
-        // Only the settings sent are logged (TIM-008: the auditor access
-        // maximum is one of them).
-        const metadata: Record<string, unknown> = {};
-        if (parsed.data.requireTwoFactor !== undefined)
-          metadata["requireTwoFactor"] = parsed.data.requireTwoFactor;
-        if (parsed.data.auditorAccessMaxDays !== undefined)
-          metadata["auditorAccessMaxDays"] = parsed.data.auditorAccessMaxDays;
-        // ORG-007: who can see whom changed, so the new value is audited.
-        if (parsed.data.secondaryLeadVisibility !== undefined)
-          metadata["secondaryLeadVisibility"] =
-            parsed.data.secondaryLeadVisibility;
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "organization.security_updated",
-          resourceType: "organizations",
-          resourceId: user.organizationId,
-          metadata,
-        });
-        return updated;
-      },
-    );
+    const stored = await withUserTenant(sql, user, async (tx) => {
+      const updated = await orgRepo.updateSecuritySettings(
+        tx,
+        user.organizationId,
+        {
+          requireTwoFactor: parsed.data.requireTwoFactor,
+          auditorAccessMaxDays: parsed.data.auditorAccessMaxDays,
+          secondaryLeadVisibility: parsed.data.secondaryLeadVisibility,
+        },
+      );
+      // Only the settings sent are logged (TIM-008: the auditor access
+      // maximum is one of them).
+      const metadata: Record<string, unknown> = {};
+      if (parsed.data.requireTwoFactor !== undefined)
+        metadata["requireTwoFactor"] = parsed.data.requireTwoFactor;
+      if (parsed.data.auditorAccessMaxDays !== undefined)
+        metadata["auditorAccessMaxDays"] = parsed.data.auditorAccessMaxDays;
+      // ORG-007: who can see whom changed, so the new value is audited.
+      if (parsed.data.secondaryLeadVisibility !== undefined)
+        metadata["secondaryLeadVisibility"] =
+          parsed.data.secondaryLeadVisibility;
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "organization.security_updated",
+        resourceType: "organizations",
+        resourceId: user.organizationId,
+        metadata,
+      });
+      return updated;
+    });
 
     if (!stored) {
       return c.json(

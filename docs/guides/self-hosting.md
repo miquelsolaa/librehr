@@ -77,6 +77,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    | `TRUST_PROXY`             | no        | Number of reverse proxies in front of the API; the compose file defaults it to `1` for Caddy (the API alone defaults to `0`). See below                                                                                                                    |
    | `LIBREHR_LICENSE_KEY`     | no        | Business licence key; empty runs the Community edition. See [Editions and licence key](#2a-editions-and-licence-key)                                                                                                                                       |
    | `REPORT_MIN_GROUP_SIZE`   | no        | Smallest department whose absence figures the HR summary shows (default `5`); smaller groups are suppressed (RPT-001)                                                                                                                                      |
+   | `DATABASE_POOL_MAX`       | no        | Most Postgres connections one API process keeps open (default `20`, from 1 to 500). Each API replica has its own pool, so replicas times this value, plus the worker, must stay below the server's `max_connections`                                       |
    | `LIBREHR_EDITION`         | no        | Build override only: `business` builds the images with `ee/` (default `community`)                                                                                                                                                                         |
    | `SCHEDULER_*`             | no        | Worker job scheduler: on by default; see [the job scheduler guide](job-scheduler.md)                                                                                                                                                                       |
    | `TIME_EXPORT_*`           | no        | Worker: `TIME_EXPORT_FILE_TTL_HOURS` (default 168) and `TIME_EXPORT_MAX_FILE_MB` (default 100); see [Background export files](#background-export-files)                                                                                                    |
@@ -88,6 +89,14 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser
    (`postgres` or `POSTGRES_USER`): requests must run as `librehr_app`.
+   That check goes by name. At start-up the API and the worker also ask
+   Postgres for the attributes of the role they are connected as
+   (`DATABASE_URL`, `WORKER_DATABASE_URL`) and refuse to start when it is a
+   superuser or has `BYPASSRLS`, whatever its name: such a role ignores
+   row-level security for every organization. The fix is to point the
+   variable at `librehr_app` (API) or `librehr_worker` (worker). Migrations,
+   seeds and pg-boss keep using `librehr_owner` and are not affected. Outside
+   production the same finding is logged as a warning.
 
    The compose file sets `NODE_ENV`, `PORT`, `DATABASE_URL` and
    `DATABASE_MIGRATION_URL` itself from the values above.
@@ -705,6 +714,41 @@ first with `pg_checksums`. Follow the Postgres documentation for
 `pg_upgrade` and take a dump first either way.
 
 ## 5. Account operations
+
+### Kiosk devices (shared clock-in tablet)
+
+Use a dedicated kiosk account on every shared device. Do not leave an
+administrator signed in on a tablet: anyone who can touch it would have full
+HR access.
+
+1. As an administrator open **People > Invite Employee**, choose the role **Kiosk**
+   and a last day of access. Use an address you control for the device (for
+   example `tablet-warehouse@your-domain`). This needs a signed-in session;
+   personal access tokens cannot invite a kiosk.
+2. Open the invitation link on the device, set a password, and sign in. The
+   device lands on the kiosk screen and has no navigation to anything else.
+
+What a kiosk account can do: open the kiosk screen and register clock
+events with an employee's identifier and PIN. The API refuses everything
+else for it (directory, leave, documents, reports, settings, audit log,
+personal access tokens, approvals) with `403`. It has no employee record, so
+it is not counted as headcount, does not appear in time exports and is never
+an approver.
+
+Access always has an end date, at most the maximum access period configured
+for inspectors (default 90 days, **Settings > Inspector access**). When it passes,
+the device's session stops working. To renew, invite the same address again
+and accept the invitation on the device with its existing password. To stop
+a device before that, sign it out on the device or change the password of its
+account; there is no revoke button for kiosk accounts yet.
+
+An account that already belongs to an employee of the organization cannot be
+turned into a kiosk account. Administrators can still open the kiosk screen
+with their own session, as before, which keeps existing installs working; the
+dedicated account is the recommended setup.
+
+Failed PINs are counted per employee (five by default), whichever identifier
+was typed: id, badge or email.
 
 ### Email verification and password reset
 

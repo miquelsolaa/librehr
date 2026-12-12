@@ -1,37 +1,33 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   CreateLocationRequestSchema,
   CreateLegalEntityRequestSchema,
 } from "@librehr/contracts";
-import { withTenant, LocationRepository, AuditRepository } from "@librehr/db";
+import { LocationRepository, AuditRepository } from "@librehr/db";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createLocationRoutes(sql: Sql) {
   const router = new Hono();
   const locationRepo = new LocationRepository();
   const auditRepo = new AuditRepository();
 
   router.get("/org/locations", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
-    const list = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return locationRepo.findMany(tx);
-      },
-    );
+    const list = await withUserTenant(sql, user, async (tx) => {
+      return locationRepo.findMany(tx);
+    });
 
     return c.json(list);
   });
 
   router.get("/org/legal-entities", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {
@@ -53,16 +49,14 @@ export function createLocationRoutes(sql: Sql) {
         { "Content-Type": "application/problem+json" },
       );
     }
-    const entities = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      (tx) => locationRepo.findLegalEntities(tx),
+    const entities = await withUserTenant(sql, user, (tx) =>
+      locationRepo.findLegalEntities(tx),
     );
     return c.json(entities.map(({ id, name }) => ({ id, name })));
   });
 
   router.post("/org/legal-entities", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     if (
       !can(
         {
@@ -88,29 +82,25 @@ export function createLocationRoutes(sql: Sql) {
       code: "VALIDATION_FAILED",
       detail: "Invalid legal entity details",
     });
-    const entity = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const created = await locationRepo.createLegalEntity(tx, {
-          name: input.name,
-          taxId: input.cif,
-          country: input.country,
-        });
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "legal_entity.create",
-          resourceType: "legal_entity",
-          resourceId: created.id,
-        });
-        return created;
-      },
-    );
+    const entity = await withUserTenant(sql, user, async (tx) => {
+      const created = await locationRepo.createLegalEntity(tx, {
+        name: input.name,
+        taxId: input.cif,
+        country: input.country,
+      });
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "legal_entity.create",
+        resourceType: "legal_entity",
+        resourceId: created.id,
+      });
+      return created;
+    });
     return c.json({ id: entity.id, name: entity.name }, 201);
   });
 
   router.post("/org/locations", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const allowed = can(
       {
@@ -137,23 +127,19 @@ export function createLocationRoutes(sql: Sql) {
       code: "VALIDATION_FAILED",
     });
 
-    const created = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const entities = await locationRepo.findLegalEntities(tx);
-        if (!entities.some((entity) => entity.id === input.legalEntityId))
-          return null;
-        const location = await locationRepo.create(tx, input);
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "location.create",
-          resourceType: "location",
-          resourceId: location.id,
-        });
-        return location;
-      },
-    );
+    const created = await withUserTenant(sql, user, async (tx) => {
+      const entities = await locationRepo.findLegalEntities(tx);
+      if (!entities.some((entity) => entity.id === input.legalEntityId))
+        return null;
+      const location = await locationRepo.create(tx, input);
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "location.create",
+        resourceType: "location",
+        resourceId: location.id,
+      });
+      return location;
+    });
 
     if (!created) {
       return c.json(

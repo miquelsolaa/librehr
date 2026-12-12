@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { endOnOrAfterStart, optionalFilter } from "./common.js";
+import { endOnOrAfterStart } from "./common.js";
 
 export const LeaveTypeSchema = z.object({
   id: z.guid(),
@@ -178,32 +178,6 @@ export const LeaveRequestStatusSchema = z.enum([
 ]);
 export type LeaveRequestStatus = z.infer<typeof LeaveRequestStatusSchema>;
 
-export const LeaveBalanceQuerySchema = z.object({
-  employeeId: optionalFilter(z.guid()),
-});
-export type LeaveBalanceQuery = z.infer<typeof LeaveBalanceQuerySchema>;
-
-export const ListLeaveRequestsQuerySchema = z.object({
-  employeeId: optionalFilter(z.guid()),
-  status: optionalFilter(LeaveRequestStatusSchema),
-  year: optionalFilter(z.coerce.number().int().min(2000).max(2100)),
-});
-export type ListLeaveRequestsQuery = z.infer<
-  typeof ListLeaveRequestsQuerySchema
->;
-
-export const ListBlackoutPeriodsQuerySchema = z.object({
-  departmentId: optionalFilter(z.guid()),
-});
-export type ListBlackoutPeriodsQuery = z.infer<
-  typeof ListBlackoutPeriodsQuerySchema
->;
-
-export const ListDelegationsQuerySchema = z.object({
-  employeeId: optionalFilter(z.guid()),
-});
-export type ListDelegationsQuery = z.infer<typeof ListDelegationsQuerySchema>;
-
 export const LeaveRequestSchema = z.object({
   id: z.guid(),
   employeeId: z.guid(),
@@ -297,31 +271,6 @@ export const HolidaySchema = z.object({
   scope: z.string(),
 });
 export type Holiday = z.infer<typeof HolidaySchema>;
-
-export const ListHolidaysQuerySchema = z.object({
-  locationId: z.guid(),
-  year: z.coerce.number().int().min(2000).max(2100).optional(),
-});
-export type ListHolidaysQuery = z.infer<typeof ListHolidaysQuerySchema>;
-
-export const TeamAbsencesQuerySchema = z.object({
-  startDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  endDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  /**
-   * ORG-007: absences of people whose primary department is this one, or
-   * whose secondary membership in it overlaps the absence.
-   */
-  departmentId: z.guid().optional(),
-  /** ORG-007: absences of members of this group, as above. */
-  groupId: z.guid().optional(),
-});
-export type TeamAbsencesQuery = z.infer<typeof TeamAbsencesQuerySchema>;
 
 export const CreateHolidayRequestSchema = z.object({
   locationId: z.guid(),

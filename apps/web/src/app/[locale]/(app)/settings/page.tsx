@@ -31,6 +31,7 @@ export default function SettingsPage() {
   const t = useTranslations("settings");
   const tSchedule = useTranslations("scheduleSettings");
   const tAuditors = useTranslations("auditorAccess");
+  const tKiosks = useTranslations("kioskAccess");
   const tPolicies = useTranslations("leavePolicies");
   const tGroups = useTranslations("orgGroups");
   const tAuditExport = useTranslations("auditExport");
@@ -97,6 +98,12 @@ export default function SettingsPage() {
       description: tAuditors("linkDescription"),
       href: `/${locale}/settings/auditors`,
       icon: <ClipboardCheck className="h-5 w-5 text-primary" />,
+    },
+    {
+      title: tKiosks("title"),
+      description: tKiosks("linkDescription"),
+      href: `/${locale}/settings/kiosks`,
+      icon: <Clock className="h-5 w-5 text-primary" />,
     },
     {
       title: tAuditExport("linkTitle"),

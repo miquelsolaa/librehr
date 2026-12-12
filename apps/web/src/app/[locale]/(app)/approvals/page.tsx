@@ -10,50 +10,30 @@ import {
   PageHeader,
   Skeleton,
 } from "@librehr/ui";
-import {
-  PENDING_APPROVALS_LIMIT,
-  type PendingLeaveApproval,
-  type PendingApprovals,
-  type TimeCorrectionItem,
-} from "@librehr/contracts";
+import type { PendingApprovals } from "@librehr/contracts";
 import { getApiClient } from "@/lib/api-client";
 import { announceApprovalsChanged } from "@/lib/approvals-events";
-import { formatCalendarDate, formatDateTime } from "@/lib/format";
+import { statusOf } from "@/lib/problem";
 import {
   ApprovalDecisionDialog,
   type Decision,
 } from "@/components/approval-decision-dialog";
-import { ApprovalRow, ApprovalsSection } from "@/components/approvals-list";
-
-type Item =
-  | { kind: "leave"; item: PendingLeaveApproval }
-  | { kind: "correction"; item: TimeCorrectionItem };
-
-const statusOf = (error: unknown) =>
-  typeof error === "object" && error !== null
-    ? (error as { status?: unknown }).status
-    : undefined;
-
-/** 403 / 404 / 409: decided elsewhere or no longer ours to decide. */
-const isGone = (error: unknown) => {
-  const status = statusOf(error);
-  return status === 403 || status === 404 || status === 409;
-};
-
-/** LEA-004: the caller's own leave, offered because nobody else can decide it. */
-const isSelfApproval = (entry: Item) =>
-  entry.kind === "leave" && entry.item.selfApproval;
-
-const actionId = (id: string) => `approval-${id}`;
-const CONTENT_ID = "approvals-content";
+import {
+  actionId,
+  CONTENT_ID,
+  isGone,
+  isSelfApproval,
+  type Item,
+} from "./approvals-items";
+import { ApprovalsSections } from "./approvals-sections";
+import { useApprovalText } from "./use-approval-text";
 
 /** LEA-004 / LEA-008 / TIM-003: everything waiting for the signed-in approver. */
 export default function ApprovalsPage() {
   const params = useParams();
   const locale = (params?.["locale"] as string | undefined) ?? "ca";
   const t = useTranslations("approvals");
-  const tTime = useTranslations("timeTracking");
-  const tOff = useTranslations("timeOff");
+  const { eventLabel, leaveDates, subject } = useApprovalText(locale);
 
   const [data, setData] = React.useState<PendingApprovals | null>(null);
   const [loadFailed, setLoadFailed] = React.useState(false);
@@ -104,44 +84,6 @@ export default function ApprovalsPage() {
     setStatus("");
     window.setTimeout(() => setStatus(message), 100);
   };
-
-  const eventLabel = (type: string) =>
-    ({
-      clock_in: tTime("clockIn"),
-      clock_out: tTime("clockOut"),
-      break_start: tTime("startBreak"),
-      break_end: tTime("endBreak"),
-    })[type] ?? type;
-
-  const leaveDates = (r: PendingLeaveApproval) => {
-    const start = formatCalendarDate(r.startDate, locale);
-    const dates =
-      r.endDate === r.startDate
-        ? start
-        : t("dateRange", { start, end: formatCalendarDate(r.endDate, locale) });
-    const halves = [
-      r.halfDayStart ? tOff("halfDayStart") : null,
-      r.halfDayEnd ? tOff("halfDayEnd") : null,
-    ].filter((h): h is string => h !== null);
-    if (halves.length === 0) return dates;
-    const halfDays = new Intl.ListFormat(locale, {
-      type: "conjunction",
-    }).format(halves);
-    return t("datesWithHalfDays", { dates, halfDays });
-  };
-
-  const subject = ({ kind, item }: Item) =>
-    kind === "leave"
-      ? t("subjectLeave", {
-          name: item.employeeName ?? "",
-          type: item.leaveTypeName ?? "",
-          dates: leaveDates(item),
-        })
-      : t("subjectCorrection", {
-          name: item.employeeName ?? "",
-          event: eventLabel(item.proposedEventType),
-          when: formatDateTime(item.proposedOccurredAt, locale),
-        });
 
   /** Removes a decided item and picks where focus should land next. */
   const remove = (entry: Item) => {
@@ -283,64 +225,13 @@ export default function ApprovalsPage() {
           <EmptyState title={t("emptyTitle")} description={t("emptyBody")} />
         ) : (
           <>
-            {data.truncated && (
-              <p className="text-sm text-muted-foreground">
-                {t("truncated", { limit: PENDING_APPROVALS_LIMIT })}
-              </p>
-            )}
-            <ApprovalsSection
-              title={t("leaveSection")}
-              count={data.leaveRequests.length}
-            >
-              {data.leaveRequests.map((r) => (
-                <ApprovalRow
-                  key={r.id}
-                  title={r.employeeName ?? ""}
-                  actions={actions({ kind: "leave", item: r })}
-                >
-                  <p className="flex items-start gap-2">
-                    <span
-                      aria-hidden="true"
-                      className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: r.leaveTypeColor }}
-                    />
-                    {t("leaveDetails", {
-                      type: r.leaveTypeName ?? "",
-                      dates: leaveDates(r),
-                      days: r.workingDays,
-                    })}
-                  </p>
-                  {r.notes && (
-                    <p className="text-muted-foreground">{r.notes}</p>
-                  )}
-                  {r.selfApproval && (
-                    <p className="text-muted-foreground">
-                      {t("selfApprovalNote")}
-                    </p>
-                  )}
-                </ApprovalRow>
-              ))}
-            </ApprovalsSection>
-            <ApprovalsSection
-              title={t("correctionsSection")}
-              count={data.timeCorrections.length}
-            >
-              {data.timeCorrections.map((r) => (
-                <ApprovalRow
-                  key={r.id}
-                  title={r.employeeName ?? ""}
-                  actions={actions({ kind: "correction", item: r })}
-                >
-                  <p>
-                    {t("correctionDetails", {
-                      event: eventLabel(r.proposedEventType),
-                      when: formatDateTime(r.proposedOccurredAt, locale),
-                    })}
-                  </p>
-                  <p className="text-muted-foreground">{r.reason}</p>
-                </ApprovalRow>
-              ))}
-            </ApprovalsSection>
+            <ApprovalsSections
+              data={data}
+              locale={locale}
+              actions={actions}
+              leaveDates={leaveDates}
+              eventLabel={eventLabel}
+            />
           </>
         )}
       </div>

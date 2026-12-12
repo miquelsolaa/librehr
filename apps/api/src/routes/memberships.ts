@@ -9,7 +9,6 @@ import {
 } from "@librehr/contracts";
 import { findOverlappingMembership } from "@librehr/core";
 import {
-  withTenant,
   AuditRepository,
   DepartmentRepository,
   EmployeeMembershipRepository,
@@ -34,6 +33,7 @@ import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { mapPgErrors, PG_EXCLUSION_VIOLATION } from "../lib/pg-errors.js";
 import { toMembership, writeResponse } from "../lib/membership-response.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const memberships = new EmployeeMembershipRepository();
 const employees = new EmployeeRepository();
 const departments = new DepartmentRepository();
@@ -90,22 +90,18 @@ export function createMembershipRoutes(sql: Sql) {
       employee: { departmentId: string | null },
     ) => Promise<T>,
   ) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     return mapPgErrors(
       () =>
-        withTenant(
-          sql,
-          { organizationId: user.organizationId, userId: user.id },
-          async (tx) => {
-            const employee = await requireEmployeeInScope(
-              await resolvePolicyContext(c, tx),
-              permission,
-              async () =>
-                (await employees.findScopeByIds(tx, [employeeId]))[0] ?? null,
-            );
-            return work(tx, user, employee);
-          },
-        ),
+        withUserTenant(sql, user, async (tx) => {
+          const employee = await requireEmployeeInScope(
+            await resolvePolicyContext(c, tx),
+            permission,
+            async () =>
+              (await employees.findScopeByIds(tx, [employeeId]))[0] ?? null,
+          );
+          return work(tx, user, employee);
+        }),
       onOverlap,
     );
   };
@@ -119,30 +115,25 @@ export function createMembershipRoutes(sql: Sql) {
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const ctx = await resolvePolicyContext(c, tx);
-        const employee = (await employees.findScopeByIds(tx, [id]))[0] ?? null;
-        if (!employee)
-          throw new NotFoundError({ detail: "Employee not found" });
-        const asLead =
-          !canOnEmployee(ctx, "employee.read", employee) &&
-          canReadAsLead(ctx, "employee.read", id);
-        if (!asLead && !canOnEmployee(ctx, "employee.read", employee))
-          throw new ForbiddenError({
-            detail: "This employee is outside your access scope",
-          });
-        const rows = (await memberships.listForEmployee(tx, id)).map(
-          toMembership,
-        );
-        return asLead
-          ? rows.map((m) => ({ ...m, role: null, endReason: null }))
-          : rows;
-      },
-    );
+    const user = c.get("user");
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const ctx = await resolvePolicyContext(c, tx);
+      const employee = (await employees.findScopeByIds(tx, [id]))[0] ?? null;
+      if (!employee) throw new NotFoundError({ detail: "Employee not found" });
+      const asLead =
+        !canOnEmployee(ctx, "employee.read", employee) &&
+        canReadAsLead(ctx, "employee.read", id);
+      if (!asLead && !canOnEmployee(ctx, "employee.read", employee))
+        throw new ForbiddenError({
+          detail: "This employee is outside your access scope",
+        });
+      const rows = (await memberships.listForEmployee(tx, id)).map(
+        toMembership,
+      );
+      return asLead
+        ? rows.map((m) => ({ ...m, role: null, endReason: null }))
+        : rows;
+    });
     return c.json(result);
   });
 

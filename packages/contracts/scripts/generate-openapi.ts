@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   OpenAPIRegistry,
   OpenApiGeneratorV31,
+  zodToOpenAPIRegistry,
 } from "@asteasolutions/zod-to-openapi";
 import { ProblemDetailsSchema } from "../src/errors.js";
 import { EditionResponseSchema } from "../src/edition.js";
@@ -68,6 +69,7 @@ import {
 } from "../src/org-groups.js";
 import {
   AuditLogListResponseSchema,
+  ExportAuditLogQuerySchema,
   ListAuditLogQuerySchema,
 } from "../src/audit.js";
 import {
@@ -105,14 +107,16 @@ import {
   AdjustBalanceRequestSchema,
   HolidaySchema,
   TeamAbsenceSchema,
-  TeamAbsencesQuerySchema,
   BlackoutPeriodSchema,
   CreateBlackoutPeriodSchema,
   ApprovalDelegationSchema,
   CreateApprovalDelegationSchema,
+} from "../src/leave.js";
+import {
+  TeamAbsencesQuerySchema,
   LeaveBalanceQuerySchema,
   ListLeaveRequestsQuerySchema,
-} from "../src/leave.js";
+} from "../src/leave-queries.js";
 import {
   NotificationItemSchema,
   NotificationListResponseSchema,
@@ -354,6 +358,12 @@ registry.register("SetCustomFieldValue", SetCustomFieldValueSchema);
 registry.register("EmergencyContact", EmergencyContactSchema);
 registry.register("CreateEmergencyContact", CreateEmergencyContactSchema);
 registry.register("UpdateEmergencyContact", UpdateEmergencyContactSchema);
+// A recursive (lazy) schema cannot be expanded, so it is described here
+// instead of in the schema file, which the web app also imports.
+zodToOpenAPIRegistry.add(OrgChartNodeSchema, {
+  type: "object",
+  description: "Org chart hierarchy node",
+});
 registry.register("OrgChartNode", OrgChartNodeSchema);
 registry.register("OrgChartResponse", OrgChartResponseSchema);
 registry.register("SelfServiceUpdate", SelfServiceUpdateSchema);
@@ -1717,6 +1727,80 @@ registry.registerPath({
   },
 });
 
+// Kiosk access (TIM-010)
+registry.registerPath({
+  method: "delete",
+  path: "/v1/kiosks/invitations/{id}",
+  summary: "Cancel a pending kiosk invitation (audit-logged)",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Invitation cancelled",
+      content: {
+        "application/json": { schema: z.object({ success: z.boolean() }) },
+      },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No pending kiosk invitation with this id",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/kiosks",
+  summary: "List the organization's kiosks and their access end dates",
+  responses: {
+    200: {
+      description: "Kiosks of the organization",
+      content: { "application/json": { schema: AuditorListResponseSchema } },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/v1/kiosks/{userId}/access",
+  summary:
+    "Move an kiosk's access end date or revoke access now (audit-logged)",
+  request: {
+    params: z.object({ userId: z.guid() }),
+    body: {
+      content: {
+        "application/json": { schema: UpdateAuditorAccessRequestSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "The kiosk with the new access end date",
+      content: { "application/json": { schema: AuditorSchema } },
+    },
+    400: {
+      description:
+        "End date in the past or beyond the organization's maximum (AUDITOR_ACCESS_END_IN_PAST, AUDITOR_ACCESS_END_TOO_FAR)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No kiosk with this user id in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Leave & Time off (M2)
 registry.registerPath({
   method: "get",
@@ -1763,7 +1847,8 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/v1/leave/requests",
-  summary: "List leave requests",
+  summary:
+    "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more)",
   request: { query: ListLeaveRequestsQuerySchema },
   responses: {
     200: {
@@ -1826,7 +1911,7 @@ registry.registerPath({
     403: problem("Not the requester and not an administrator"),
     404: problem("Leave request not found"),
     409: problem(
-      "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+      "INVALID_REQUEST_STATE: the request is already rejected or cancelled. LEAVE_ALREADY_STARTED: the requester cannot cancel approved leave whose start date has been reached (a pending request can always be withdrawn); an organization-wide approver other than the requester can",
     ),
   },
 });
@@ -2011,13 +2096,17 @@ registry.registerPath({
   method: "get",
   path: "/v1/calendar/team-absences",
   summary:
-    "Get team absence schedule respecting GDPR privacy rules. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
+    "Get team absence schedule respecting GDPR privacy rules, for roles holding leave.request.read at any scope. The range defaults to today and the next 30 days and covers at most 366 days. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
   request: { query: TeamAbsencesQuerySchema },
   responses: {
     200: {
       description: "Team absence schedule",
       content: { "application/json": { schema: z.array(TeamAbsenceSchema) } },
     },
+    400: problem(
+      "INVALID_DATE_RANGE: impossible dates, end before start, or more than 366 days",
+    ),
+    403: problem("The role holds no leave.request.read (external auditor)"),
   },
 });
 
@@ -2888,7 +2977,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/audit",
   summary:
-    "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+    "The organization's audit log, newest first (ADM-002): up to `limit` rows (default 50, at most 100) per page; send the last row's `cursor` to read older entries. `from`/`to` are calendar days in the organization's time zone. Admins and auditors only (audit.read)",
   request: { query: ListAuditLogQuerySchema },
   responses: {
     200: {
@@ -2914,8 +3003,8 @@ registry.registerPath({
   method: "get",
   path: "/v1/audit/export",
   summary:
-    "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
-  request: { query: ListAuditLogQuerySchema },
+    "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export with filter ids, dates and row count only",
+  request: { query: ExportAuditLogQuerySchema },
   responses: {
     200: {
       description: "Audit log CSV",
@@ -3666,6 +3755,19 @@ export class LibreHrApiClient {
     this.getHeaders = options.getHeaders;
   }
 
+  /**
+   * A client whose requests are cancelled when \`signal\` aborts, e.g. when
+   * the screen that asked is closed. The original client is not changed.
+   */
+  withSignal(signal: AbortSignal): LibreHrApiClient {
+    const fetchFn = this.fetchFn;
+    return new LibreHrApiClient({
+      baseUrl: this.baseUrl,
+      fetchFn: (input, init) => fetchFn(input, { ...init, signal }),
+      getHeaders: this.getHeaders,
+    });
+  }
+
   private async request<T>(path: string, init?: RequestInit, responseType: boolean | 'blob' = false): Promise<T> {
     const extraHeaders = this.getHeaders ? await this.getHeaders() : {};
     const res = await this.fetchFn(\`\${this.baseUrl}\${path}\`, {
@@ -3954,6 +4056,23 @@ export class LibreHrApiClient {
     });
   }
 
+  async listKiosks(): Promise<AuditorListResponse> {
+    return this.request<AuditorListResponse>('/v1/kiosks');
+  }
+
+  async updateKioskAccess(userId: string, data: UpdateAuditorAccessRequest): Promise<Auditor> {
+    return this.request<Auditor>(\`/v1/kiosks/\${userId}/access\`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async cancelKioskInvitation(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(\`/v1/kiosks/invitations/\${id}\`, {
+      method: 'DELETE',
+    });
+  }
+
   // Time off & Leave (M2)
   async listLeaveTypes(): Promise<LeaveType[]> {
     return this.request<LeaveType[]>('/v1/leave/types');
@@ -3971,11 +4090,13 @@ export class LibreHrApiClient {
     return this.request<LeaveBalanceSummary>(\`/v1/leave/balance\${qs}\`);
   }
 
-  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number }): Promise<LeaveRequest[]> {
+  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number; page?: number; pageSize?: number }): Promise<LeaveRequest[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.status) searchParams.set('status', params.status);
     if (params?.year) searchParams.set('year', String(params.year));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<LeaveRequest[]>(\`/v1/leave/requests\${qs ? '?' + qs : ''}\`);
   }
@@ -4662,12 +4783,12 @@ export class LibreHrApiClient {
   }
 
   // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
-  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<AuditLogListResponse> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<AuditLogListResponse>(\`/v1/audit?\${params}\`);
   }
 
-  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string } = {}): Promise<string> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<string>(\`/v1/audit/export?\${params}\`, undefined, true);
   }

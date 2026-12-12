@@ -16,6 +16,7 @@
     "./repositories/*": "./src/repositories/*.ts"
   },
   "dependencies": {
+    "@librehr/core": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "postgres": "^4.0.0"
   },

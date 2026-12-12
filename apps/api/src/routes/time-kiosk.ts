@@ -1,13 +1,11 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   KioskClockRequestSchema,
 } from "@librehr/contracts";
 import { hashKioskPin, verifyKioskPin } from "@librehr/core";
 import {
-  withTenant,
   TimeRepository,
   EmployeeRepository,
   AuditRepository,
@@ -23,6 +21,7 @@ import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import type { TimeChainSigner } from "@librehr/db";
 import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 function genericInvalid() {
   return createProblemDetails({
     status: 401,
@@ -36,7 +35,8 @@ function genericInvalid() {
  * TIM-010: shared-device kiosk clocking by identifier + PIN.
  *
  * The device session must hold `time.kiosk`. Attempts are rate limited per IP
- * and failed PINs lock out both the identifier and the IP. Responses do not
+ * and failed PINs lock out both the employee (or the unknown identifier)
+ * and the IP. Responses do not
  * reveal whether an identifier exists, and the employee's display name is
  * only returned after a successful PIN check.
  */
@@ -71,7 +71,7 @@ export function createTimeKioskRoutes(
   });
 
   const requireKioskPermission: MiddlewareHandler = async (c, next) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const scope = permissionScope(
       {
         userId: user.id,
@@ -99,13 +99,12 @@ export function createTimeKioskRoutes(
     requireKioskPermission,
     ipRateLimit,
     async (c) => {
-      const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+      const user = c.get("user");
       const { identifier, pin, eventType } = await parseJsonBody(
         c,
         KioskClockRequestSchema,
       );
 
-      const identifierKey = `id:${user.organizationId}:${identifier.trim().toLowerCase()}`;
       const ipKey = `ip:${user.organizationId}:${rateLimitAddress(clientIp(c, trustProxy))}`;
 
       // A fresh lock may be one a correct PIN in flight set and is about to
@@ -130,30 +129,39 @@ export function createTimeKioskRoutes(
 
       // Both limits are reserved atomically before the PIN is checked
       // (issues #35, #178), so whatever the concurrency across replicas, at
-      // most maxFailuresPerIdentifier PINs per identifier and
-      // maxFailuresPerIp PINs per IP are checked per window. The IP goes
-      // first so a locked IP cannot use up identifiers' attempts.
+      // most maxFailuresPerIdentifier PINs per employee and maxFailuresPerIp
+      // PINs per IP are checked per window. The IP goes first so a locked IP
+      // cannot use up employees' attempts.
       const ipReservation = await lockout.reserve(
         ipKey,
         kiosk.maxFailuresPerIp,
       );
       if (!ipReservation.allowed) return locked(ipReservation.lockedMs);
+
+      const found = await withUserTenant(sql, user, (tx) =>
+        employeeRepo.findByIdentifier(tx, identifier.trim()),
+      );
+      // The budget belongs to the employee, not to each way of typing them:
+      // keyed on the identifier, an employee with an id, a badge and an email
+      // had three budgets. An identifier that does not resolve keeps a budget
+      // of its own, with the same limit and the same refusal, so a 429 is not
+      // an existence oracle for a single identifier. (Sharing the budget does
+      // let a device session see that two identifiers lock together; that is
+      // inherent to counting per employee.)
+      const identifierKey = found
+        ? `emp:${user.organizationId}:${found.id}`
+        : `id:${user.organizationId}:${identifier.trim().toLowerCase()}`;
       const reservation = await lockout.reserve(
         identifierKey,
         kiosk.maxFailuresPerIdentifier,
       );
       if (!reservation.allowed) {
         // No PIN was checked: give the IP its attempt back, so one locked
-        // identifier cannot lock the whole kiosk.
+        // employee cannot lock the whole kiosk.
         await lockout.release(ipKey, kiosk.maxFailuresPerIp, ipReservation);
         return locked(reservation.lockedMs);
       }
 
-      const found = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        (tx) => employeeRepo.findByIdentifier(tx, identifier.trim()),
-      );
       const check = found?.pinHash
         ? await verifyKioskPin(pin, found.pinHash, found.pinSalt)
         : { valid: false, needsRehash: false };
@@ -165,7 +173,7 @@ export function createTimeKioskRoutes(
           "Content-Type": "application/problem+json",
         });
       }
-      // A correct PIN: clear the identifier's failures, and give back the
+      // A correct PIN: clear the employee's failures, and give back the
       // IP's attempt without clearing the site's other failures, so a shared
       // kiosk's clock-ins never use its failure budget. Done before the clock
       // event, so a later conflict or error does not leave it counted.
@@ -174,38 +182,34 @@ export function createTimeKioskRoutes(
 
       const upgradedHash = check.needsRehash ? await hashKioskPin(pin) : null;
 
-      const created = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          if (upgradedHash) {
-            await employeeRepo.upgradeKioskPinHash(tx, found.id, upgradedHash);
-          }
+      const created = await withUserTenant(sql, user, async (tx) => {
+        if (upgradedHash) {
+          await employeeRepo.upgradeKioskPinHash(tx, found.id, upgradedHash);
+        }
 
-          const event = await timeRepo.appendEvent(tx, options.sign, {
-            organizationId: user.organizationId,
+        const event = await timeRepo.appendEvent(tx, options.sign, {
+          organizationId: user.organizationId,
+          employeeId: found.id,
+          eventType,
+          source: "kiosk",
+          actorId: found.userId ?? user.id,
+        });
+
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "time.kiosk_clock",
+          resourceType: "time_event",
+          resourceId: event.id,
+          metadata: {
             employeeId: found.id,
             eventType,
             source: "kiosk",
-            actorId: found.userId ?? user.id,
-          });
+            pinUpgraded: Boolean(upgradedHash),
+          },
+        });
 
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "time.kiosk_clock",
-            resourceType: "time_event",
-            resourceId: event.id,
-            metadata: {
-              employeeId: found.id,
-              eventType,
-              source: "kiosk",
-              pinUpgraded: Boolean(upgradedHash),
-            },
-          });
-
-          return event;
-        },
-      );
+        return event;
+      });
 
       let newStatus: "clocked_in" | "on_break" | "clocked_out" = "clocked_out";
       if (eventType === "clock_in" || eventType === "break_end") {

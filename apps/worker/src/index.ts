@@ -2,6 +2,10 @@ import { PgBoss } from "pg-boss";
 import pino from "pino";
 import { loadWorkerEnv } from "./env.js";
 import { handleEmailSend } from "./queues/email.send.js";
+import {
+  dispatchNoticeEmails,
+  handleNoticeEmailDispatch,
+} from "./queues/notice-email.dispatch.js";
 import { handleLeaveAccrue } from "./queues/leave.accrue.js";
 import { handleTimeCloseDay } from "./queues/time.close-day.js";
 import { handleRetentionEnforce } from "./queues/retention.enforce.js";
@@ -17,9 +21,11 @@ import {
 import { createSmtpMailer } from "./lib/smtp-mailer.js";
 import { processBatch, type BatchJob } from "./lib/process-batch.js";
 import { createDatabaseClient } from "@librehr/db";
+import { assertRuntimeRole } from "@librehr/db/db-roles";
 import { SystemClock } from "@librehr/core";
 import { enqueue, type QueueName } from "./lib/enqueue.js";
 import { ensureQueues } from "./lib/queue-setup.js";
+import { QUEUE_WORK_OPTIONS } from "./lib/work-options.js";
 import { configureSchedule, dispatchDueJobs } from "./lib/scheduler.js";
 import {
   clearHeartbeatFile,
@@ -47,6 +53,22 @@ export async function startWorker(): Promise<void> {
     });
   }
 
+  // Handlers run as librehr_worker (NOBYPASSRLS, no UPDATE/DELETE on the
+  // append-only tables). Tenant access goes through withTenant and RLS.
+  const sql = createDatabaseClient(env.RUNTIME_DATABASE_URL);
+  // Before any queue is registered: the name check in loadWorkerEnv cannot
+  // see a superuser with another name, and such a role ignores RLS.
+  try {
+    await assertRuntimeRole(sql, {
+      variable: "WORKER_DATABASE_URL",
+      expectedRole: "librehr_worker",
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (env.NODE_ENV === "production") throw err;
+    logger.warn({ msg: `${message} Production refuses to start like this.` });
+  }
+
   // pg-boss alone uses the owner URL: it creates and migrates its schema.
   const boss = new PgBoss({
     connectionString: env.QUEUE_DATABASE_URL,
@@ -68,18 +90,17 @@ export async function startWorker(): Promise<void> {
   await ensureQueues(boss, logger);
 
   // perJobResults: every job in a batch is settled on its own, so one bad job cannot fail or
-  // block the rest of the batch.
+  // block the rest of the batch. Batch size and concurrency are explicit per queue
+  // (lib/work-options.ts); pg-boss would otherwise default both to 1.
   const register = (
     queue: QueueName,
     handler: (job: BatchJob<unknown>) => Promise<unknown>,
   ) =>
-    boss.work<unknown>(queue, { perJobResults: true }, (jobs) =>
-      processBatch(queue, jobs, handler, logger),
+    boss.work<unknown>(
+      queue,
+      { perJobResults: true, ...QUEUE_WORK_OPTIONS[queue] },
+      (jobs) => processBatch(queue, jobs, handler, logger),
     );
-
-  // Handlers run as librehr_worker (NOBYPASSRLS, no UPDATE/DELETE on the
-  // append-only tables). Tenant access goes through withTenant and RLS.
-  const sql = createDatabaseClient(env.RUNTIME_DATABASE_URL);
 
   await register("email.send", (job) => handleEmailSend(job, mailer));
   await register("leave.accrue", (job) =>
@@ -125,6 +146,17 @@ export async function startWorker(): Promise<void> {
       maxFileBytes: env.TIME_EXPORT.maxFileBytes,
       logger,
     }),
+  );
+  await register("notice.email.dispatch", (job) =>
+    handleNoticeEmailDispatch(job, () =>
+      dispatchNoticeEmails(sql, mailer, env.NOTICE_EMAIL_TTL_HOURS, logger),
+    ),
+  );
+  await boss.schedule(
+    "notice.email.dispatch",
+    "* * * * *",
+    {},
+    { tz: "UTC", singletonKey: "notice.email.dispatch", missed: "once" },
   );
   await register("time.export.dispatch", (job) =>
     handleTimeExportDispatch(job, {

@@ -185,6 +185,28 @@ describe("employee write authorization matrix", () => {
     ],
   });
 
+  // EMP-007 / AUTH-004: status changes only through /terminate, which keeps
+  // the break-glass guard, the access revocation and the specific audit
+  // entry. PATCH must refuse the field, not ignore it.
+  it.each(["terminated", "active", "on_leave"])(
+    "PATCH /v1/employees/:id refuses status=%s (400) and changes nothing",
+    async (status) => {
+      const id = ctx.a.report.employeeId;
+      const before = await auditRowsFor(id);
+      const res = await ctx.app.request(`/v1/employees/${id}`, {
+        method: "PATCH",
+        headers: as(ctx.a.admin, true),
+        body: JSON.stringify({ departmentId: ctx.ra.departmentId, status }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "VALIDATION_FAILED" });
+      const [row] = await ctx.db.sql<{ status: string }[]>`
+        SELECT status FROM employees WHERE id = ${id}`;
+      expect(row?.status).toBe("active");
+      expect(await auditRowsFor(id)).toBe(before);
+    },
+  );
+
   describeEndpoint(get, {
     method: "POST",
     route: "/v1/employees/:id/terminate",

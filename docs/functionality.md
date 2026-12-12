@@ -76,7 +76,12 @@ the README use fictional data and do not demonstrate a live integration.
   retry action; roster generation and swap failures are shown to the user.
 
 - **Kiosk** (`/kiosk`): Shared-device clock interface with identifier (id, badge or email, each an
-  exact match; an identifier matching more than one employee is refused) and PIN.
+  exact match; an identifier matching more than one employee is refused) and PIN. A dedicated
+  `kiosk` account (invited by an admin with an end date, no employee record) can open this screen
+  and register punches and nothing else; failed PIN attempts count per employee. In Settings →
+  Kiosk accounts, admins invite devices, change access dates, revoke access immediately, and
+  cancel pending invitations. Revocation signs the device out and invalidates pending invitations.
+  The organization’s maximum inspector access period also limits kiosk access dates (TIM-010).
 
 - **Documents** (`/documents`): Document list, upload, acknowledgement, templates and bulk payslip
   actions where permitted. Administrators can upload a replacement and retrieve prior versions from

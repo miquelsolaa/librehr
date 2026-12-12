@@ -346,6 +346,47 @@ describe("time.close-day (TIM-003)", () => {
     );
   });
 
+  it("reads events once per time zone, not once per employee", async () => {
+    const orgId = await newOrg();
+    const [canary] = await db.sql<{ id: string }[]>`
+      INSERT INTO locations (organization_id, name, city, timezone)
+      VALUES (${orgId}, 'Las Palmas', 'Las Palmas', 'Atlantic/Canary')
+      RETURNING id`;
+    const people = [
+      await addEmployee(orgId),
+      await addEmployee(orgId),
+      await addEmployee(orgId),
+      await addEmployee(orgId, { locationId: canary!.id }),
+    ];
+    for (const p of people) {
+      await punch(orgId, p.employeeId, "clock_in", "2026-11-02T08:00:00Z");
+    }
+    await punch(
+      orgId,
+      people[1]!.employeeId,
+      "clock_out",
+      "2026-11-02T16:00:00Z",
+    );
+
+    const reads = vi.spyOn(TimeRepository.prototype, "getEventsForPeriod");
+    try {
+      expect(await run(orgId).result).toMatchObject({
+        employeesChecked: 4,
+        open: 3,
+        notified: 3,
+        failed: 0,
+      });
+      // Madrid (three employees) and the Canaries (one): two queries.
+      expect(reads).toHaveBeenCalledTimes(2);
+    } finally {
+      reads.mockRestore();
+    }
+    expect(await notificationsOf(people[1]!.userId!)).toEqual([]);
+    for (const i of [0, 2, 3]) {
+      expect(await notificationsOf(people[i]!.userId!)).toHaveLength(1);
+    }
+  });
+
   it("leaves another organization untouched under RLS", async () => {
     const orgA = await newOrg();
     const orgB = await newOrg();
