@@ -8,7 +8,6 @@ import {
 } from "@librehr/contracts";
 import { calculateTimeBankBalance } from "@librehr/core";
 import {
-  withTenant,
   type AuditRepository,
   type EmployeeRepository,
   type TimeBankRepository,
@@ -22,6 +21,7 @@ import {
   resolvePolicyContext,
 } from "../policies/context.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export interface TimeBankRouteDeps {
   sql: Sql;
   timeBankRepo: TimeBankRepository;
@@ -36,52 +36,48 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
     const user = c.get("user");
     const { employeeId: requestedEmpId } = parseQuery(c, TimeBankQuerySchema);
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        let employeeId = requestedEmpId;
-        if (!employeeId) {
-          const current = await employeeRepo.findByUserId(tx, user.id);
-          if (!current) return "NO_EMPLOYEE";
-          employeeId = current.id;
-        }
+    const result = await withUserTenant(sql, user, async (tx) => {
+      let employeeId = requestedEmpId;
+      if (!employeeId) {
+        const current = await employeeRepo.findByUserId(tx, user.id);
+        if (!current) return "NO_EMPLOYEE";
+        employeeId = current.id;
+      }
 
-        const emp = await employeeRepo.findById(tx, employeeId);
-        if (!emp) return "NOT_FOUND";
+      const emp = await employeeRepo.findById(tx, employeeId);
+      if (!emp) return "NOT_FOUND";
 
-        // Check permission: employee can see self, manager can see reports, admin can see all
-        if (emp.userId !== user.id) {
-          const allowed = canOnEmployee(
-            await resolvePolicyContext(c, tx),
-            "time.record.read",
-            emp,
-          );
-          if (!allowed) return "FORBIDDEN";
-        }
-
-        const records = await timeBankRepo.getTimeBankRecords(tx, employeeId);
-        const summary = calculateTimeBankBalance(
-          records.map((r) => ({
-            type: r.type as
-              | "overtime_accrual"
-              | "compensatory_rest_taken"
-              | "manual_adjustment"
-              | "expired",
-            minutes: r.minutes,
-            referenceDate: r.referenceDate,
-          })),
+      // Check permission: employee can see self, manager can see reports, admin can see all
+      if (emp.userId !== user.id) {
+        const allowed = canOnEmployee(
+          await resolvePolicyContext(c, tx),
+          "time.record.read",
+          emp,
         );
+        if (!allowed) return "FORBIDDEN";
+      }
 
-        return {
-          ...summary,
-          records: records.map((r) => ({
-            ...r,
-            createdAt: r.createdAt.toISOString(),
-          })),
-        };
-      },
-    );
+      const records = await timeBankRepo.getTimeBankRecords(tx, employeeId);
+      const summary = calculateTimeBankBalance(
+        records.map((r) => ({
+          type: r.type as
+            | "overtime_accrual"
+            | "compensatory_rest_taken"
+            | "manual_adjustment"
+            | "expired",
+          minutes: r.minutes,
+          referenceDate: r.referenceDate,
+        })),
+      );
+
+      return {
+        ...summary,
+        records: records.map((r) => ({
+          ...r,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      };
+    });
 
     if (result === "NO_EMPLOYEE" || result === "NOT_FOUND") {
       const problem = createProblemDetails({
@@ -150,45 +146,41 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
       });
     }
 
-    const created = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // Managers may only credit their direct reports (never themselves).
-        await requireEmployeeInScope(
-          await resolvePolicyContext(c, tx),
-          "time.record.correct",
-          () => employeeRepo.findById(tx, parse.data.employeeId),
-          "EMPLOYEE_NOT_FOUND",
-        );
+    const created = await withUserTenant(sql, user, async (tx) => {
+      // Managers may only credit their direct reports (never themselves).
+      await requireEmployeeInScope(
+        await resolvePolicyContext(c, tx),
+        "time.record.correct",
+        () => employeeRepo.findById(tx, parse.data.employeeId),
+        "EMPLOYEE_NOT_FOUND",
+      );
 
-        const record = await timeBankRepo.createTimeBankRecord(tx, {
+      const record = await timeBankRepo.createTimeBankRecord(tx, {
+        employeeId: parse.data.employeeId,
+        type: parse.data.type,
+        minutes: parse.data.minutes,
+        referenceDate: parse.data.referenceDate,
+        notes: parse.data.notes,
+        actorId: user.id,
+      });
+
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "time.time_bank_entry",
+        resourceType: "time_bank_record",
+        resourceId: record.id,
+        metadata: {
           employeeId: parse.data.employeeId,
           type: parse.data.type,
           minutes: parse.data.minutes,
-          referenceDate: parse.data.referenceDate,
-          notes: parse.data.notes,
-          actorId: user.id,
-        });
+        },
+      });
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "time.time_bank_entry",
-          resourceType: "time_bank_record",
-          resourceId: record.id,
-          metadata: {
-            employeeId: parse.data.employeeId,
-            type: parse.data.type,
-            minutes: parse.data.minutes,
-          },
-        });
-
-        return {
-          ...record,
-          createdAt: record.createdAt.toISOString(),
-        };
-      },
-    );
+      return {
+        ...record,
+        createdAt: record.createdAt.toISOString(),
+      };
+    });
 
     return c.json(created, 201);
   });

@@ -29,6 +29,7 @@ import {
 import { can } from "../policies/can.js";
 import { assertUploadClean } from "../lib/document-scan.js";
 import { serializeDocument, type DocumentRouteDeps } from "./documents-deps.js";
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerDocumentUploadRoute(
   router: Hono,
   deps: DocumentRouteDeps,
@@ -84,10 +85,8 @@ export function registerDocumentUploadRoute(
     // A replay of a key this uploader already used returns the document it
     // created: no second file, audit entry or notice.
     if (idem.key !== null) {
-      const prior = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        (tx) => docRepo.findByIdempotencyKey(tx, user.id, idem.key!),
+      const prior = await withUserTenant(sql, user, (tx) =>
+        docRepo.findByIdempotencyKey(tx, user.id, idem.key!),
       );
       if (prior) return c.json(serializeDocument(prior), 200);
     }

@@ -7,7 +7,7 @@ import {
   DecideShiftSwapRequestSchema,
   ListShiftSwapsQuerySchema,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import {
   ConflictError,
   ForbiddenError,
@@ -31,36 +31,33 @@ import {
 } from "../policies/context.js";
 import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
   const { sql, shiftRepo, employeeRepo, auditRepo } = deps;
   // 8. GET /shifts/swaps - List shift swap requests
   router.get("/shifts/swaps", requireAuth, async (c) => {
     const user = c.get("user");
     const { status } = parseQuery(c, ListShiftSwapsQuerySchema);
-    const swaps = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // A swap is visible when either side is within the caller's scope.
-        const filter = scopedEmployeeFilter(
-          await resolvePolicyContext(c, tx),
-          "time.record.read",
-        );
-        const filterObj: {
-          status?: string | undefined;
-          employeeId?: string | undefined;
-        } = {};
-        if (status) filterObj.status = status;
-        if (filter.employeeId) filterObj.employeeId = filter.employeeId;
+    const swaps = await withUserTenant(sql, user, async (tx) => {
+      // A swap is visible when either side is within the caller's scope.
+      const filter = scopedEmployeeFilter(
+        await resolvePolicyContext(c, tx),
+        "time.record.read",
+      );
+      const filterObj: {
+        status?: string | undefined;
+        employeeId?: string | undefined;
+      } = {};
+      if (status) filterObj.status = status;
+      if (filter.employeeId) filterObj.employeeId = filter.employeeId;
 
-        const rows = await shiftRepo.getShiftSwaps(tx, filterObj);
-        return rows.filter(
-          (s) =>
-            inEmployeeFilter(filter, s.requesterId) ||
-            inEmployeeFilter(filter, s.targetEmployeeId),
-        );
-      },
-    );
+      const rows = await shiftRepo.getShiftSwaps(tx, filterObj);
+      return rows.filter(
+        (s) =>
+          inEmployeeFilter(filter, s.requesterId) ||
+          inEmployeeFilter(filter, s.targetEmployeeId),
+      );
+    });
     return c.json(swaps);
   });
 
@@ -74,30 +71,26 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
     }
     const data = await parseJsonBody(c, CreateShiftSwapRequestSchema);
 
-    const swap = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const currentEmp = await employeeRepo.findByUserId(tx, user.id);
-        if (!currentEmp) {
-          throw new ValidationError({
-            detail: "User is not linked to an employee profile",
-            code: "NO_EMPLOYEE_PROFILE",
-          });
-        }
-        if (!(await employeeRepo.findById(tx, data.targetEmployeeId))) {
-          throw new NotFoundError({ detail: "Employee not found" });
-        }
-
-        return shiftRepo.createShiftSwap(tx, {
-          requesterId: currentEmp.id,
-          targetEmployeeId: data.targetEmployeeId,
-          requesterDate: data.requesterDate,
-          targetDate: data.targetDate,
-          reason: data.reason,
+    const swap = await withUserTenant(sql, user, async (tx) => {
+      const currentEmp = await employeeRepo.findByUserId(tx, user.id);
+      if (!currentEmp) {
+        throw new ValidationError({
+          detail: "User is not linked to an employee profile",
+          code: "NO_EMPLOYEE_PROFILE",
         });
-      },
-    );
+      }
+      if (!(await employeeRepo.findById(tx, data.targetEmployeeId))) {
+        throw new NotFoundError({ detail: "Employee not found" });
+      }
+
+      return shiftRepo.createShiftSwap(tx, {
+        requesterId: currentEmp.id,
+        targetEmployeeId: data.targetEmployeeId,
+        requesterDate: data.requesterDate,
+        targetDate: data.targetDate,
+        reason: data.reason,
+      });
+    });
 
     return c.json(swap, 201);
   });
@@ -123,59 +116,55 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
     });
     const data = await parseJsonBody(c, DecideShiftSwapRequestSchema);
 
-    const updated = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const swap = await shiftRepo.findShiftSwapById(tx, id);
-        if (!swap) return null;
-        // Both rosters change, so both employees must be the decider's
-        // reports (and a manager cannot decide their own swap).
-        const ctx = await resolvePolicyContext(c, tx);
-        // Nobody decides a swap of their own roster, admins included: both
-        // the requester and the target are parties to it.
-        for (const partyId of [swap.requesterId, swap.targetEmployeeId]) {
-          const party = await employeeRepo.findById(tx, partyId);
-          if (party) {
-            assertNotSelfApproval(ctx, {
-              employeeId: party.id,
-              userId: party.userId,
-            });
-          }
-        }
-        await requireEmployeesInScope(
-          ctx,
-          ROSTER_PERMISSION,
-          [swap.requesterId, swap.targetEmployeeId],
-          (ids) => employeeRepo.findScopeByIds(tx, ids),
-        );
-        // Decided once: lock the row and re-read its status under the lock,
-        // so a second approval cannot swap the roster back.
-        if ((await shiftRepo.lockShiftSwapForDecision(tx, id)) !== "pending") {
-          throw new ConflictError({
-            code: "ALREADY_DECIDED",
-            detail: "This request has already been decided",
+    const updated = await withUserTenant(sql, user, async (tx) => {
+      const swap = await shiftRepo.findShiftSwapById(tx, id);
+      if (!swap) return null;
+      // Both rosters change, so both employees must be the decider's
+      // reports (and a manager cannot decide their own swap).
+      const ctx = await resolvePolicyContext(c, tx);
+      // Nobody decides a swap of their own roster, admins included: both
+      // the requester and the target are parties to it.
+      for (const partyId of [swap.requesterId, swap.targetEmployeeId]) {
+        const party = await employeeRepo.findById(tx, partyId);
+        if (party) {
+          assertNotSelfApproval(ctx, {
+            employeeId: party.id,
+            userId: party.userId,
           });
         }
-        const decided = await shiftRepo.decideShiftSwap(tx, id, {
-          status: data.status,
-          approverId: ctx.employeeId ?? user.id,
+      }
+      await requireEmployeesInScope(
+        ctx,
+        ROSTER_PERMISSION,
+        [swap.requesterId, swap.targetEmployeeId],
+        (ids) => employeeRepo.findScopeByIds(tx, ids),
+      );
+      // Decided once: lock the row and re-read its status under the lock,
+      // so a second approval cannot swap the roster back.
+      if ((await shiftRepo.lockShiftSwapForDecision(tx, id)) !== "pending") {
+        throw new ConflictError({
+          code: "ALREADY_DECIDED",
+          detail: "This request has already been decided",
         });
-        // Ids only: the reason is free text and may be sensitive.
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: `shift.swap.${data.status}`,
-          resourceType: "shift_swap",
-          resourceId: id,
-          metadata: {
-            decision: data.status,
-            requesterId: swap.requesterId,
-            targetEmployeeId: swap.targetEmployeeId,
-          },
-        });
-        return decided;
-      },
-    );
+      }
+      const decided = await shiftRepo.decideShiftSwap(tx, id, {
+        status: data.status,
+        approverId: ctx.employeeId ?? user.id,
+      });
+      // Ids only: the reason is free text and may be sensitive.
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: `shift.swap.${data.status}`,
+        resourceType: "shift_swap",
+        resourceId: id,
+        metadata: {
+          decision: data.status,
+          requesterId: swap.requesterId,
+          targetEmployeeId: swap.targetEmployeeId,
+        },
+      });
+      return decided;
+    });
 
     if (!updated) {
       const problem = createProblemDetails({

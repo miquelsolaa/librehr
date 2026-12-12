@@ -6,7 +6,6 @@ import {
   ListDocumentsQuerySchema,
 } from "@librehr/contracts";
 import {
-  withTenant,
   DocumentRepository,
   EmployeeRepository,
   OrganizationRepository,
@@ -36,6 +35,7 @@ import {
 } from "./documents-template-routes.js";
 import { registerTemplateRenderRoute } from "./documents-template-render-route.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export type { DocumentRouteOptions } from "./documents-deps.js";
 export function createDocumentRoutes(
   sql: Sql,
@@ -79,37 +79,33 @@ export function createDocumentRoutes(
       ListDocumentsQuerySchema,
     );
 
-    const docs = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const ctx = await resolvePolicyContext(c, tx);
+    const docs = await withUserTenant(sql, user, async (tx) => {
+      const ctx = await resolvePolicyContext(c, tx);
 
-        // DOC-003: asking for someone else's folder needs organization scope.
-        const orgWide =
-          permissionScope(ctx, "document.read") === "organization" ||
-          permissionScope(ctx, "document.write") === "organization";
-        if (employeeId && !orgWide && employeeId !== ctx.employeeId) {
-          return "FORBIDDEN";
-        }
+      // DOC-003: asking for someone else's folder needs organization scope.
+      const orgWide =
+        permissionScope(ctx, "document.read") === "organization" ||
+        permissionScope(ctx, "document.write") === "organization";
+      if (employeeId && !orgWide && employeeId !== ctx.employeeId) {
+        return "FORBIDDEN";
+      }
 
-        // Without organization scope, the personal folder is always your own.
-        const folder = orgWide ? employeeId : ctx.employeeId;
-        if (!orgWide && !folder && !isCompanyWide) return [];
+      // Without organization scope, the personal folder is always your own.
+      const folder = orgWide ? employeeId : ctx.employeeId;
+      if (!orgWide && !folder && !isCompanyWide) return [];
 
-        const results = await docRepo.list(tx, {
-          employeeId: isCompanyWide ? undefined : folder,
-          category,
-          isCompanyWide,
-          // DOC-003 in the query, so documents the caller may not see are
-          // never loaded.
-          visibility: documentListVisibility(ctx),
-        });
+      const results = await docRepo.list(tx, {
+        employeeId: isCompanyWide ? undefined : folder,
+        category,
+        isCompanyWide,
+        // DOC-003 in the query, so documents the caller may not see are
+        // never loaded.
+        visibility: documentListVisibility(ctx),
+      });
 
-        // The policy stays the authority: the query filter only narrows.
-        return results.filter((doc) => canListDocument(ctx, doc));
-      },
-    );
+      // The policy stays the authority: the query filter only narrows.
+      return results.filter((doc) => canListDocument(ctx, doc));
+    });
 
     if (docs === "FORBIDDEN") {
       return c.json(
@@ -166,29 +162,25 @@ export function createDocumentRoutes(
       );
     }
 
-    const deleted = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // DOC-001: soft delete. Rows, versions and stored files are kept for
-        // the retention job (ADM-005); a deleted or unknown id is a 404.
-        const existing = await docRepo.findById(tx, id);
-        if (!existing) return false;
-        if (!(await docRepo.softDelete(tx, id))) return false;
+    const deleted = await withUserTenant(sql, user, async (tx) => {
+      // DOC-001: soft delete. Rows, versions and stored files are kept for
+      // the retention job (ADM-005); a deleted or unknown id is a 404.
+      const existing = await docRepo.findById(tx, id);
+      if (!existing) return false;
+      if (!(await docRepo.softDelete(tx, id))) return false;
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "document.delete",
-          resourceType: "document",
-          resourceId: id,
-          metadata: {
-            employeeId: existing.employeeId,
-            category: existing.category,
-          },
-        });
-        return true;
-      },
-    );
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "document.delete",
+        resourceType: "document",
+        resourceId: id,
+        metadata: {
+          employeeId: existing.employeeId,
+          category: existing.category,
+        },
+      });
+      return true;
+    });
 
     if (!deleted) {
       return c.json(

@@ -30,6 +30,7 @@ import type { StoragePort } from "../ports/storage.js";
 import type { DocumentRouteOptions } from "./documents.js";
 import { createDocumentRateLimiters } from "./document-rate-limits.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const notFound = () => new NotFoundError({ detail: "Document not found" });
 
 function userOf(c: Context): AuthUser {
@@ -182,14 +183,10 @@ export function createDocumentVersionRoutes(
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
     });
-    const versions = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await documentWithHistory(c, tx, id);
-        return versionRepo.listVersions(tx, id);
-      },
-    );
+    const versions = await withUserTenant(sql, user, async (tx) => {
+      await documentWithHistory(c, tx, id);
+      return versionRepo.listVersions(tx, id);
+    });
     c.header("Cache-Control", "no-store");
     return c.json(
       versions.map((v) => ({ ...v, createdAt: v.createdAt.toISOString() })),
@@ -206,28 +203,24 @@ export function createDocumentVersionRoutes(
         DocumentVersionParamsSchema,
         { detail: "Document not found" },
       );
-      const version = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          const doc = await documentWithHistory(c, tx, id);
-          const found = await versionRepo.findVersion(tx, id, versionNumber);
-          if (!found) throw notFound();
-          // ADM-002: every document access is audited, with ids only.
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "document.download",
-            resourceType: "document",
-            resourceId: id,
-            metadata: {
-              employeeId: doc.employeeId,
-              category: doc.category,
-              versionNumber,
-            },
-          });
-          return found;
-        },
-      );
+      const version = await withUserTenant(sql, user, async (tx) => {
+        const doc = await documentWithHistory(c, tx, id);
+        const found = await versionRepo.findVersion(tx, id, versionNumber);
+        if (!found) throw notFound();
+        // ADM-002: every document access is audited, with ids only.
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "document.download",
+          resourceType: "document",
+          resourceId: id,
+          metadata: {
+            employeeId: doc.employeeId,
+            category: doc.category,
+            versionNumber,
+          },
+        });
+        return found;
+      });
 
       const encrypted = await storagePort.get(version.storageKey);
       if (!encrypted) {

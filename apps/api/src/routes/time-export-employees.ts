@@ -4,7 +4,7 @@ import {
   type ExportEmployeesResponse,
   ExportEmployeesQuerySchema,
 } from "@librehr/contracts";
-import { withTenant, AuditRepository, EmployeeRepository } from "@librehr/db";
+import { AuditRepository, EmployeeRepository } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
@@ -18,6 +18,7 @@ import { exportEmployeeName } from "@librehr/time-export";
  * Default picker rate limit, per user and client address. More generous than
  * the export's: the page reloads the list on every date change.
  */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const DEFAULT_RATE_LIMIT = { windowMs: 60_000, max: 60 };
 
 /** Picker order: Spanish collation, case and accent insensitive. */
@@ -60,9 +61,9 @@ export function createTimeExportEmployeesRoutes(
     const user = currentUser(c);
     const { startDate, endDate } = parseQuery(c, ExportEmployeesQuerySchema);
 
-    const body = await withTenant(
+    const body = await withUserTenant(
       sql,
-      { organizationId: user.organizationId, userId: user.id },
+      user,
       async (tx): Promise<ExportEmployeesResponse> => {
         const ctx = await resolvePolicyContext(c, tx);
         const scope = permissionScope(ctx, "time.record.read");

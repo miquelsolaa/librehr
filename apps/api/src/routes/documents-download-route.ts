@@ -1,11 +1,12 @@
 // GET /documents/:id/download: split from documents.ts to keep files small.
 import type { Hono } from "hono";
 import { createProblemDetails } from "@librehr/contracts";
-import { withTenant, decryptEnvelope } from "@librehr/db";
+import { decryptEnvelope } from "@librehr/db";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { resolvePolicyContext } from "../policies/context.js";
 import { canReadDocument } from "../policies/documents.js";
 import type { DocumentRouteDeps } from "./documents-deps.js";
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerDocumentDownloadRoute(
   router: Hono,
   deps: DocumentRouteDeps,
@@ -18,34 +19,30 @@ export function registerDocumentDownloadRoute(
       detail: "Document not found",
     });
 
-    const doc = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const found = await docRepo.findById(tx, id);
-        if (!found) return null;
+    const doc = await withUserTenant(sql, user, async (tx) => {
+      const found = await docRepo.findById(tx, id);
+      if (!found) return null;
 
-        // DOC-003: payslips, personal folders and audiences.
-        if (!canReadDocument(await resolvePolicyContext(c, tx), found)) {
-          return "FORBIDDEN";
-        }
+      // DOC-003: payslips, personal folders and audiences.
+      if (!canReadDocument(await resolvePolicyContext(c, tx), found)) {
+        return "FORBIDDEN";
+      }
 
-        // ADM-002: every document access is audited, with ids only.
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "document.download",
-          resourceType: "document",
-          resourceId: found.id,
-          metadata: {
-            employeeId: found.employeeId,
-            category: found.category,
-            versionNumber: found.latestVersionNumber,
-          },
-        });
+      // ADM-002: every document access is audited, with ids only.
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "document.download",
+        resourceType: "document",
+        resourceId: found.id,
+        metadata: {
+          employeeId: found.employeeId,
+          category: found.category,
+          versionNumber: found.latestVersionNumber,
+        },
+      });
 
-        return found;
-      },
-    );
+      return found;
+    });
 
     if (doc === "FORBIDDEN") {
       return c.json(

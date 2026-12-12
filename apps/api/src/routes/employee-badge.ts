@@ -4,7 +4,7 @@ import {
   type EmployeeBadgeResponse,
   SetEmployeeBadgeSchema,
 } from "@librehr/contracts";
-import { AuditRepository, EmployeeRepository, withTenant } from "@librehr/db";
+import { AuditRepository, EmployeeRepository } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
 import {
   requireEmployeeInScope,
@@ -14,6 +14,7 @@ import { ConflictError } from "../errors/index.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { mapPgErrors, PG_UNIQUE_VIOLATION } from "../lib/pg-errors.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const employees = new EmployeeRepository();
 const audit = new AuditRepository();
 
@@ -42,30 +43,26 @@ export function createEmployeeBadgeRoutes(sql: Sql) {
     const user = c.get("user");
     return mapPgErrors(
       () =>
-        withTenant(
-          sql,
-          { organizationId: user.organizationId, userId: user.id },
-          async (tx) => {
-            await requireEmployeeInScope(
-              await resolvePolicyContext(c, tx),
-              "employee.write",
-              async () => (await employees.findScopeByIds(tx, [id]))[0] ?? null,
-            );
-            // The unique index (migration 0050) is the last guard
-            // against a concurrent assignment; this check gives the 409 first.
-            if (badgeId && (await employees.isKioskBadgeTaken(tx, badgeId, id)))
-              throw badgeTaken();
-            await employees.setKioskBadge(tx, id, badgeId);
-            await audit.log(tx, {
-              actorId: user.id,
-              action: "employee.kiosk_badge_updated",
-              resourceType: "employee",
-              resourceId: id,
-              metadata: { cleared: badgeId === null },
-            });
-            return { badgeId };
-          },
-        ),
+        withUserTenant(sql, user, async (tx) => {
+          await requireEmployeeInScope(
+            await resolvePolicyContext(c, tx),
+            "employee.write",
+            async () => (await employees.findScopeByIds(tx, [id]))[0] ?? null,
+          );
+          // The unique index (migration 0050) is the last guard
+          // against a concurrent assignment; this check gives the 409 first.
+          if (badgeId && (await employees.isKioskBadgeTaken(tx, badgeId, id)))
+            throw badgeTaken();
+          await employees.setKioskBadge(tx, id, badgeId);
+          await audit.log(tx, {
+            actorId: user.id,
+            action: "employee.kiosk_badge_updated",
+            resourceType: "employee",
+            resourceId: id,
+            metadata: { cleared: badgeId === null },
+          });
+          return { badgeId };
+        }),
       { [PG_UNIQUE_VIOLATION]: badgeTaken },
     );
   };

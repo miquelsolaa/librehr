@@ -4,10 +4,11 @@ import {
   createProblemDetails,
   ListNotificationsQuerySchema,
 } from "@librehr/contracts";
-import { withTenant, NotificationRepository } from "@librehr/db";
+import { NotificationRepository } from "@librehr/db";
 import { IdParamSchema, parseParams, parseQuery } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createNotificationRoutes(sql: Sql) {
   const router = new Hono();
   const notificationRepo = new NotificationRepository();
@@ -17,13 +18,9 @@ export function createNotificationRoutes(sql: Sql) {
     const user = c.get("user");
     const { limit } = parseQuery(c, ListNotificationsQuerySchema);
 
-    const data = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return notificationRepo.getForUser(tx, user.id, limit);
-      },
-    );
+    const data = await withUserTenant(sql, user, async (tx) => {
+      return notificationRepo.getForUser(tx, user.id, limit);
+    });
 
     return c.json({
       items: data.items.map((n) => ({
@@ -48,13 +45,9 @@ export function createNotificationRoutes(sql: Sql) {
     });
 
     // Only the recipient can mark a notification; anyone else's id is a 404.
-    const updated = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return notificationRepo.markAsRead(tx, notificationId, user.id);
-      },
-    );
+    const updated = await withUserTenant(sql, user, async (tx) => {
+      return notificationRepo.markAsRead(tx, notificationId, user.id);
+    });
 
     if (!updated) {
       const problem = createProblemDetails({
@@ -75,13 +68,9 @@ export function createNotificationRoutes(sql: Sql) {
   router.post("/notifications/read-all", requireAuth, async (c) => {
     const user = c.get("user");
 
-    const count = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return notificationRepo.markAllAsRead(tx, user.id);
-      },
-    );
+    const count = await withUserTenant(sql, user, async (tx) => {
+      return notificationRepo.markAllAsRead(tx, user.id);
+    });
 
     return c.json({ success: true, count });
   });

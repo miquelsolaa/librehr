@@ -13,7 +13,7 @@ import {
   generateIcsCalendar,
   resolveLocationHolidays,
 } from "@librehr/core";
-import { withTenant, HolidayRepository, LeaveRepository } from "@librehr/db";
+import { HolidayRepository, LeaveRepository } from "@librehr/db";
 import { businessToday } from "../lib/business-date.js";
 import { requireLocationInTenant } from "../lib/tenant-refs.js";
 import {
@@ -27,6 +27,7 @@ import { canSeeLeaveType } from "../policies/calendar-visibility.js";
 import { can, permissionScope, roleContext } from "../policies/can.js";
 import { ForbiddenError, ValidationError } from "../errors/index.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const canConfigureOrg = (user: AuthUser) =>
   can(
     { userId: user.id, organizationId: user.organizationId, role: user.role },
@@ -80,21 +81,17 @@ export function createCalendarRoutes(sql: Sql) {
     const query = parseQuery(c, ListHolidaysQuerySchema);
     const locationId = query.locationId;
 
-    const holidays = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // LEA-003: a read has no side effects. A foreign or unknown location
-        // gets a 404, and a missing calendar reads as no holidays (the JOIN
-        // returns nothing); calendars are only created by org.write paths.
-        await requireLocationInTenant(tx, locationId);
-        // The current year of the location's calendar, not of the server.
-        const year =
-          query.year ??
-          Number((await businessToday(c, tx, locationId)).slice(0, 4));
-        return holidayRepo.getHolidaysForLocation(tx, locationId, year);
-      },
-    );
+    const holidays = await withUserTenant(sql, user, async (tx) => {
+      // LEA-003: a read has no side effects. A foreign or unknown location
+      // gets a 404, and a missing calendar reads as no holidays (the JOIN
+      // returns nothing); calendars are only created by org.write paths.
+      await requireLocationInTenant(tx, locationId);
+      // The current year of the location's calendar, not of the server.
+      const year =
+        query.year ??
+        Number((await businessToday(c, tx, locationId)).slice(0, 4));
+      return holidayRepo.getHolidaysForLocation(tx, locationId, year);
+    });
 
     return c.json(
       holidays.map((h) => ({
@@ -126,24 +123,20 @@ export function createCalendarRoutes(sql: Sql) {
     const { locationId, date, name, scope } = data;
     const year = data.year ?? parseInt(date.slice(0, 4), 10);
 
-    const holiday = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireLocationInTenant(tx, locationId);
-        const calendarId = await holidayRepo.ensureCalendarForLocation(
-          tx,
-          locationId,
-          year,
-        );
-        return holidayRepo.createHoliday(tx, {
-          calendarId,
-          date,
-          name,
-          scope,
-        });
-      },
-    );
+    const holiday = await withUserTenant(sql, user, async (tx) => {
+      await requireLocationInTenant(tx, locationId);
+      const calendarId = await holidayRepo.ensureCalendarForLocation(
+        tx,
+        locationId,
+        year,
+      );
+      return holidayRepo.createHoliday(tx, {
+        calendarId,
+        date,
+        name,
+        scope,
+      });
+    });
 
     return c.json(
       {
@@ -176,13 +169,9 @@ export function createCalendarRoutes(sql: Sql) {
       detail: "Holiday not found",
       code: "HOLIDAY_NOT_FOUND",
     });
-    const success = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        return holidayRepo.deleteHoliday(tx, id);
-      },
-    );
+    const success = await withUserTenant(sql, user, async (tx) => {
+      return holidayRepo.deleteHoliday(tx, id);
+    });
 
     if (!success) {
       const problem = createProblemDetails({
@@ -218,34 +207,30 @@ export function createCalendarRoutes(sql: Sql) {
     const data = await parseJsonBody(c, SeedStatutoryHolidaysRequestSchema);
     const { locationId, year } = data;
 
-    const holidays = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // A foreign or unknown location gets a 404 and no calendar is
-        // seeded for it (it used to fall back to CT/Barcelona).
-        const loc = await requireLocationInTenant(tx, locationId);
-        const region = data.region ?? loc.region;
-        const city = data.city ?? loc.city;
+    const holidays = await withUserTenant(sql, user, async (tx) => {
+      // A foreign or unknown location gets a 404 and no calendar is
+      // seeded for it (it used to fall back to CT/Barcelona).
+      const loc = await requireLocationInTenant(tx, locationId);
+      const region = data.region ?? loc.region;
+      const city = data.city ?? loc.city;
 
-        const statutory = resolveLocationHolidays({
-          year,
-          region,
-          city,
-        });
+      const statutory = resolveLocationHolidays({
+        year,
+        region,
+        city,
+      });
 
-        return holidayRepo.seedStatutoryHolidays(
-          tx,
-          locationId,
-          year,
-          statutory.map((h) => ({
-            date: h.date,
-            name: h.name,
-            scope: h.scope,
-          })),
-        );
-      },
-    );
+      return holidayRepo.seedStatutoryHolidays(
+        tx,
+        locationId,
+        year,
+        statutory.map((h) => ({
+          date: h.date,
+          name: h.name,
+          scope: h.scope,
+        })),
+      );
+    });
 
     return c.json(
       holidays.map((h) => ({
@@ -265,24 +250,20 @@ export function createCalendarRoutes(sql: Sql) {
     const query = parseQuery(c, TeamAbsencesQuerySchema);
     const departmentId = query.departmentId;
 
-    const absences = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const startDate = query.startDate ?? (await businessToday(c, tx));
-        const endDate = query.endDate ?? addDays(startDate, 30);
-        assertAbsenceRange(startDate, endDate);
-        // ORG-007: filters also match memberships overlapping the absence,
-        // so a person shows under every department or group they belong to.
-        return leaveRepo.getTeamAbsences(tx, {
-          startDate,
-          endDate,
-          departmentId,
-          includeSecondary: true,
-          groupId: query.groupId,
-        });
-      },
-    );
+    const absences = await withUserTenant(sql, user, async (tx) => {
+      const startDate = query.startDate ?? (await businessToday(c, tx));
+      const endDate = query.endDate ?? addDays(startDate, 30);
+      assertAbsenceRange(startDate, endDate);
+      // ORG-007: filters also match memberships overlapping the absence,
+      // so a person shows under every department or group they belong to.
+      return leaveRepo.getTeamAbsences(tx, {
+        startDate,
+        endDate,
+        departmentId,
+        includeSecondary: true,
+        groupId: query.groupId,
+      });
+    });
 
     return c.json(
       absences.map((a) => ({
@@ -307,28 +288,24 @@ export function createCalendarRoutes(sql: Sql) {
     const user = c.get("user");
     assertReadsAbsenceCalendar(user);
 
-    const icsContent = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const today = await businessToday(c, tx);
-        const startDate = addDays(today, -30);
-        const endDate = addDays(today, 90);
-        const absences = await leaveRepo.getTeamAbsences(tx, {
-          startDate,
-          endDate,
-        });
+    const icsContent = await withUserTenant(sql, user, async (tx) => {
+      const today = await businessToday(c, tx);
+      const startDate = addDays(today, -30);
+      const endDate = addDays(today, 90);
+      const absences = await leaveRepo.getTeamAbsences(tx, {
+        startDate,
+        endDate,
+      });
 
-        const events = absences.map((a) => ({
-          uid: `absence-${a.requestId}`,
-          summary: `${a.employeeName} - ${canSeeLeaveType(user, a) ? a.leaveTypeName : "Away"}`,
-          startDateStr: a.startDate,
-          endDateStr: a.endDate,
-        }));
+      const events = absences.map((a) => ({
+        uid: `absence-${a.requestId}`,
+        summary: `${a.employeeName} - ${canSeeLeaveType(user, a) ? a.leaveTypeName : "Away"}`,
+        startDateStr: a.startDate,
+        endDateStr: a.endDate,
+      }));
 
-        return generateIcsCalendar("LibreHR Calendar Feed", events);
-      },
-    );
+      return generateIcsCalendar("LibreHR Calendar Feed", events);
+    });
 
     return new Response(icsContent, {
       status: 200,

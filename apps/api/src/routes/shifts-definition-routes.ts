@@ -6,13 +6,14 @@ import {
   CreateShiftTemplateRequestSchema,
   CreateShiftPatternRequestSchema,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { requireShiftTemplatesInTenant } from "../lib/tenant-refs.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can, roleContext } from "../policies/can.js";
 import { requireShiftDefinitionAccess } from "./shifts-deps.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerShiftDefinitionRoutes(
   router: Hono,
   deps: ShiftRouteDeps,
@@ -22,10 +23,8 @@ export function registerShiftDefinitionRoutes(
   router.get("/shifts/templates", requireAuth, async (c) => {
     const user = c.get("user");
     requireShiftDefinitionAccess(user);
-    const templates = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => shiftRepo.getShiftTemplates(tx),
+    const templates = await withUserTenant(sql, user, async (tx) =>
+      shiftRepo.getShiftTemplates(tx),
     );
     return c.json(templates);
   });
@@ -47,10 +46,8 @@ export function registerShiftDefinitionRoutes(
 
     const data = await parseJsonBody(c, CreateShiftTemplateRequestSchema);
 
-    const template = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => shiftRepo.createShiftTemplate(tx, data),
+    const template = await withUserTenant(sql, user, async (tx) =>
+      shiftRepo.createShiftTemplate(tx, data),
     );
     return c.json(template, 201);
   });
@@ -59,18 +56,14 @@ export function registerShiftDefinitionRoutes(
   router.get("/shifts/patterns", requireAuth, async (c) => {
     const user = c.get("user");
     requireShiftDefinitionAccess(user);
-    const patterns = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const list = await shiftRepo.getShiftPatterns(tx);
-        const steps = await shiftRepo.listShiftPatternSteps(tx);
-        return list.map((p) => ({
-          ...p,
-          steps: steps.filter((s) => s.patternId === p.id),
-        }));
-      },
-    );
+    const patterns = await withUserTenant(sql, user, async (tx) => {
+      const list = await shiftRepo.getShiftPatterns(tx);
+      const steps = await shiftRepo.listShiftPatternSteps(tx);
+      return list.map((p) => ({
+        ...p,
+        steps: steps.filter((s) => s.patternId === p.id),
+      }));
+    });
     return c.json(patterns);
   });
 
@@ -91,28 +84,24 @@ export function registerShiftDefinitionRoutes(
 
     const data = await parseJsonBody(c, CreateShiftPatternRequestSchema);
 
-    const pattern = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireShiftTemplatesInTenant(
-          tx,
-          data.steps.flatMap((s) =>
-            s.shiftTemplateId ? [s.shiftTemplateId] : [],
-          ),
-        );
-        return shiftRepo.createShiftPattern(tx, {
-          name: data.name,
-          cycleDays: data.cycleDays,
-          description: data.description,
-          steps: data.steps.map((s) => ({
-            stepOrder: s.stepOrder,
-            shiftTemplateId: s.shiftTemplateId ?? null,
-            isRest: s.isRest,
-          })),
-        });
-      },
-    );
+    const pattern = await withUserTenant(sql, user, async (tx) => {
+      await requireShiftTemplatesInTenant(
+        tx,
+        data.steps.flatMap((s) =>
+          s.shiftTemplateId ? [s.shiftTemplateId] : [],
+        ),
+      );
+      return shiftRepo.createShiftPattern(tx, {
+        name: data.name,
+        cycleDays: data.cycleDays,
+        description: data.description,
+        steps: data.steps.map((s) => ({
+          stepOrder: s.stepOrder,
+          shiftTemplateId: s.shiftTemplateId ?? null,
+          isRest: s.isRest,
+        })),
+      });
+    });
     return c.json(pattern, 201);
   });
 }

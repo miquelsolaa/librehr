@@ -1,15 +1,11 @@
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import type { Sql } from "postgres";
-import {
-  withTenant,
-  SsoRepository,
-  AuditRepository,
-  type SsoConfigRow,
-} from "@librehr/db";
+import { SsoRepository, AuditRepository, type SsoConfigRow } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { can, roleContext } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 function toResponse(config: SsoConfigRow) {
   return {
     id: config.id,
@@ -48,10 +44,8 @@ export function createStoredSsoConfigRoutes(
         detail: "Only administrators can view SSO configuration",
       });
     }
-    const config = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      (tx) => ssoRepo.getConfig(tx),
+    const config = await withUserTenant(sql, user, (tx) =>
+      ssoRepo.getConfig(tx),
     );
     return c.json(config ? toResponse(config) : null);
   });
@@ -63,22 +57,18 @@ export function createStoredSsoConfigRoutes(
         detail: "Only organization admins can disable SSO",
       });
     }
-    const config = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const disabled = await ssoRepo.disableConfig(tx);
-        if (!disabled) return null;
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "sso_config.disabled",
-          resourceType: "sso_configurations",
-          resourceId: disabled.id,
-          metadata: { reason: "license_required" },
-        });
-        return disabled;
-      },
-    );
+    const config = await withUserTenant(sql, user, async (tx) => {
+      const disabled = await ssoRepo.disableConfig(tx);
+      if (!disabled) return null;
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "sso_config.disabled",
+        resourceType: "sso_configurations",
+        resourceId: disabled.id,
+        metadata: { reason: "license_required" },
+      });
+      return disabled;
+    });
     if (!config)
       throw new NotFoundError({ detail: "No SSO configuration is stored" });
     return c.json(toResponse(config));

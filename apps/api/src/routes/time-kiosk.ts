@@ -6,7 +6,6 @@ import {
 } from "@librehr/contracts";
 import { hashKioskPin, verifyKioskPin } from "@librehr/core";
 import {
-  withTenant,
   TimeRepository,
   EmployeeRepository,
   AuditRepository,
@@ -22,6 +21,7 @@ import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import type { TimeChainSigner } from "@librehr/db";
 import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 function genericInvalid() {
   return createProblemDetails({
     status: 401,
@@ -138,10 +138,8 @@ export function createTimeKioskRoutes(
       );
       if (!ipReservation.allowed) return locked(ipReservation.lockedMs);
 
-      const found = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        (tx) => employeeRepo.findByIdentifier(tx, identifier.trim()),
+      const found = await withUserTenant(sql, user, (tx) =>
+        employeeRepo.findByIdentifier(tx, identifier.trim()),
       );
       // The budget belongs to the employee, not to each way of typing them:
       // keyed on the identifier, an employee with an id, a badge and an email
@@ -184,38 +182,34 @@ export function createTimeKioskRoutes(
 
       const upgradedHash = check.needsRehash ? await hashKioskPin(pin) : null;
 
-      const created = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          if (upgradedHash) {
-            await employeeRepo.upgradeKioskPinHash(tx, found.id, upgradedHash);
-          }
+      const created = await withUserTenant(sql, user, async (tx) => {
+        if (upgradedHash) {
+          await employeeRepo.upgradeKioskPinHash(tx, found.id, upgradedHash);
+        }
 
-          const event = await timeRepo.appendEvent(tx, options.sign, {
-            organizationId: user.organizationId,
+        const event = await timeRepo.appendEvent(tx, options.sign, {
+          organizationId: user.organizationId,
+          employeeId: found.id,
+          eventType,
+          source: "kiosk",
+          actorId: found.userId ?? user.id,
+        });
+
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "time.kiosk_clock",
+          resourceType: "time_event",
+          resourceId: event.id,
+          metadata: {
             employeeId: found.id,
             eventType,
             source: "kiosk",
-            actorId: found.userId ?? user.id,
-          });
+            pinUpgraded: Boolean(upgradedHash),
+          },
+        });
 
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "time.kiosk_clock",
-            resourceType: "time_event",
-            resourceId: event.id,
-            metadata: {
-              employeeId: found.id,
-              eventType,
-              source: "kiosk",
-              pinUpgraded: Boolean(upgradedHash),
-            },
-          });
-
-          return event;
-        },
-      );
+        return event;
+      });
 
       let newStatus: "clocked_in" | "on_break" | "clocked_out" = "clocked_out";
       if (eventType === "clock_in" || eventType === "break_end") {

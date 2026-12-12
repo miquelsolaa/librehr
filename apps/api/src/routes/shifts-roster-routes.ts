@@ -15,7 +15,7 @@ import {
   type RotationalPattern,
   type ShiftDefinition,
 } from "@librehr/core";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { NotFoundError, ValidationError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
 import { withNightMinutes } from "../lib/shift-night-minutes.js";
@@ -30,6 +30,7 @@ import {
 } from "../policies/context.js";
 import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
   const { sql, shiftRepo, employeeRepo } = deps;
   // 5. GET /shifts/assignments - Get shift roster
@@ -38,37 +39,33 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
     const query = parseQuery(c, ShiftAssignmentsQuerySchema);
     const { employeeId } = query;
 
-    const assignments = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const startDate = query.startDate ?? (await businessToday(c, tx));
-        const endDate = query.endDate ?? addDays(startDate, 30);
-        if (
-          endDate < startDate ||
-          rosterPeriodDays(startDate, endDate) > ROSTER_MAX_DAYS
-        ) {
-          throw new ValidationError({
-            code: "INVALID_PERIOD",
-            detail: `The period must end on or after its start and cover at most ${ROSTER_MAX_DAYS} days`,
-          });
-        }
-        // Employees see their own roster, managers theirs and their reports'.
-        const filter = scopedEmployeeFilter(
-          await resolvePolicyContext(c, tx),
-          "time.record.read",
-          employeeId,
-        );
-        const rows = await shiftRepo.getShiftAssignments(tx, {
-          startDate,
-          endDate,
-          employeeId: filter.employeeId,
+    const assignments = await withUserTenant(sql, user, async (tx) => {
+      const startDate = query.startDate ?? (await businessToday(c, tx));
+      const endDate = query.endDate ?? addDays(startDate, 30);
+      if (
+        endDate < startDate ||
+        rosterPeriodDays(startDate, endDate) > ROSTER_MAX_DAYS
+      ) {
+        throw new ValidationError({
+          code: "INVALID_PERIOD",
+          detail: `The period must end on or after its start and cover at most ${ROSTER_MAX_DAYS} days`,
         });
-        return withNightMinutes(
-          rows.filter((r) => inEmployeeFilter(filter, r.employeeId)),
-        );
-      },
-    );
+      }
+      // Employees see their own roster, managers theirs and their reports'.
+      const filter = scopedEmployeeFilter(
+        await resolvePolicyContext(c, tx),
+        "time.record.read",
+        employeeId,
+      );
+      const rows = await shiftRepo.getShiftAssignments(tx, {
+        startDate,
+        endDate,
+        employeeId: filter.employeeId,
+      });
+      return withNightMinutes(
+        rows.filter((r) => inEmployeeFilter(filter, r.employeeId)),
+      );
+    });
     return c.json(assignments);
   });
 
@@ -89,34 +86,30 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
 
     const data = await parseJsonBody(c, AssignShiftsRequestSchema);
 
-    await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireEmployeesInScope(
-          await resolvePolicyContext(c, tx),
-          ROSTER_PERMISSION,
-          data.assignments.map((a) => a.employeeId),
-          (ids) => employeeRepo.findScopeByIds(tx, ids),
-        );
-        await requireShiftTemplatesInTenant(
-          tx,
-          data.assignments.flatMap((assignment) =>
-            assignment.shiftTemplateId ? [assignment.shiftTemplateId] : [],
-          ),
-        );
-        return shiftRepo.assignShifts(
-          tx,
-          data.assignments.map((a) => ({
-            employeeId: a.employeeId,
-            date: a.date,
-            shiftTemplateId: a.shiftTemplateId ?? null,
-            status: a.status ?? "scheduled",
-            notes: a.notes ?? undefined,
-          })),
-        );
-      },
-    );
+    await withUserTenant(sql, user, async (tx) => {
+      await requireEmployeesInScope(
+        await resolvePolicyContext(c, tx),
+        ROSTER_PERMISSION,
+        data.assignments.map((a) => a.employeeId),
+        (ids) => employeeRepo.findScopeByIds(tx, ids),
+      );
+      await requireShiftTemplatesInTenant(
+        tx,
+        data.assignments.flatMap((assignment) =>
+          assignment.shiftTemplateId ? [assignment.shiftTemplateId] : [],
+        ),
+      );
+      return shiftRepo.assignShifts(
+        tx,
+        data.assignments.map((a) => ({
+          employeeId: a.employeeId,
+          date: a.date,
+          shiftTemplateId: a.shiftTemplateId ?? null,
+          status: a.status ?? "scheduled",
+          notes: a.notes ?? undefined,
+        })),
+      );
+    });
     return c.json({ success: true, count: data.assignments.length });
   });
 
@@ -139,89 +132,85 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
 
     const { patternId, anchorDate, startDate, endDate, employeeIds } = data;
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireEmployeesInScope(
-          await resolvePolicyContext(c, tx),
-          ROSTER_PERMISSION,
-          employeeIds,
-          (ids) => employeeRepo.findScopeByIds(tx, ids),
-        );
+    const result = await withUserTenant(sql, user, async (tx) => {
+      await requireEmployeesInScope(
+        await resolvePolicyContext(c, tx),
+        ROSTER_PERMISSION,
+        employeeIds,
+        (ids) => employeeRepo.findScopeByIds(tx, ids),
+      );
 
-        // Fetch pattern and its steps
-        const patterns = await shiftRepo.getShiftPatterns(tx);
-        const patternRow = patterns.find((p) => p.id === patternId);
-        if (!patternRow) {
-          throw new NotFoundError({
-            detail: "Shift pattern not found",
-            code: "PATTERN_NOT_FOUND",
+      // Fetch pattern and its steps
+      const patterns = await shiftRepo.getShiftPatterns(tx);
+      const patternRow = patterns.find((p) => p.id === patternId);
+      if (!patternRow) {
+        throw new NotFoundError({
+          detail: "Shift pattern not found",
+          code: "PATTERN_NOT_FOUND",
+        });
+      }
+
+      const steps = await shiftRepo.getShiftPatternSteps(tx, patternId);
+      const templates = await shiftRepo.getShiftTemplates(tx);
+
+      const templateMap: Record<string, ShiftDefinition> = {};
+      for (const t of templates) {
+        templateMap[t.code] = {
+          id: t.id,
+          name: t.name,
+          code: t.code,
+          type: t.type as ShiftDefinition["type"],
+          startTime: t.startTime,
+          endTime: t.endTime,
+          color: t.color,
+          breakMinutes: t.breakMinutes,
+        };
+      }
+
+      const pattern: RotationalPattern = {
+        id: patternRow.id,
+        name: patternRow.name,
+        cycleDays: patternRow.cycleDays,
+        steps: steps.map((s) => ({
+          stepOrder: s.stepOrder,
+          shiftCode: s.shiftCode ?? "OFF",
+          isRest: s.isRest,
+        })),
+      };
+
+      const generatedDays = generateRotationalRoster({
+        pattern,
+        anchorDate,
+        startDate,
+        endDate,
+        shiftDefinitions: templateMap,
+      });
+
+      // Batch assignments for all targeted employees
+      const assignmentsToSave: Array<{
+        employeeId: string;
+        date: string;
+        shiftTemplateId: string | null;
+        status: string;
+      }> = [];
+
+      for (const empId of employeeIds) {
+        for (const item of generatedDays) {
+          assignmentsToSave.push({
+            employeeId: empId,
+            date: item.date,
+            shiftTemplateId: item.shift ? item.shift.id : null,
+            status: "scheduled",
           });
         }
+      }
 
-        const steps = await shiftRepo.getShiftPatternSteps(tx, patternId);
-        const templates = await shiftRepo.getShiftTemplates(tx);
-
-        const templateMap: Record<string, ShiftDefinition> = {};
-        for (const t of templates) {
-          templateMap[t.code] = {
-            id: t.id,
-            name: t.name,
-            code: t.code,
-            type: t.type as ShiftDefinition["type"],
-            startTime: t.startTime,
-            endTime: t.endTime,
-            color: t.color,
-            breakMinutes: t.breakMinutes,
-          };
-        }
-
-        const pattern: RotationalPattern = {
-          id: patternRow.id,
-          name: patternRow.name,
-          cycleDays: patternRow.cycleDays,
-          steps: steps.map((s) => ({
-            stepOrder: s.stepOrder,
-            shiftCode: s.shiftCode ?? "OFF",
-            isRest: s.isRest,
-          })),
-        };
-
-        const generatedDays = generateRotationalRoster({
-          pattern,
-          anchorDate,
-          startDate,
-          endDate,
-          shiftDefinitions: templateMap,
-        });
-
-        // Batch assignments for all targeted employees
-        const assignmentsToSave: Array<{
-          employeeId: string;
-          date: string;
-          shiftTemplateId: string | null;
-          status: string;
-        }> = [];
-
-        for (const empId of employeeIds) {
-          for (const item of generatedDays) {
-            assignmentsToSave.push({
-              employeeId: empId,
-              date: item.date,
-              shiftTemplateId: item.shift ? item.shift.id : null,
-              status: "scheduled",
-            });
-          }
-        }
-
-        await shiftRepo.assignShifts(tx, assignmentsToSave);
-        return {
-          count: assignmentsToSave.length,
-          daysGenerated: generatedDays.length,
-        };
-      },
-    );
+      await shiftRepo.assignShifts(tx, assignmentsToSave);
+      return {
+        count: assignmentsToSave.length,
+        daysGenerated: generatedDays.length,
+      };
+    });
 
     return c.json(result, 201);
   });

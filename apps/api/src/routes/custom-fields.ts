@@ -6,7 +6,6 @@ import {
   SetCustomFieldValueSchema,
 } from "@librehr/contracts";
 import {
-  withTenant,
   CustomFieldRepository,
   AuditRepository,
   EmployeeRepository,
@@ -23,6 +22,7 @@ import {
   customFieldViewer,
 } from "../policies/custom-fields.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createCustomFieldRoutes(sql: Sql) {
   const router = new Hono();
   const cfRepo = new CustomFieldRepository();
@@ -39,16 +39,12 @@ export function createCustomFieldRoutes(sql: Sql) {
         detail: "You cannot view custom field definitions",
       });
     }
-    const defs = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const all = await cfRepo.findDefinitions(tx);
-        return all.filter((definition) =>
-          canSeeCustomField(viewer, definition.visibility),
-        );
-      },
-    );
+    const defs = await withUserTenant(sql, user, async (tx) => {
+      const all = await cfRepo.findDefinitions(tx);
+      return all.filter((definition) =>
+        canSeeCustomField(viewer, definition.visibility),
+      );
+    });
 
     return c.json(defs);
   });
@@ -72,23 +68,19 @@ export function createCustomFieldRoutes(sql: Sql) {
       code: "VALIDATION_FAILED",
     });
 
-    const def = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const created = await cfRepo.createDefinition(tx, input);
+    const def = await withUserTenant(sql, user, async (tx) => {
+      const created = await cfRepo.createDefinition(tx, input);
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "custom_field.created",
-          resourceType: "custom_field_definition",
-          resourceId: created.id,
-          metadata: { name: created.name, code: created.code },
-        });
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "custom_field.created",
+        resourceType: "custom_field_definition",
+        resourceId: created.id,
+        metadata: { name: created.name, code: created.code },
+      });
 
-        return created;
-      },
-    );
+      return created;
+    });
 
     return c.json(def, 201);
   });
@@ -112,23 +104,19 @@ export function createCustomFieldRoutes(sql: Sql) {
       detail: "Custom field not found",
     });
 
-    await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // RLS hides another tenant's row, so a foreign id deletes nothing and
-        // gets the same 404 as an unknown one, with no audit row.
-        if (!(await cfRepo.deleteDefinition(tx, id)))
-          throw new NotFoundError({ detail: "Custom field not found" });
+    await withUserTenant(sql, user, async (tx) => {
+      // RLS hides another tenant's row, so a foreign id deletes nothing and
+      // gets the same 404 as an unknown one, with no audit row.
+      if (!(await cfRepo.deleteDefinition(tx, id)))
+        throw new NotFoundError({ detail: "Custom field not found" });
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "custom_field.deleted",
-          resourceType: "custom_field_definition",
-          resourceId: id,
-        });
-      },
-    );
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "custom_field.deleted",
+        resourceType: "custom_field_definition",
+        resourceId: id,
+      });
+    });
 
     return c.json({ success: true });
   });
@@ -140,27 +128,22 @@ export function createCustomFieldRoutes(sql: Sql) {
       detail: "Employee not found",
     });
 
-    const values = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const employee = await employeeRepo.findById(tx, employeeId);
-        if (!employee)
-          throw new NotFoundError({ detail: "Employee not found" });
-        const viewer = customFieldViewer(
-          await resolvePolicyContext(c, tx),
-          employee,
-        );
-        if (!viewer) {
-          throw new ForbiddenError({
-            detail: "This employee is outside your access scope",
-          });
-        }
-        const all = await cfRepo.findValuesByEmployee(tx, employeeId);
-        // ORG-005: each definition's visibility rule decides per field.
-        return all.filter((v) => canSeeCustomField(viewer, v.visibility));
-      },
-    );
+    const values = await withUserTenant(sql, user, async (tx) => {
+      const employee = await employeeRepo.findById(tx, employeeId);
+      if (!employee) throw new NotFoundError({ detail: "Employee not found" });
+      const viewer = customFieldViewer(
+        await resolvePolicyContext(c, tx),
+        employee,
+      );
+      if (!viewer) {
+        throw new ForbiddenError({
+          detail: "This employee is outside your access scope",
+        });
+      }
+      const all = await cfRepo.findValuesByEmployee(tx, employeeId);
+      // ORG-005: each definition's visibility rule decides per field.
+      return all.filter((v) => canSeeCustomField(viewer, v.visibility));
+    });
 
     return c.json(values);
   });
@@ -175,48 +158,41 @@ export function createCustomFieldRoutes(sql: Sql) {
       code: "VALIDATION_FAILED",
     });
 
-    const value = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const employee = await employeeRepo.findById(tx, employeeId);
-        if (!employee)
-          throw new NotFoundError({ detail: "Employee not found" });
-        if (
-          !canWriteCustomFields(await resolvePolicyContext(c, tx), employee)
-        ) {
-          throw new ForbiddenError({
-            detail: "Only HR and administrators can edit custom field values",
-          });
-        }
-        const definition = await cfRepo.findDefinitionById(
-          tx,
-          data.fieldDefinitionId,
-        );
-        if (!definition) {
-          throw new NotFoundError({ detail: "Custom field not found" });
-        }
-        const updated = await cfRepo.upsertValue(
-          tx,
-          data.fieldDefinitionId,
-          employeeId,
-          data.value,
-        );
-
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "custom_field_value.updated",
-          resourceType: "custom_field_value",
-          resourceId: updated.id,
-          metadata: {
-            employeeId,
-            fieldDefinitionId: data.fieldDefinitionId,
-          },
+    const value = await withUserTenant(sql, user, async (tx) => {
+      const employee = await employeeRepo.findById(tx, employeeId);
+      if (!employee) throw new NotFoundError({ detail: "Employee not found" });
+      if (!canWriteCustomFields(await resolvePolicyContext(c, tx), employee)) {
+        throw new ForbiddenError({
+          detail: "Only HR and administrators can edit custom field values",
         });
+      }
+      const definition = await cfRepo.findDefinitionById(
+        tx,
+        data.fieldDefinitionId,
+      );
+      if (!definition) {
+        throw new NotFoundError({ detail: "Custom field not found" });
+      }
+      const updated = await cfRepo.upsertValue(
+        tx,
+        data.fieldDefinitionId,
+        employeeId,
+        data.value,
+      );
 
-        return updated;
-      },
-    );
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "custom_field_value.updated",
+        resourceType: "custom_field_value",
+        resourceId: updated.id,
+        metadata: {
+          employeeId,
+          fieldDefinitionId: data.fieldDefinitionId,
+        },
+      });
+
+      return updated;
+    });
 
     return c.json(value);
   });

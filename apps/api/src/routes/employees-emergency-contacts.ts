@@ -1,6 +1,6 @@
 // Emergency contact endpoints (EMP-002), split from employees.ts.
 import { CreateEmergencyContactSchema } from "@librehr/contracts";
-import { withTenant, type TenantTx } from "@librehr/db";
+import { type TenantTx } from "@librehr/db";
 import { z } from "zod";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
@@ -10,6 +10,7 @@ import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import type { Hono } from "hono";
 import type { EmployeeRoutesContext } from "./employees-context.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerEmergencyContactRoutes(
   router: Hono,
   ctx: EmployeeRoutesContext,
@@ -43,14 +44,10 @@ export function registerEmergencyContactRoutes(
       detail: "Employee not found",
     });
 
-    const contacts = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireContactAccess(c, tx, employeeId, "employee.read");
-        return emergencyRepo.findByEmployeeId(tx, employeeId);
-      },
-    );
+    const contacts = await withUserTenant(sql, user, async (tx) => {
+      await requireContactAccess(c, tx, employeeId, "employee.read");
+      return emergencyRepo.findByEmployeeId(tx, employeeId);
+    });
 
     return c.json(contacts);
   });
@@ -65,28 +62,24 @@ export function registerEmergencyContactRoutes(
       code: "VALIDATION_FAILED",
     });
 
-    const contact = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireContactAccess(c, tx, employeeId, "employee.write");
-        const created = await emergencyRepo.create(tx, {
-          employeeId,
-          ...input,
-        });
+    const contact = await withUserTenant(sql, user, async (tx) => {
+      await requireContactAccess(c, tx, employeeId, "employee.write");
+      const created = await emergencyRepo.create(tx, {
+        employeeId,
+        ...input,
+      });
 
-        // Ids only: the contact's name is third-party personal data.
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.emergency_contact_created",
-          resourceType: "emergency_contact",
-          resourceId: created.id,
-          metadata: { employeeId },
-        });
+      // Ids only: the contact's name is third-party personal data.
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "employee.emergency_contact_created",
+        resourceType: "emergency_contact",
+        resourceId: created.id,
+        metadata: { employeeId },
+      });
 
-        return created;
-      },
-    );
+      return created;
+    });
 
     return c.json(contact, 201);
   });
@@ -102,24 +95,20 @@ export function registerEmergencyContactRoutes(
         { detail: "Emergency contact not found" },
       );
 
-      await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          await requireContactAccess(c, tx, employeeId, "employee.write");
-          const existing = await emergencyRepo.findById(tx, contactId);
-          if (!existing || existing.employeeId !== employeeId) {
-            throw new NotFoundError({ detail: "Emergency contact not found" });
-          }
-          await emergencyRepo.delete(tx, contactId);
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "employee.emergency_contact_deleted",
-            resourceType: "emergency_contact",
-            resourceId: contactId,
-          });
-        },
-      );
+      await withUserTenant(sql, user, async (tx) => {
+        await requireContactAccess(c, tx, employeeId, "employee.write");
+        const existing = await emergencyRepo.findById(tx, contactId);
+        if (!existing || existing.employeeId !== employeeId) {
+          throw new NotFoundError({ detail: "Emergency contact not found" });
+        }
+        await emergencyRepo.delete(tx, contactId);
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "employee.emergency_contact_deleted",
+          resourceType: "emergency_contact",
+          resourceId: contactId,
+        });
+      });
 
       return c.json({ success: true });
     },

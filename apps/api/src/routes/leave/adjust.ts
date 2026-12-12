@@ -4,12 +4,13 @@ import {
   createProblemDetails,
   AdjustBalanceRequestSchema,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { requireAuth } from "../../middleware/auth.js";
 import { can } from "../../policies/can.js";
 import { businessToday } from "../../lib/business-date.js";
 import type { LeaveRouteDeps } from "./shared.js";
 
+import { withUserTenant } from "../../lib/with-user-tenant.js";
 export function registerLeaveAdjustRoute(router: Hono, deps: LeaveRouteDeps) {
   const { sql, leaveRepo, employeeRepo, auditRepo } = deps;
 
@@ -57,49 +58,45 @@ export function registerLeaveAdjustRoute(router: Hono, deps: LeaveRouteDeps) {
       });
     }
 
-    const entry = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const emp = await employeeRepo.findById(tx, parsed.data.employeeId);
-        if (!emp) return "EMPLOYEE_NOT_FOUND" as const;
-        const { leaveTypeId } = parsed.data;
-        if (
-          leaveTypeId !== null &&
-          !(await leaveRepo.findLeaveTypeById(tx, leaveTypeId))
-        ) {
-          return "LEAVE_TYPE_NOT_FOUND" as const;
-        }
+    const entry = await withUserTenant(sql, user, async (tx) => {
+      const emp = await employeeRepo.findById(tx, parsed.data.employeeId);
+      if (!emp) return "EMPLOYEE_NOT_FOUND" as const;
+      const { leaveTypeId } = parsed.data;
+      if (
+        leaveTypeId !== null &&
+        !(await leaveRepo.findLeaveTypeById(tx, leaveTypeId))
+      ) {
+        return "LEAVE_TYPE_NOT_FOUND" as const;
+      }
 
-        const ledger = await leaveRepo.appendLedgerEntry(tx, {
+      const ledger = await leaveRepo.appendLedgerEntry(tx, {
+        employeeId: parsed.data.employeeId,
+        leaveTypeId,
+        entryType: "adjustment",
+        amount: parsed.data.amount,
+        unit: "days",
+        note: parsed.data.note,
+        effectiveDate:
+          parsed.data.effectiveDate ??
+          (await businessToday(c, tx, emp.locationId)),
+      });
+
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "leave.balance.adjust",
+        resourceType: "leave_ledger",
+        resourceId: ledger.id,
+        // The mandatory note (LEA-010) is on the ledger entry this audit
+        // entry points at; free text stays out of the audit log.
+        metadata: {
           employeeId: parsed.data.employeeId,
           leaveTypeId,
-          entryType: "adjustment",
           amount: parsed.data.amount,
-          unit: "days",
-          note: parsed.data.note,
-          effectiveDate:
-            parsed.data.effectiveDate ??
-            (await businessToday(c, tx, emp.locationId)),
-        });
+        },
+      });
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "leave.balance.adjust",
-          resourceType: "leave_ledger",
-          resourceId: ledger.id,
-          // The mandatory note (LEA-010) is on the ledger entry this audit
-          // entry points at; free text stays out of the audit log.
-          metadata: {
-            employeeId: parsed.data.employeeId,
-            leaveTypeId,
-            amount: parsed.data.amount,
-          },
-        });
-
-        return ledger;
-      },
-    );
+      return ledger;
+    });
 
     if (typeof entry === "string") {
       const problem = createProblemDetails({

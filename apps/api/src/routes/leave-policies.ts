@@ -8,7 +8,6 @@ import {
   UpdateLeavePolicyRequestSchema,
 } from "@librehr/contracts";
 import {
-  withTenant,
   AuditRepository,
   LeaveRepository,
   type LeavePolicyRow,
@@ -22,6 +21,7 @@ import {
 } from "../errors/index.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const currentUser = (c: Context) => c.get("user");
 
 /** Leave policies are organization configuration, like leave types. */
@@ -87,10 +87,8 @@ export function createLeavePolicyRoutes(sql: Sql) {
   router.get("/leave/policies", requireAuth, async (c) => {
     const user = currentUser(c);
     requireOrgWrite(user);
-    const rows = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      (tx) => leaveRepo.getLeavePolicies(tx),
+    const rows = await withUserTenant(sql, user, (tx) =>
+      leaveRepo.getLeavePolicies(tx),
     );
     return c.json(rows.map(toResponse));
   });
@@ -99,33 +97,29 @@ export function createLeavePolicyRoutes(sql: Sql) {
     const user = currentUser(c);
     requireOrgWrite(user);
     const body = await parseJsonBody(c, CreateLeavePolicyRequestSchema);
-    const row = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const type = await leaveRepo.findLeaveTypeById(tx, body.leaveTypeId);
-        if (!type) {
-          throw new NotFoundError({
-            code: "LEAVE_TYPE_NOT_FOUND",
-            detail: "Leave type not found",
-          });
-        }
-        refuseStatutoryProration(type.code, body.fullTimeHoursPerWeek);
-        const created = await leaveRepo.createLeavePolicy(tx, body);
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "leave.policy.create",
-          resourceType: "leave_policy",
-          resourceId: created.id,
-          metadata: {
-            leaveTypeId: created.leaveTypeId,
-            fullTimeHoursPerWeek: created.fullTimeHoursPerWeek,
-            carryoverEnforced: created.carryoverEnforced,
-          },
+    const row = await withUserTenant(sql, user, async (tx) => {
+      const type = await leaveRepo.findLeaveTypeById(tx, body.leaveTypeId);
+      if (!type) {
+        throw new NotFoundError({
+          code: "LEAVE_TYPE_NOT_FOUND",
+          detail: "Leave type not found",
         });
-        return created;
-      },
-    );
+      }
+      refuseStatutoryProration(type.code, body.fullTimeHoursPerWeek);
+      const created = await leaveRepo.createLeavePolicy(tx, body);
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "leave.policy.create",
+        resourceType: "leave_policy",
+        resourceId: created.id,
+        metadata: {
+          leaveTypeId: created.leaveTypeId,
+          fullTimeHoursPerWeek: created.fullTimeHoursPerWeek,
+          carryoverEnforced: created.carryoverEnforced,
+        },
+      });
+      return created;
+    });
     return c.json(toResponse(row), 201);
   });
 
@@ -137,62 +131,58 @@ export function createLeavePolicyRoutes(sql: Sql) {
       detail: "Leave policy not found",
     });
     const body = await parseJsonBody(c, UpdateLeavePolicyRequestSchema);
-    const row = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const current = await leaveRepo.lockLeavePolicy(tx, id);
-        if (!current) {
-          throw new NotFoundError({
-            code: "LEAVE_POLICY_NOT_FOUND",
-            detail: "Leave policy not found",
-          });
-        }
-        let updated: LeavePolicyRow | null = null;
-        if (body.fullTimeHoursPerWeek !== undefined) {
-          refuseStatutoryProration(
-            current.leaveTypeCode,
-            body.fullTimeHoursPerWeek,
-          );
-          updated = await leaveRepo.updateLeavePolicyFullTimeHours(
-            tx,
-            id,
-            body.fullTimeHoursPerWeek,
-          );
-        }
-        if (body.carryoverEnforced !== undefined) {
-          updated = await leaveRepo.updateLeavePolicyCarryoverEnforced(
-            tx,
-            id,
-            body.carryoverEnforced,
-          );
-        }
-        // The schema requires at least one field and the row is locked, so
-        // this only guards against a policy removed under our feet.
-        if (!updated) {
-          throw new NotFoundError({
-            code: "LEAVE_POLICY_NOT_FOUND",
-            detail: "Leave policy not found",
-          });
-        }
-        const row = updated;
-        // Turning on the cap, forfeit and expiry can cost employees days:
-        // audited with the previous value (compliance setting, #132).
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "leave.policy.update",
-          resourceType: "leave_policy",
-          resourceId: row.id,
-          metadata: {
-            previousFullTimeHoursPerWeek: current.fullTimeHoursPerWeek,
-            fullTimeHoursPerWeek: row.fullTimeHoursPerWeek,
-            previousCarryoverEnforced: current.carryoverEnforced,
-            carryoverEnforced: row.carryoverEnforced,
-          },
+    const row = await withUserTenant(sql, user, async (tx) => {
+      const current = await leaveRepo.lockLeavePolicy(tx, id);
+      if (!current) {
+        throw new NotFoundError({
+          code: "LEAVE_POLICY_NOT_FOUND",
+          detail: "Leave policy not found",
         });
-        return row;
-      },
-    );
+      }
+      let updated: LeavePolicyRow | null = null;
+      if (body.fullTimeHoursPerWeek !== undefined) {
+        refuseStatutoryProration(
+          current.leaveTypeCode,
+          body.fullTimeHoursPerWeek,
+        );
+        updated = await leaveRepo.updateLeavePolicyFullTimeHours(
+          tx,
+          id,
+          body.fullTimeHoursPerWeek,
+        );
+      }
+      if (body.carryoverEnforced !== undefined) {
+        updated = await leaveRepo.updateLeavePolicyCarryoverEnforced(
+          tx,
+          id,
+          body.carryoverEnforced,
+        );
+      }
+      // The schema requires at least one field and the row is locked, so
+      // this only guards against a policy removed under our feet.
+      if (!updated) {
+        throw new NotFoundError({
+          code: "LEAVE_POLICY_NOT_FOUND",
+          detail: "Leave policy not found",
+        });
+      }
+      const row = updated;
+      // Turning on the cap, forfeit and expiry can cost employees days:
+      // audited with the previous value (compliance setting, #132).
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "leave.policy.update",
+        resourceType: "leave_policy",
+        resourceId: row.id,
+        metadata: {
+          previousFullTimeHoursPerWeek: current.fullTimeHoursPerWeek,
+          fullTimeHoursPerWeek: row.fullTimeHoursPerWeek,
+          previousCarryoverEnforced: current.carryoverEnforced,
+          carryoverEnforced: row.carryoverEnforced,
+        },
+      });
+      return row;
+    });
     return c.json(toResponse(row));
   });
 

@@ -7,7 +7,6 @@ import {
 } from "@librehr/contracts";
 import { validateSpanishId, validateIban } from "@librehr/core";
 import {
-  withTenant,
   EmployeeRepository,
   AuditRepository,
   EmergencyContactRepository,
@@ -43,6 +42,7 @@ import { registerLifecycleRoutes } from "./employees-lifecycle.js";
 import { registerOrgChartRoutes } from "./employees-org-chart.js";
 import { registerSelfServiceRoutes } from "./employees-self-service.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export interface EmployeeRouteOptions {
   /** TRUST_PROXY: hops whose X-Forwarded-For entries are believed. */
   trustProxy?: number | undefined;
@@ -91,24 +91,20 @@ export function createEmployeeRoutes(
 
     const filters = queryParse.data;
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        if (!canSeeDirectory(await resolvePolicyContext(c, tx))) {
-          throw new ForbiddenError({
-            detail: "You do not have permission to view employees",
-          });
-        }
-        // ORG-007: memberships are read on today's business date, and the
-        // department filter matches secondary memberships unless asked not to.
-        return employeeRepo.list(tx, {
-          ...filters,
-          membership: filters.membership ?? "any",
-          asOf: await businessToday(c, tx),
+    const result = await withUserTenant(sql, user, async (tx) => {
+      if (!canSeeDirectory(await resolvePolicyContext(c, tx))) {
+        throw new ForbiddenError({
+          detail: "You do not have permission to view employees",
         });
-      },
-    );
+      }
+      // ORG-007: memberships are read on today's business date, and the
+      // department filter matches secondary memberships unless asked not to.
+      return employeeRepo.list(tx, {
+        ...filters,
+        membership: filters.membership ?? "any",
+        asOf: await businessToday(c, tx),
+      });
+    });
 
     return c.json(
       {
@@ -175,43 +171,39 @@ export function createEmployeeRoutes(
       });
     }
 
-    const created = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await requireDepartmentInTenant(tx, data.departmentId);
-        if (data.managerId)
-          await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
-        if (data.locationId) await requireLocationInTenant(tx, data.locationId);
-        const emp = await employeeRepo.create(tx, {
-          firstName: data.firstName,
-          lastName: data.lastName,
-          email: data.email,
-          preferredName: data.preferredName ?? null,
-          phone: data.phone ?? null,
-          address: data.address ?? null,
-          birthDate: data.birthDate ?? null,
-          departmentId: data.departmentId,
-          managerId: data.managerId ?? null,
-          locationId: data.locationId ?? null,
-          jobTitle: data.jobTitle,
-          employmentType: data.employmentType,
-          workingHoursPerWeek: data.workingHoursPerWeek,
-          startDate: data.startDate,
-          nationalId: data.nationalId,
-          iban: data.iban,
-        });
+    const created = await withUserTenant(sql, user, async (tx) => {
+      await requireDepartmentInTenant(tx, data.departmentId);
+      if (data.managerId)
+        await requireEmployeeInTenant(tx, data.managerId, MANAGER_NOT_FOUND);
+      if (data.locationId) await requireLocationInTenant(tx, data.locationId);
+      const emp = await employeeRepo.create(tx, {
+        firstName: data.firstName,
+        lastName: data.lastName,
+        email: data.email,
+        preferredName: data.preferredName ?? null,
+        phone: data.phone ?? null,
+        address: data.address ?? null,
+        birthDate: data.birthDate ?? null,
+        departmentId: data.departmentId,
+        managerId: data.managerId ?? null,
+        locationId: data.locationId ?? null,
+        jobTitle: data.jobTitle,
+        employmentType: data.employmentType,
+        workingHoursPerWeek: data.workingHoursPerWeek,
+        startDate: data.startDate,
+        nationalId: data.nationalId,
+        iban: data.iban,
+      });
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.create",
-          resourceType: "employee",
-          resourceId: emp.id,
-        });
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "employee.create",
+        resourceType: "employee",
+        resourceId: emp.id,
+      });
 
-        return emp;
-      },
-    );
+      return emp;
+    });
 
     return c.json(toEmployeeProfile(created, "full"), 201);
   });
@@ -225,24 +217,17 @@ export function createEmployeeRoutes(
       detail: "Employee not found",
     });
 
-    const profile = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const emp = await employeeRepo.findById(tx, id);
-        if (!emp) throw new NotFoundError({ detail: "Employee not found" });
-        const view = employeeProfileView(
-          await resolvePolicyContext(c, tx),
-          emp,
-        );
-        if (!view) {
-          throw new ForbiddenError({
-            detail: "Access denied to this employee record",
-          });
-        }
-        return toEmployeeProfile(emp, view);
-      },
-    );
+    const profile = await withUserTenant(sql, user, async (tx) => {
+      const emp = await employeeRepo.findById(tx, id);
+      if (!emp) throw new NotFoundError({ detail: "Employee not found" });
+      const view = employeeProfileView(await resolvePolicyContext(c, tx), emp);
+      if (!view) {
+        throw new ForbiddenError({
+          detail: "Access denied to this employee record",
+        });
+      }
+      return toEmployeeProfile(emp, view);
+    });
 
     return c.json(profile);
   });

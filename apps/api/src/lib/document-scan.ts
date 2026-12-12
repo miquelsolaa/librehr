@@ -4,7 +4,7 @@ import {
   MALWARE_SCAN_UNAVAILABLE_CODE,
   type AuthUser,
 } from "@librehr/contracts";
-import { AuditRepository, withTenant } from "@librehr/db";
+import { AuditRepository } from "@librehr/db";
 import { AppError } from "../errors/index.js";
 import { logger } from "../middleware/logger.js";
 import type { DecodedUpload, UploadRejection } from "./document-upload.js";
@@ -14,6 +14,7 @@ import type {
 } from "../ports/malware-scanner.js";
 
 /** 422: the malware scan flagged the uploaded file; nothing was stored. */
+import { withUserTenant } from "./with-user-tenant.js";
 export class MalwareDetectedError extends AppError {
   constructor() {
     super({
@@ -79,20 +80,17 @@ export async function auditMalwareRejection(
   source: ScanSource,
   rejectedCount: number,
 ): Promise<void> {
-  await withTenant(
-    sql,
-    { organizationId: user.organizationId, userId: user.id },
-    (tx) =>
-      auditRepo.log(tx, {
-        actorId: user.id,
-        action: "document.malware_rejected",
-        resourceType: "document",
-        metadata: {
-          scanner: scanner.name,
-          source,
-          rejectedCount,
-        },
-      }),
+  await withUserTenant(sql, user, (tx) =>
+    auditRepo.log(tx, {
+      actorId: user.id,
+      action: "document.malware_rejected",
+      resourceType: "document",
+      metadata: {
+        scanner: scanner.name,
+        source,
+        rejectedCount,
+      },
+    }),
   );
 }
 

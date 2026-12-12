@@ -5,12 +5,13 @@ import {
   UpdateOrganizationSchema,
   WorkingWeekSchema,
 } from "@librehr/contracts";
-import { AuditRepository, withTenant } from "@librehr/db";
+import { AuditRepository } from "@librehr/db";
 import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can, roleContext } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createOrgRoutes(sql: Sql) {
   const router = new Hono();
 
@@ -66,13 +67,10 @@ export function createOrgRoutes(sql: Sql) {
       (key) => body[key as keyof typeof body] !== undefined,
     );
 
-    const org = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // ORG-001: the working week is a template only. Writing it never
-        // touches schedules, time or leave calculations.
-        const rows = await tx<OrgRow[]>`
+    const org = await withUserTenant(sql, user, async (tx) => {
+      // ORG-001: the working week is a template only. Writing it never
+      // touches schedules, time or leave calculations.
+      const rows = await tx<OrgRow[]>`
           UPDATE organizations
           SET name = COALESCE(${body.name ?? null}::text, name),
               default_locale = COALESCE(${body.defaultLocale ?? null}::text, default_locale),
@@ -81,20 +79,19 @@ export function createOrgRoutes(sql: Sql) {
               updated_at = now()
           WHERE id = ${user.organizationId}
           RETURNING id, name, slug, default_locale, timezone, working_week, created_at, updated_at`;
-        const row = rows[0];
-        if (!row) throw new NotFoundError({ detail: "Organization not found" });
-        if (changed.length > 0) {
-          await new AuditRepository().log(tx, {
-            actorId: user.id,
-            action: "org.update",
-            resourceType: "organization",
-            resourceId: user.organizationId,
-            metadata: { fields: changed },
-          });
-        }
-        return row;
-      },
-    );
+      const row = rows[0];
+      if (!row) throw new NotFoundError({ detail: "Organization not found" });
+      if (changed.length > 0) {
+        await new AuditRepository().log(tx, {
+          actorId: user.id,
+          action: "org.update",
+          resourceType: "organization",
+          resourceId: user.organizationId,
+          metadata: { fields: changed },
+        });
+      }
+      return row;
+    });
 
     return c.json(toOrganizationResponse(org));
   });

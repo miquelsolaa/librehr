@@ -6,7 +6,7 @@ import {
   ListLeaveRequestsQuerySchema,
   LEAVE_REQUESTS_MAX_PAGE_SIZE,
 } from "@librehr/contracts";
-import { withTenant } from "@librehr/db";
+import {} from "@librehr/db";
 import { requireAuth } from "../../middleware/auth.js";
 import { ForbiddenError } from "../../errors/index.js";
 import { permissionScope, roleContext } from "../../policies/can.js";
@@ -16,6 +16,7 @@ import { parseQuery } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 import { submitLeaveRequest } from "../../lib/leave-request-submission.js";
 
+import { withUserTenant } from "../../lib/with-user-tenant.js";
 export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
   const { sql, leaveRepo, employeeRepo, mailPort, options } = deps;
 
@@ -30,28 +31,24 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
       pageSize = LEAVE_REQUESTS_MAX_PAGE_SIZE,
     } = parseQuery(c, ListLeaveRequestsQuerySchema);
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const currentEmp = await employeeRepo.findByUserId(tx, user.id);
-        // Organization scope lists everyone; reports scope the caller and
-        // their direct reports; anything narrower only the caller's own.
-        const scope = permissionScope(roleContext(user), "leave.request.read");
-        const orgWide = scope === "organization";
-        const reports = scope === "reports";
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const currentEmp = await employeeRepo.findByUserId(tx, user.id);
+      // Organization scope lists everyone; reports scope the caller and
+      // their direct reports; anything narrower only the caller's own.
+      const scope = permissionScope(roleContext(user), "leave.request.read");
+      const orgWide = scope === "organization";
+      const reports = scope === "reports";
 
-        if (!orgWide && !currentEmp) return [];
-        return leaveRepo.getLeaveRequests(tx, {
-          employeeId: orgWide || reports ? requestedEmployeeId : currentEmp?.id,
-          managerEmployeeId: reports ? currentEmp?.id : undefined,
-          status,
-          year,
-          // Never the whole table: a page, newest start date first.
-          page: { limit: pageSize, offset: (page - 1) * pageSize },
-        });
-      },
-    );
+      if (!orgWide && !currentEmp) return [];
+      return leaveRepo.getLeaveRequests(tx, {
+        employeeId: orgWide || reports ? requestedEmployeeId : currentEmp?.id,
+        managerEmployeeId: reports ? currentEmp?.id : undefined,
+        status,
+        year,
+        // Never the whole table: a page, newest start date first.
+        page: { limit: pageSize, offset: (page - 1) * pageSize },
+      });
+    });
 
     return c.json(result.map(toLeaveRequestResponse));
   });
@@ -83,16 +80,13 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
 
     const reqData = parsed.data;
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) =>
-        submitLeaveRequest(tx, {
-          c,
-          user,
-          reqData,
-          appUrl: options.appUrl,
-        }),
+    const result = await withUserTenant(sql, user, async (tx) =>
+      submitLeaveRequest(tx, {
+        c,
+        user,
+        reqData,
+        appUrl: options.appUrl,
+      }),
     );
 
     if ("error" in result) {
