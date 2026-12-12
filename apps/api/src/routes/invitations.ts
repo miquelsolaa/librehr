@@ -7,6 +7,8 @@ import {
   AcceptInvitationRequestSchema,
   AUDITOR_ACCESS_ERROR_CODES,
   INVITATION_NOT_PENDING_CODE,
+  isDeviceRole,
+  roleHasEmployeeRecord,
 } from "@librehr/contracts";
 import {
   withTenant,
@@ -50,6 +52,8 @@ import {
 const INTERACTIVE_ONLY_INVITE_ROLES: ReadonlySet<string> = new Set([
   "admin",
   "auditor",
+  // TIM-010: a kiosk invitation hands a device a session of the organization.
+  "kiosk",
 ]);
 
 export type InvitationRouteOptions = SessionCookieOptions & {
@@ -532,6 +536,21 @@ export function createInvitationRoutes(
           throw new SsoBreakGlassRequiredError();
         }
 
+        // TIM-010 (ADR 0005): a kiosk account is a device, never a person.
+        // An account that already has an employee record here must not be
+        // turned into one (it would keep that record and lose its role).
+        if (
+          isDeviceRole(invite.role) &&
+          (await employeeRepo.findByUserId(tx, user.id))
+        ) {
+          throw new AppError({
+            status: 400,
+            title: "Invalid Invitation",
+            code: "INVALID_INVITATION",
+            detail: "This invitation is invalid, expired, or already used.",
+          });
+        }
+
         // 4. Create Membership. The access end date follows the role: set
         // for auditors, cleared for every other role (migration 0029 CHECK).
         await tx`
@@ -542,9 +561,9 @@ export function createInvitationRoutes(
         `;
 
         // 5. Create the Employee record. Auditors (TIM-008) only get read
-        // access: they are not employed, so they must not appear in time
-        // exports or headcount.
-        if (invite.role !== "auditor") {
+        // access and kiosks (TIM-010) are devices: neither is employed, so
+        // they must not appear in time exports or headcount.
+        if (roleHasEmployeeRecord(invite.role)) {
           const nameParts = name.trim().split(" ");
           const firstName = nameParts[0] ?? name;
           const lastName = nameParts.slice(1).join(" ") || "Employee";

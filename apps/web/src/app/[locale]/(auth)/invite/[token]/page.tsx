@@ -32,6 +32,8 @@ export default function AcceptInvitePage() {
         return t("roleAdmin");
       case "auditor":
         return t("roleAuditor");
+      case "kiosk":
+        return t("roleKiosk");
       default:
         return role;
     }

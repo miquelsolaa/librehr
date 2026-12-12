@@ -20,6 +20,23 @@ tokens keep working for the routes on the list, with these changes:
 
 Nothing is migrated and no token is revoked.
 
+## Kiosk device role (migration 0076)
+
+A new built-in role, `kiosk`, lets a shared clock-in tablet sign in with an
+account that can only operate the kiosk
+([self-hosting.md](self-hosting.md#kiosk-devices-shared-clock-in-tablet)).
+Nothing changes for existing installs: administrators can still open the
+kiosk with their own session. Moving each shared device to a kiosk account is
+recommended.
+
+Migration 0076 adds two `CHECK` constraints (a kiosk membership or invitation
+always has an access end date). It is additive; it takes a brief exclusive
+lock on `memberships` and `invitations`, like migration 0029.
+
+Kiosk PIN lockouts are now counted per employee instead of per typed
+identifier, so an employee is locked after five failed PINs in total, not
+five per identifier.
+
 ## Runtime database role is checked at start-up
 
 In production the API and the worker now refuse to start when `DATABASE_URL`

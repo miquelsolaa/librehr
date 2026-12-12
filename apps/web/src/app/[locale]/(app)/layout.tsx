@@ -24,6 +24,7 @@ import { ClockWidget } from "../../../components/clock-widget";
 import { ClockStatusProvider } from "../../../components/clock-status-provider";
 import { UserMenu } from "../../../components/user-menu";
 import { EmailVerificationBanner } from "../../../components/email-verification-banner";
+import { KioskShell } from "./kiosk/kiosk-shell";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import {
@@ -54,7 +55,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // LEA-004 / TIM-003: pending decisions for the nav badge. Fetched once and
   // again whenever the approvals page reports a decision; no polling.
   React.useEffect(() => {
-    if (!userRole || userRole === "auditor") return;
+    if (!userRole || userRole === "auditor" || userRole === "kiosk") return;
     let active = true;
     const refresh = () => {
       void getApiClient()
@@ -84,7 +85,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     // Identity comes from the server, not the stored session: a stale stored
     // name or role must never drive the shell (redesign plan item 2.1).
-    if (!getStoredSession()) return;
+    const stored = getStoredSession();
+    if (!stored) return;
+    // TIM-010: a kiosk device gets its bare shell at once. The cached role is
+    // only trusted to show less; the server's answer below replaces it.
+    if (stored.role === "kiosk") setUserRole("kiosk");
     let active = true;
     void getApiClient()
       .getMe()
@@ -97,18 +102,26 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         // No name is shown rather than a guessed one; the API still
         // enforces every permission.
       });
-    void getApiClient()
-      .getOrganization()
-      .then((organization) => {
-        if (active) setOrgName(organization.name);
-      })
-      .catch(() => {
-        if (active) setOrgName("LibreHR");
-      });
+    // A kiosk device may not read the organization; its shell asks /v1/me.
+    if (stored.role !== "kiosk") {
+      void getApiClient()
+        .getOrganization()
+        .then((organization) => {
+          if (active) setOrgName(organization.name);
+        })
+        .catch(() => {
+          if (active) setOrgName("LibreHR");
+        });
+    }
     return () => {
       active = false;
     };
   }, []);
+
+  // TIM-010 (ADR 0005): a kiosk device account sees the kiosk screen only.
+  if (userRole === "kiosk") {
+    return <KioskShell locale={locale}>{children}</KioskShell>;
+  }
 
   const standardNavItems: NavItem[] = [
     {
