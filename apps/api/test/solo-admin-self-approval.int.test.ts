@@ -71,8 +71,8 @@ describe("sole approver self-approval of leave", () => {
           await new LeaveRepository().createLeaveRequest(tx, {
             employeeId,
             leaveTypeId: leaveTypes.get(fixture.orgId)!,
-            startDate: "2026-12-14",
-            endDate: "2026-12-15",
+            startDate: "2031-12-15",
+            endDate: "2031-12-16",
             workingDays: 2,
           })
         ).id,
