@@ -167,3 +167,38 @@ test("a press outside the notification panel closes it", async ({ page }) => {
   await expect(page.getByText("Sample notification")).toHaveCount(0);
   await expect(bell).toHaveAttribute("aria-expanded", "false");
 });
+
+test("the brand fonts are preloaded from our own origin", async ({ page }) => {
+  const fontRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "font") fontRequests.push(request.url());
+  });
+  await page.goto("/en/sign-in");
+  const origin = new URL(page.url()).origin;
+
+  // Both Latin faces are announced in the document head, so the browser
+  // fetches them with the page instead of after the stylesheet.
+  const preloads = await page
+    .locator('link[rel="preload"][as="font"]')
+    .evaluateAll((links) =>
+      links.map((link) => (link as HTMLLinkElement).href),
+    );
+  expect(preloads).toHaveLength(2);
+  for (const href of preloads) {
+    expect(href.startsWith(`${origin}/_next/static/media/`)).toBe(true);
+    expect(href.endsWith(".woff2")).toBe(true);
+  }
+
+  // The stacks still end in the named families, for scripts beyond Latin.
+  const families = await page.evaluate(() => ({
+    body: getComputedStyle(document.body).fontFamily,
+    title: getComputedStyle(document.querySelector("h1") ?? document.body)
+      .fontFamily,
+  }));
+  expect(families.body).toContain("Inter Variable");
+  expect(families.title).toContain("Bricolage Grotesque Variable");
+
+  await page.evaluate(() => document.fonts.ready);
+  expect(fontRequests.length).toBeGreaterThan(0);
+  expect(fontRequests.filter((url) => !url.startsWith(origin))).toEqual([]);
+});
