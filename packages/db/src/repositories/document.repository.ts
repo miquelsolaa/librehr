@@ -1,71 +1,15 @@
 import type { TenantTx } from "../with-tenant.js";
+import { DocumentTemplateRepository } from "./document-template.repository.js";
+import type { DocumentRow, DocumentVisibility } from "./document-types.js";
 
-export interface DocumentRow {
-  id: string;
-  organizationId: string;
-  employeeId: string | null;
-  employeeName?: string | null | undefined;
-  title: string;
-  category: string;
-  description: string | null;
-  audienceType: string;
-  targetDepartmentId: string | null;
-  targetLocationId: string | null;
-  createdById: string;
-  latestVersionNumber: number;
-  latestFilename: string;
-  latestMimeType: string;
-  latestSizeBytes: number;
-  latestStorageKey: string;
-  createdAt: Date;
-  updatedAt: Date;
-  /** DOC-001 soft delete; only ever set in data-subject exports. */
-  deletedAt: Date | null;
-}
+export type {
+  DocumentRow,
+  DocumentTemplateRow,
+  DocumentVersionRow,
+  DocumentVisibility,
+} from "./document-types.js";
 
-export interface DocumentVersionRow {
-  id: string;
-  organizationId: string;
-  documentId: string;
-  versionNumber: number;
-  storageKey: string;
-  filename: string;
-  mimeType: string;
-  sizeBytes: number;
-  sha256Hash: string;
-  uploadedById: string;
-  createdAt: Date;
-}
-
-export interface DocumentTemplateRow {
-  id: string;
-  organizationId: string;
-  name: string;
-  category: string;
-  description: string | null;
-  content: string;
-  createdById: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-/**
- * Which documents a caller may see in a listing (DOC-003), as data the query
- * can apply. Built by the API's document policy; "all" means no restriction
- * of that kind. A document is matched by exactly one rule: payslips first,
- * then company-wide documents (no employee), then personal ones.
- */
-export interface DocumentVisibility {
-  /** Employees whose payslips are visible. */
-  payslipsOf: "all" | readonly string[];
-  /** Employees whose personal (non-payslip) documents are visible. */
-  personalOf: "all" | readonly string[];
-  /** Company-wide documents: all, or those addressed to these audiences. */
-  companyWide:
-    "all" | { departmentIds: readonly string[]; locationId: string | null };
-}
-
-export class DocumentRepository {
+export class DocumentRepository extends DocumentTemplateRepository {
   async createDocument(
     tx: TenantTx,
     data: {
@@ -294,89 +238,5 @@ export class DocumentRepository {
       WHERE da.document_id = ${documentId}
       ORDER BY da.acknowledged_at DESC
     `;
-  }
-
-  // DOC-007: Document Templates
-  async createTemplate(
-    tx: TenantTx,
-    data: {
-      name: string;
-      category: string;
-      description?: string | null | undefined;
-      content: string;
-      createdById: string;
-    },
-  ): Promise<DocumentTemplateRow> {
-    const rows = await tx<DocumentTemplateRow[]>`
-      INSERT INTO document_templates (
-        name, category, description, content, created_by_id
-      ) VALUES (
-        ${data.name},
-        ${data.category},
-        ${data.description ?? null},
-        ${data.content},
-        ${data.createdById}
-      )
-      RETURNING
-        id,
-        organization_id as "organizationId",
-        name,
-        category,
-        description,
-        content,
-        created_by_id as "createdById",
-        created_at as "createdAt",
-        updated_at as "updatedAt"
-    `;
-    return rows[0]!;
-  }
-
-  async listTemplates(
-    tx: TenantTx,
-    category?: string | undefined,
-  ): Promise<DocumentTemplateRow[]> {
-    return tx<DocumentTemplateRow[]>`
-      SELECT
-        id,
-        organization_id as "organizationId",
-        name,
-        category,
-        description,
-        content,
-        created_by_id as "createdById",
-        created_at as "createdAt",
-        updated_at as "updatedAt"
-      FROM document_templates
-      WHERE 1=1
-      ${category ? tx`AND category = ${category}` : tx``}
-      ORDER BY name ASC
-    `;
-  }
-
-  async getTemplateById(
-    tx: TenantTx,
-    id: string,
-  ): Promise<DocumentTemplateRow | null> {
-    const rows = await tx<DocumentTemplateRow[]>`
-      SELECT
-        id,
-        organization_id as "organizationId",
-        name,
-        category,
-        description,
-        content,
-        created_by_id as "createdById",
-        created_at as "createdAt",
-        updated_at as "updatedAt"
-      FROM document_templates
-      WHERE id = ${id}
-      LIMIT 1
-    `;
-    return rows[0] ?? null;
-  }
-
-  async deleteTemplate(tx: TenantTx, id: string): Promise<boolean> {
-    const res = await tx`DELETE FROM document_templates WHERE id = ${id}`;
-    return res.count > 0;
   }
 }
