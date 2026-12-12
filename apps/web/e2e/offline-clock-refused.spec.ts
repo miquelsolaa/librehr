@@ -137,6 +137,9 @@ test("a refused punch opens a prefilled correction or is discarded on request", 
 
   await refused.getByRole("button", { name: "Discard" }).click();
   await dialog.getByRole("button", { name: "Discard" }).click();
+  // The open dialog hides the page from the accessibility tree, so wait for
+  // it to close before reading the notice.
+  await expect(dialog).toHaveCount(0);
   await expect(refused).toHaveCount(0);
   await page.reload();
   await expect(clockIn).toBeVisible();
