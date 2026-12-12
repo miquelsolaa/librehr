@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages, getTranslations } from "next-intl/server";
 import { UiStringsProvider } from "@librehr/ui/components/ui-strings";
 import { ThemeProvider } from "../../components/theme-provider";
+import { fontVariables } from "@/lib/fonts";
 
 // Bundled and served from our own origin: no third-party font request.
+// The Latin faces are also preloaded through lib/fonts; these imports keep
+// the same families for every other script, fetched only when used.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/bricolage-grotesque";
 import "../globals.css";
@@ -66,6 +70,9 @@ export default async function LocaleLayout({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
+  // SEC-2: the per-response nonce from proxy.ts, for the one inline script
+  // that is not Next's own (the theme bootstrap).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const messages = await getMessages();
   const t = await getTranslations({ locale });
   // Labels rendered inside @librehr/ui components (close buttons, landmarks).
@@ -84,13 +91,14 @@ export default async function LocaleLayout({
   };
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} className={fontVariables} suppressHydrationWarning>
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
           enableSystem
           disableTransitionOnChange
+          {...(nonce ? { nonce } : {})}
         >
           <NextIntlClientProvider messages={messages} locale={locale}>
             <UiStringsProvider strings={uiStrings}>
