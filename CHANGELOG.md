@@ -67,6 +67,9 @@ Entries record changes when they were made; later entries can supersede earlier 
 
 ### Fixed
 
+- **Directory and restore verification (`EMP-001`, `NFR-8`):** the initial
+  server-rendered directory remains visible without JavaScript, and the
+  backup drill pauses background work while comparing its snapshots.
 - **Leave taken can no longer be refunded (`LEA-004`):** an employee cannot cancel approved leave that has already started (409 `LEAVE_ALREADY_STARTED`); an administrator can. Pending requests can still be withdrawn.
 - **Holidays across New Year (`LEA-003`):** a leave request that spans two years now excludes the public holidays of both years from its working days.
 - **Two simultaneous leave requests (`LEA-004`):** submissions for one employee are serialised, so they can no longer overlap or overdraw the balance.

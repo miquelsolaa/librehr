@@ -142,6 +142,11 @@ a backup on the same disk does not survive losing that disk.
    forced row-level security or a `SECURITY DEFINER` permission is wrong.
    Last, it restores the storage volume and starts the application again.
 
+   For an offline verification before starting services, add `--no-start`.
+   The restore then leaves `api`, `worker` and `web` stopped; start them with
+   `docker compose --env-file .env -f infra/compose/docker-compose.yml up -d api worker web`
+   after the checks are complete.
+
    The old database is dropped **before** the dump is restored. The single
    transaction only means a `pg_restore` error leaves the new database
    empty rather than half-filled; it does not bring the old data back. That
@@ -185,7 +190,8 @@ throwaway secrets and seeds it through the public API
 employee with an encrypted national id, a clock-in, an uploaded document and a
 leave request). It then runs `backup.sh`, destroys the stack and its volumes
 (`down -v`), starts an empty Postgres with the same `.env`, runs `restore.sh`
-and starts the stack again. `infra/scripts/ci/verify-drill.sh` then requires
+with `--no-start` and starts the web and API. The worker stays stopped until
+the table snapshots have been compared. `infra/scripts/ci/verify-drill.sh` then requires
 that:
 
 - every table in `public` holds the same rows as before the backup;
@@ -207,8 +213,8 @@ export LIBREHR_COMPOSE="docker compose -p librehr-drill --env-file drill.env -f 
 ./infra/scripts/ci/seed-via-api.sh ./drill-state
 ./infra/scripts/backup.sh ./drill-backups
 $LIBREHR_COMPOSE down -v && $LIBREHR_COMPOSE up -d --wait postgres
-./infra/scripts/restore.sh ./drill-backups/librehr_backup_*.tar
-$LIBREHR_COMPOSE up -d --wait
+./infra/scripts/restore.sh ./drill-backups/librehr_backup_*.tar --no-start
+$LIBREHR_COMPOSE up -d --wait postgres api web caddy
 ./infra/scripts/ci/verify-drill.sh ./drill-state
 ```
 

@@ -4,7 +4,7 @@
 # compose stack.
 #
 # Usage, from the repository root (where .env lives):
-#   ./infra/scripts/restore.sh <librehr_backup_*.tar[.age]> [--force]
+#   ./infra/scripts/restore.sh <librehr_backup_*.tar[.age]> [--force] [--no-start]
 #
 # DESTRUCTIVE: the LibreHR database is dropped and recreated, and the storage
 # volume is emptied. The script refuses when the database holds any
@@ -28,14 +28,16 @@ SCRIPTS_DIR="$(dirname "$0")"
 
 ARCHIVE=""
 FORCE=0
+START_SERVICES=1
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
+    --no-start) START_SERVICES=0 ;;
     -*) die "unknown option: $arg" ;;
     *) [ -z "$ARCHIVE" ] || die "only one archive can be restored"; ARCHIVE="$arg" ;;
   esac
 done
-[ -n "$ARCHIVE" ] || die "usage: $0 <librehr_backup_*.tar[.age]> [--force]"
+[ -n "$ARCHIVE" ] || die "usage: $0 <librehr_backup_*.tar[.age]> [--force] [--no-start]"
 [ -f "$ARCHIVE" ] || die "archive '${ARCHIVE}' not found"
 
 # Decrypted data stays next to the archive (same storage, same protection),
@@ -135,7 +137,11 @@ compose run --rm --no-deps -T --user root --entrypoint sh api -c \
   'find /data/storage -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -C /data/storage -xf - && chown -R librehr:nodejs /data/storage' \
   <"$WORK/storage.tar"
 
-log "Starting api, worker and web..."
 STAGE=""
-compose up -d api worker web
-log "Restore complete. Check ${COMPOSE[*]} ps, sign in, and compare a few records."
+if [ "$START_SERVICES" = 1 ]; then
+  log "Starting api, worker and web..."
+  compose up -d api worker web
+  log "Restore complete. Check ${COMPOSE[*]} ps, sign in, and compare a few records."
+else
+  log "Restore complete with api, worker and web stopped. Start them with: ${COMPOSE[*]} up -d api worker web"
+fi

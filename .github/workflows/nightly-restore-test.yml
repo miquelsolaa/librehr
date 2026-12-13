@@ -105,8 +105,9 @@ jobs:
             echo "::error::expected exactly one backup archive"
             exit 1
           fi
-          ./infra/scripts/restore.sh "${archives[0]}"
-          ${LIBREHR_COMPOSE} up -d --wait --wait-timeout 300
+          ./infra/scripts/restore.sh "${archives[0]}" --no-start
+          # Keep the worker stopped until after the restored snapshot is checked.
+          ${LIBREHR_COMPOSE} up -d --wait --wait-timeout 300 postgres api web caddy
 
       - name: Verify the restored instance
         run: ./infra/scripts/ci/verify-drill.sh "${DRILL_STATE}"

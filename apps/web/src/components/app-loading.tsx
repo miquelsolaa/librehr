@@ -6,7 +6,7 @@ import { Skeleton } from "@librehr/ui";
  * loading is a skeleton). Shaped like a page header over a block of content
  * so the layout does not jump when the page arrives.
  */
-export default async function AppLoading() {
+export async function AppLoading() {
   const t = await getTranslations("errors");
   return (
     <div role="status" className="space-y-8">

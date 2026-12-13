@@ -26,12 +26,20 @@ STATE="${1:?usage: $0 <state_directory>}"
 [ -d "$STATE" ] || die "state directory '${STATE}' not found"
 rm -f "$STATE/cookies"
 
+# A worker can mutate the outbox between restore and comparison.
+running_services="$(compose ps --status running --services)"
+if printf '%s\n' "$running_services" | grep -qx worker; then
+  die "worker must be stopped before comparing the restored snapshot"
+fi
 log "1. Comparing every public table with the pre-backup snapshot..."
 snapshot_tables >"$STATE/snapshot-after.txt"
 if ! diff -u "$STATE/snapshot-before.txt" "$STATE/snapshot-after.txt" >&2; then
   die "the restored tables differ from the backed-up ones (table|rows|md5 above)"
 fi
 log "   $(wc -l <"$STATE/snapshot-after.txt" | tr -d ' ') tables identical."
+
+# Only start the worker after comparing the backup; it can now retry notices.
+compose up -d --wait --wait-timeout 300 worker
 
 log "2. Checking owners, grants and row-level security..."
 psql_db <"$(dirname "$0")/../verify-restore.sql"

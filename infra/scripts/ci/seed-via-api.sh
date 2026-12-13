@@ -130,6 +130,10 @@ print(json.dumps({
     "endDate": sys.argv[3],
 }))' "$EMPLOYEE_ID" "$LEAVE_TYPE_ID" "$LEAVE_DATE")" >/dev/null
 
+# The worker can retry queued mail while the dump is being made. Quiesce it
+# before both snapshots so the comparison checks the same database state.
+log "Stopping the worker before the snapshot and backup..."
+compose stop worker
 log "Recording the table snapshot the restore must reproduce..."
 snapshot_tables >"$STATE/snapshot-before.txt"
 for table in organizations employees time_events documents leave_requests; do
