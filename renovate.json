@@ -31,6 +31,23 @@
       "matchPackageNames": ["typescript"],
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "One PR moves package.json and the Dockerfile pins together; CI fails when they differ.",
+      "matchPackageNames": ["pnpm"],
+      "groupName": "pnpm"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Keep the pnpm pin in the Dockerfiles in step with packageManager in package.json.",
+      "managerFilePatterns": ["/^infra/docker/.+\\.Dockerfile$/"],
+      "matchStrings": [
+        "corepack prepare pnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+) --activate"
+      ],
+      "depNameTemplate": "pnpm",
+      "datasourceTemplate": "npm"
     }
   ]
 }
