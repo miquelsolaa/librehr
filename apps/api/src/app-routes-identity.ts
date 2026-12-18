@@ -12,6 +12,7 @@ import { createEmploymentHistoryRoutes } from "./routes/employment-history.js";
 import { createDepartmentRoutes } from "./routes/departments.js";
 import { createOrgGroupRoutes } from "./routes/org-groups.js";
 import { createMembershipRoutes } from "./routes/memberships.js";
+import { createMemberTwoFactorRoutes } from "./routes/member-two-factor-reset.js";
 import { createLocationRoutes } from "./routes/locations.js";
 import { createInvitationRoutes } from "./routes/invitations.js";
 import { createSetupRoutes } from "./routes/setup.js";
@@ -74,6 +75,8 @@ export function mountIdentityRoutes(app: Hono, ctx: AppContext): void {
   app.route("/v1", createDepartmentRoutes(deps.sql));
   app.route("/v1", createOrgGroupRoutes(deps.sql));
   app.route("/v1", createMembershipRoutes(deps.sql));
+  // AUTH-003: an admin resets a member's lost second factor.
+  app.route("/v1", createMemberTwoFactorRoutes(deps.sql));
   app.route("/v1", createLocationRoutes(deps.sql));
   app.route(
     "/v1",

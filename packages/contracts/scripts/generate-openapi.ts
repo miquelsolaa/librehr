@@ -204,6 +204,7 @@ import {
   ListSessionsResponseSchema,
   RevokeOtherSessionsResponseSchema,
 } from "../src/sessions.js";
+import { TwoFactorResetResponseSchema } from "../src/two-factor-reset.js";
 import {
   CustomFieldDefinitionSchema,
   CreateCustomFieldDefinitionSchema,
@@ -1036,7 +1037,41 @@ registry.registerPath({
     },
     409: {
       description:
-        "SSO_BREAK_GLASS_REQUIRED: the employee is the last admin with two-factor authentication of an organization that requires single sign-on (AUTH-004)",
+        "LAST_ADMIN: the employee is the organization's last active admin. SSO_BREAK_GLASS_REQUIRED: the employee is the last admin with two-factor authentication of an organization that requires single sign-on (AUTH-004)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/v1/employees/{id}/two-factor/reset",
+  summary:
+    "Reset the lost second factor of another member of this organization only (admin, session-only, audited, AUTH-003). Ends their sessions and personal access tokens.",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Second factor reset; the member enrols again",
+      content: {
+        "application/json": { schema: TwoFactorResetResponseSchema },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description:
+        "Not an admin, a personal access token, or TWO_FACTOR_RESET_SELF (your own account)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No employee with an account in this organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description:
+        "TWO_FACTOR_NOT_ENABLED, TWO_FACTOR_RESET_OTHER_ORGANIZATION (the operator resets it) or SSO_BREAK_GLASS_REQUIRED",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -3800,6 +3835,7 @@ import type {
   TokenCreatedResponse,
 } from '../src/tokens.js';
 import type { ListSessionsResponse, RevokeOtherSessionsResponse } from '../src/sessions.js';
+import type { TwoFactorResetResponse } from '../src/two-factor-reset.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -4011,6 +4047,12 @@ export class LibreHrApiClient {
     return this.request<EmployeeProfile>(\`/v1/employees/\${id}/terminate\`, {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async resetMemberTwoFactor(id: string): Promise<TwoFactorResetResponse> {
+    return this.request<TwoFactorResetResponse>(\`/v1/employees/\${id}/two-factor/reset\`, {
+      method: 'POST',
     });
   }
 

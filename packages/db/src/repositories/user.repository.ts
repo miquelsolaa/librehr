@@ -265,6 +265,43 @@ export class UserRepository {
   }
 
   /**
+   * AUTH-003 admin reset of a lost second factor: clears the secret,
+   * recovery codes, pending setup and last step. False when the account has
+   * no 2FA on.
+   */
+  async resetTwoFactor(tx: TenantTx | Sql, userId: string): Promise<boolean> {
+    const rows = await tx<{ id: string }[]>`
+      UPDATE users
+      SET
+        two_factor_enabled = false,
+        two_factor_secret = NULL,
+        two_factor_recovery_codes = NULL,
+        two_factor_pending_secret = NULL,
+        two_factor_pending_recovery_codes = NULL,
+        two_factor_pending_expires_at = NULL,
+        two_factor_last_step = NULL,
+        updated_at = now()
+      WHERE id = ${userId} AND two_factor_enabled = true
+      RETURNING id
+    `;
+    return rows.length > 0;
+  }
+
+  /**
+   * AUTH-003: whether a member of the current organization also belongs to
+   * another active one (migration 0081). Null when the user is not a member
+   * of the current organization at all.
+   */
+  async isMemberElsewhere(
+    tx: TenantTx,
+    userId: string,
+  ): Promise<boolean | null> {
+    const [row] = await tx<{ elsewhere: boolean | null }[]>`
+      SELECT public.librehr_auth_member_elsewhere(${userId}::uuid) AS elsewhere`;
+    return row?.elsewhere ?? null;
+  }
+
+  /**
    * Records `step` as the newest accepted TOTP time step, only if it is later
    * than the stored one. One conditional UPDATE, so of two requests carrying
    * the same code only one succeeds; returns false for a replay.

@@ -6,7 +6,7 @@ Use the LibreHR address provided by your organization. The navigation shows the 
 
 ## Sign in
 
-Open your invitation link to join the organization. Once your account is set up, sign in with your login email and password, or use single sign-on if your organization provides it. Enter the code from your authenticator when prompted. If you have lost access, use the password-reset link on the sign-in page or contact your administrator.
+Open your invitation link to join the organization. Once your account is set up, sign in with your login email and password, or use single sign-on if your organization provides it. Enter the code from your authenticator when prompted. If you have lost access, use the password-reset link on the sign-in page. If you lost your authenticator and recovery codes, ask an administrator to reset your two-factor authentication from your profile; you then sign in with your password and set it up again. To sign out of every other device, open **Settings > Security & 2FA** and choose **Sign out of other sessions**.
 
 If your account can confirm its current password, open the **Account menu** and choose **Change login email**. Enter the new address and your current password. LibreHR sends the confirmation link to the new address and a notice to the old one. Use the link within one hour while signed in to the same account. If it opens in another browser, sign in with your current address and reopen the link. Once confirmed, sign in with your new address and create replacement personal access tokens if needed. Your HR contact address is maintained separately.
 

@@ -184,6 +184,7 @@ import type {
   TokenCreatedResponse,
 } from '../src/tokens.js';
 import type { ListSessionsResponse, RevokeOtherSessionsResponse } from '../src/sessions.js';
+import type { TwoFactorResetResponse } from '../src/two-factor-reset.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -395,6 +396,12 @@ export class LibreHrApiClient {
     return this.request<EmployeeProfile>(`/v1/employees/${id}/terminate`, {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async resetMemberTwoFactor(id: string): Promise<TwoFactorResetResponse> {
+    return this.request<TwoFactorResetResponse>(`/v1/employees/${id}/two-factor/reset`, {
+      method: 'POST',
     });
   }
 

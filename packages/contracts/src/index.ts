@@ -3,6 +3,7 @@ export * from "./errors.js";
 export * from "./audit.js";
 export * from "./account-email.js";
 export * from "./auth.js";
+export * from "./two-factor-reset.js";
 export * from "./org.js";
 export * from "./invitations.js";
 export * from "./auditor-access.js";

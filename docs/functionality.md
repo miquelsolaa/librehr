@@ -37,9 +37,11 @@ the README use fictional data and do not demonstrate a live integration.
 
 - **Employee** (`/people/[id]`): Profile and selected actions including self-service, emergency
   contacts, custom fields, termination (refused with `409 LAST_ADMIN` for the organization's last
-  active administrator, also when dated in the future), sensitive-field reveal, kiosk PIN, and a
-  kiosk badge that only admins assign (`PUT`/`DELETE /v1/people/:id/badge`, unique per organization; a PIN reset
-  never changes it). Profile and emergency-contact load failures are shown explicitly. Does not
+  active administrator, also when dated in the future), an admin reset of another member's lost
+  second factor (AUTH-003; not their own, not an account that also belongs to another
+  organization: the operator's `reset-two-factor` command covers those), sensitive-field reveal,
+  kiosk PIN, and a kiosk badge that only admins assign (`PUT`/`DELETE /v1/people/:id/badge`,
+  unique per organization; a PIN reset never changes it). Profile and emergency-contact load failures are shown explicitly. Does not
   implement every target profile tab.
 
 - **Organization chart** (`/people/org-chart`): Reporting hierarchy; each card lists the secondary
@@ -118,11 +120,13 @@ the README use fictional data and do not demonstrate a live integration.
 - **Retention** (`/settings/retention`): Administrators review the latest reporting counts and
   change reporting periods where enforcement is off. Enforcement controls are managed separately.
 
-- **Security** (`/settings/security`): Organization security settings, two-factor controls and what
+- **Security** (`/settings/security`): The account's active sessions, each with an end button, and
+  "Sign out of other sessions" (AUTH-002, `DELETE /v1/auth/sessions`, every session but this one).
+  Organization security settings, two-factor controls and what
   leads of departments, projects and areas see of their members (ORG-007). "Require 2FA for all
   members" (AUTH-003) is enforced by the API: a member without TOTP, auditors included, gets `403
 TWO_FACTOR_ENROLMENT_REQUIRED` everywhere except `GET /v1/me`, 2FA setup, sign-out, listing and
-  ending their own sessions, listing and revoking their own personal access tokens, and the public
+  ending their own sessions (one or all others), listing and revoking their own personal access tokens, and the public
   sign-in and recovery routes (an exact list; the SSO configuration stays closed), and the web app
   shows only this page, with a notice, until 2FA is on. Their personal access tokens are refused and they cannot create new ones. Kiosk device
   accounts are exempt. Only an admin who has 2FA can switch the setting on
