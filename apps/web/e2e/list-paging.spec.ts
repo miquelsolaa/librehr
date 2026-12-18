@@ -123,6 +123,8 @@ test("corrections: a failed next page offers a retry", async ({ page }) => {
       .getByRole("alert")
       .filter({ hasText: "Could not load older corrections" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("button", { name: "Try again" }),
+  ).toBeVisible();
   await expect(page.getByText("Forgot 1", { exact: true })).toBeVisible();
 });
