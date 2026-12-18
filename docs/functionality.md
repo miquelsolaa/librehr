@@ -120,9 +120,10 @@ the README use fictional data and do not demonstrate a live integration.
 - **Security** (`/settings/security`): Organization security settings, two-factor controls and what
   leads of departments, projects and areas see of their members (ORG-007). "Require 2FA for all
   members" (AUTH-003) is enforced by the API: a member without TOTP, auditors included, gets `403
-TWO_FACTOR_ENROLMENT_REQUIRED` everywhere except `GET /v1/me`, `/v1/auth/*` (2FA setup, sign-out,
-  sessions) and the public sign-in routes, and the web app shows only this page, with a notice, until
-  2FA is on. Their personal access tokens are refused and they cannot create new ones. Kiosk device
+TWO_FACTOR_ENROLMENT_REQUIRED` everywhere except `GET /v1/me`, 2FA setup, sign-out, listing and
+  ending their own sessions, listing and revoking their own personal access tokens, and the public
+  sign-in and recovery routes (an exact list; the SSO configuration stays closed), and the web app
+  shows only this page, with a notice, until 2FA is on. Their personal access tokens are refused and they cannot create new ones. Kiosk device
   accounts are exempt. Only an admin who has 2FA can switch the setting on
   (`409 TWO_FACTOR_REQUIRED_TO_ENFORCE`).
 

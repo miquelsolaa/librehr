@@ -8,25 +8,67 @@ import {
   loadTwoFactorState,
 } from "../lib/two-factor-enforcement.js";
 
+type Verb = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
 /**
  * What an interactive session may still call while its organization requires
- * 2FA and the account has not enrolled (AUTH-003): enough to enrol and to
- * leave, nothing that reads or changes HR data.
+ * 2FA and the account has not enrolled (AUTH-003): enough to enrol, to leave
+ * and to contain a leaked credential, nothing that reads or changes HR data
+ * or the organization's settings. Exact routes, as registered: a route added
+ * later under `/v1/auth` or `/v1/sso` stays closed, and
+ * test/two-factor-enrolment-routes.test.ts fails until it is classified.
  *
  * - `GET /v1/me`, which carries `twoFactorEnrolmentRequired` so the web
  *   shell can send the person to enrolment;
- * - the account's own sign-in surface (`/v1/auth/*`: 2FA setup, enable and
- *   verify, sign out, listing and revoking its sessions) and the public
- *   sign-in routes (SSO, invitations). A blocked cookie must not stop
- *   anyone from signing in again on the same browser; these routes act on
- *   the caller's own account and keep their own checks.
+ * - the public sign-in and recovery routes (password sign-in and 2FA
+ *   verify, password reset, email verification links, the Business SSO
+ *   sign-in, invitations): a blocked cookie must not stop anyone from
+ *   signing in again on the same browser;
+ * - enrolling (2FA setup and enable) and signing out;
+ * - listing and ending the account's own sessions, and listing and revoking
+ *   its own personal access tokens, so a blocked member can still cut off a
+ *   leaked session or token. Creating a token stays closed.
+ *
+ * Not here on purpose: the SSO configuration routes (admin settings), 2FA
+ * disable, asking for an email verification link, and everything else.
  */
-const ENROLMENT_ALLOWED: readonly { method: string | null; path: RegExp }[] = [
-  { method: "GET", path: /^\/v1\/me$/ },
-  { method: null, path: /^\/v1\/(auth|sso)(\/|$)/ },
-  { method: "POST", path: /^\/v1\/invitations\/accept$/ },
-  { method: "GET", path: /^\/v1\/invitations\/[^/]+$/ },
+export const ENROLMENT_ALLOWED_ROUTES: readonly (readonly [Verb, string])[] = [
+  ["GET", "/v1/me"],
+  ["POST", "/v1/auth/sign-in"],
+  ["POST", "/v1/auth/2fa/verify"],
+  ["POST", "/v1/auth/password-reset"],
+  ["POST", "/v1/auth/password-reset/confirm"],
+  ["POST", "/v1/auth/email-verification/confirm"],
+  ["POST", "/v1/auth/2fa/setup"],
+  ["POST", "/v1/auth/2fa/enable"],
+  ["POST", "/v1/auth/sign-out"],
+  ["GET", "/v1/auth/sessions"],
+  ["DELETE", "/v1/auth/sessions/:id"],
+  ["GET", "/v1/tokens"],
+  ["DELETE", "/v1/tokens/:id"],
+  ["POST", "/v1/sso/authorize"],
+  ["GET", "/v1/sso/callback"],
+  ["POST", "/v1/invitations/accept"],
+  ["GET", "/v1/invitations/:token"],
 ];
+
+/** `/v1/tokens/:id` -> /^\/v1\/tokens\/[^/]+$/ (one path segment per param). */
+function templatePattern(template: string): RegExp {
+  const source = template
+    .split("/")
+    .map((part) =>
+      part.startsWith(":")
+        ? "[^/]+"
+        : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    )
+    .join("\\/");
+  return new RegExp(`^${source}$`);
+}
+
+const ENROLMENT_ALLOWED = ENROLMENT_ALLOWED_ROUTES.map(([method, route]) => ({
+  method,
+  path: templatePattern(route),
+}));
 
 /** Whether a session that still has to enrol 2FA may call `method path`. */
 export function twoFactorEnrolmentAllows(
@@ -35,9 +77,7 @@ export function twoFactorEnrolmentAllows(
 ): boolean {
   if (!path.startsWith("/v1/")) return true;
   const verb = method.toUpperCase() === "HEAD" ? "GET" : method.toUpperCase();
-  return ENROLMENT_ALLOWED.some(
-    (a) => (a.method === null || a.method === verb) && a.path.test(path),
-  );
+  return ENROLMENT_ALLOWED.some((a) => a.method === verb && a.path.test(path));
 }
 
 /**
