@@ -309,14 +309,31 @@ test.describe("ADM-002 audit log export (non-admin)", () => {
   });
 });
 
+const STALE_WARNING = /more than 48 hours ago/;
+
 test.describe("ADM-002 audit log integrity check", () => {
   test("shows the newest verified run", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-01-15T12:00:00.000Z"));
     await signIn(page, "admin");
     await mockAudit(page, { role: "admin" });
     await openAuditSettings(page);
     await expect(
       page.getByRole("status").filter({ hasText: "1,234 entries checked" }),
     ).toContainText("Jan 15, 2026");
+    await expect(page.getByText(STALE_WARNING)).toHaveCount(0);
+  });
+
+  test("warns when the newest run is older than 48 hours", async ({ page }) => {
+    // The daily job stopped: the old result is shown, flagged as stale.
+    await page.clock.setFixedTime(new Date("2026-01-17T09:00:01.000Z"));
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+    await expect(
+      page.getByRole("status").filter({ hasText: "1,234 entries checked" }),
+    ).toBeVisible();
+    await expect(page.getByText(STALE_WARNING)).toContainText("Jan 15, 2026");
+    await expectNoAxeViolations(page);
   });
 
   test("alerts when the chain did not verify", async ({ page }) => {
