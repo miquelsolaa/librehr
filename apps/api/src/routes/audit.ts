@@ -158,9 +158,19 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
     );
     if (!allowed) return forbiddenAuditProblem(c);
 
-    const last = await withUserTenant(sql, user, (tx) =>
-      auditRepo.latestByAction(tx, AUDIT_CHAIN_VERIFIED_ACTION),
-    );
+    const last = await withUserTenant(sql, user, async (tx) => {
+      const row = await auditRepo.latestByAction(
+        tx,
+        AUDIT_CHAIN_VERIFIED_ACTION,
+      );
+      // TIM-008: an inspector's look at the integrity check is logged too.
+      await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.audit_chain_status_access",
+        resourceType: "audit_log",
+        metadata: { found: row !== null },
+      });
+      return row;
+    });
     // Stored by the worker; anything that does not parse is reported as no
     // usable run rather than as a verified chain.
     const parsed = AuditChainVerificationSchema.omit({
@@ -179,7 +189,10 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
   });
 
   // ADM-002: every entry the filters of GET /audit match, as CSV. The export
-  // is audited with its filter ids, dates and row count only, never the rows.
+  // is audited with its filter ids, dates and row count only, never the rows:
+  // as audit.export, or as inspector.audit_log_export when an auditor
+  // (labour inspector) downloads it (TIM-008), so the four-year purge floor
+  // of inspector.* entries keeps it (migration 0080).
   router.get("/audit/export", exportAuth, async (c) => {
     const user = c.get("user");
     const allowed = can(
@@ -211,18 +224,31 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
     // matching entries at this moment.
     let page = await withTenant(sql, tenant, async (tx) => {
       const first = await readPage(tx);
-      await auditRepo.log(tx, {
-        actorId: user.id,
-        action: "audit.export",
+      const metadata = {
+        rowCount: await auditRepo.count(tx, filters),
+        ...(filters.actorId ? { actorId: filters.actorId } : {}),
+        ...(filters.resourceId ? { resourceId: filters.resourceId } : {}),
+        ...(filters.from ? { from: filters.from } : {}),
+        ...(filters.to ? { to: filters.to } : {}),
+      };
+      const inspectorEntry = await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.audit_log_export",
         resourceType: "audit_log",
         metadata: {
-          rowCount: await auditRepo.count(tx, filters),
-          ...(filters.actorId ? { actorId: filters.actorId } : {}),
-          ...(filters.resourceId ? { resourceId: filters.resourceId } : {}),
-          ...(filters.from ? { from: filters.from } : {}),
-          ...(filters.to ? { to: filters.to } : {}),
+          ...metadata,
+          ...(filters.resourceType
+            ? { resourceType: filters.resourceType }
+            : {}),
         },
       });
+      if (!inspectorEntry) {
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "audit.export",
+          resourceType: "audit_log",
+          metadata,
+        });
+      }
       return first;
     });
 

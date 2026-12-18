@@ -139,7 +139,8 @@ export const AUDIT_LOG_KEPT_ACTIONS = [
 
 /**
  * Audit actions that document access to and issue of working-time records
- * (TIM-006 exports, TIM-008 inspector reads, TIM-003 corrections): an
+ * (TIM-006 exports, TIM-008 inspector reads and audit-log exports, TIM-003
+ * corrections; an auditor's audit-log export is `inspector.audit_log_export`): an
  * audit_log purge keeps them for {@link AUDIT_LOG_TIME_RECORD_FLOOR_DAYS},
  * whatever period the organization configured, so an issued export or an
  * inspector access stays traceable as long as the records themselves (ET

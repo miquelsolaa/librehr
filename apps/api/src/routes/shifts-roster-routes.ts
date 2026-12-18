@@ -75,6 +75,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
           employeeId: employeeId ?? null,
           count: visible.length,
         },
+        subjectEmployeeIds: visible.map((r) => r.employeeId),
       });
       return withNightMinutes(visible);
     });

@@ -133,6 +133,7 @@ describe("audit_log retention purge (0053)", () => {
         ('time.export', 'time_export', now() - interval '2 years'),
         ('inspector.timesheet_access', 'timesheet', now() - interval '3 years'),
         ('time.correction.reject', 'time_correction', now() - interval '1000 days'),
+        ('inspector.audit_log_export', 'audit_log', now() - interval '30 months'),
         ('employee.update', 'employee', now() - interval '2 years'),
         ('time.export', 'time_export', now() - interval '5 years'),
         ('inspector.timesheet_access', 'timesheet', now() - interval '5 years')`;
@@ -164,6 +165,7 @@ describe("audit_log retention purge (0053)", () => {
     expect(left.map((r) => r.action)).toEqual([
       "inspector.timesheet_access",
       "time.correction.reject",
+      "inspector.audit_log_export",
       "time.export",
     ]);
     // Purged entries leave their links: the chain still verifies.
