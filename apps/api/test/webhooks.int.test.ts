@@ -20,6 +20,7 @@ import { runMigrations } from "@librehr/db/migrate";
 import type { AuthUser, ProblemDetails, WebhookItem } from "@librehr/contracts";
 import { verifyWebhookSignature } from "@librehr/core";
 import { openWebhookSecret, sealWebhookSecret } from "@librehr/db";
+import { insertWebhookFixture } from "@librehr/db/test-support/webhook-fixtures";
 import { createApp } from "../src/app.js";
 import type { AuthPort, AuthSession } from "../src/ports/auth.js";
 import type { OutboundSender } from "../src/lib/outbound-request.js";
@@ -349,19 +350,20 @@ describe("Outbound Webhooks API (ADM-006)", () => {
 
   it("re-checks the URL before sending and never sends to a private target", async () => {
     // A row stored before the guard existed (or whose DNS changed since).
-    const [legacy] = await db.adminSql<{ id: string }[]>`
-      INSERT INTO webhooks (organization_id, name, url, secret, events)
-      VALUES (${orgId}, 'Legacy', 'http://169.254.169.254/latest', 'whsec_legacy',
-              '["employee.created"]'::jsonb)
-      RETURNING id`;
-    const res = await call("POST", `/v1/webhooks/${legacy!.id}/test`, admin);
+    const legacy = await insertWebhookFixture(db.adminSql, {
+      organizationId: orgId,
+      name: "Legacy",
+      url: "http://169.254.169.254/latest",
+      events: ["employee.created"],
+    });
+    const res = await call("POST", `/v1/webhooks/${legacy.id}/test`, admin);
     expect(res.status).toBe(400);
     expect(((await res.json()) as ProblemDetails).code).toBe(
       "OUTBOUND_URL_NOT_ALLOWED",
     );
     expect(sendWebhook).not.toHaveBeenCalled();
 
-    await db.adminSql`DELETE FROM webhooks WHERE id = ${legacy!.id}`;
+    await db.adminSql`DELETE FROM webhooks WHERE id = ${legacy.id}`;
   });
 
   it("does not follow redirects and keeps errors generic", async () => {

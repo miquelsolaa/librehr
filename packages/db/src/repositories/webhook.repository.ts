@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { TenantTx } from "../with-tenant.js";
-import {
-  storedEnvelopeVersion,
-  type EncryptedColumnRef,
-} from "../crypto/encrypted-columns.js";
+import type { EncryptedColumnRef } from "../crypto/encrypted-columns.js";
 import {
   openWebhookSecret,
   sealWebhookSecret,
@@ -22,16 +19,16 @@ function secretRef(
   return { table: "webhooks", column: "secret", organizationId, rowId };
 }
 
+/**
+ * Opens the stored secret. Only sealed values are accepted: anything else
+ * throws an EncryptedColumnError, like a secret sealed for another row.
+ */
 function revealSecret(row: {
   id: string;
   organizationId: string;
   secret: string;
 }): string {
-  // A value that is not an envelope is read as is: test fixtures insert
-  // plaintext secrets directly. Everything the API writes is sealed.
-  return storedEnvelopeVersion(row.secret) === null
-    ? row.secret
-    : openWebhookSecret(row.secret, secretRef(row.organizationId, row.id));
+  return openWebhookSecret(row.secret, secretRef(row.organizationId, row.id));
 }
 
 export interface WebhookRow {

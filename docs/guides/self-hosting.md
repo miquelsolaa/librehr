@@ -612,11 +612,12 @@ not contain a comma.
    those backups (and, on an S3 bucket with versioning, the old object
    versions), since they are still readable with the leaked key.
 
-The command rewrites national ids, IBANs, SSO client secrets, webhook signing
-secrets and two-factor secrets that are version 1 envelopes, version 2
-envelopes under a key other than the active one, or legacy plaintext (SSO
-client secrets, webhook secrets and two-factor secrets written before
-encryption) as version 2 under the active key. It then reads every stored
+The command rewrites national ids, IBANs, SSO client secrets and two-factor
+secrets that are version 1 envelopes, version 2 envelopes under a key other
+than the active one, or legacy plaintext (SSO client secrets and two-factor
+secrets written before encryption) as version 2 under the active key. Webhook
+signing secrets are sealed with `WEBHOOK_SECRET_KEY`, not the envelope key,
+so the command leaves them alone. It then reads every stored
 document file: a file sealed under another key is decrypted, checked against
 the SHA-256 recorded at upload, written to a new storage key under the active
 key, and its version row is moved to the new file before the old file is

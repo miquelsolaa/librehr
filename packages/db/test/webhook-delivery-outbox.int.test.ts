@@ -8,6 +8,7 @@ import {
 } from "@librehr/testing";
 import { runMigrations } from "../src/migrate.js";
 import { withTenant } from "../src/with-tenant.js";
+import { insertWebhookFixture } from "../test-support/webhook-fixtures.js";
 
 // ADM-006, migration 0079: the API queues deliveries (INSERT only), the
 // worker reads and updates them inside one organization's RLS context, and
@@ -48,8 +49,12 @@ describe("webhook delivery outbox RLS (migration 0079)", () => {
     ] as const) {
       await db.adminSql`INSERT INTO organizations (id, name, slug, timezone)
         VALUES (${org}, 'Hooks', ${org}, 'Europe/Madrid')`;
-      await db.adminSql`INSERT INTO webhooks (id, organization_id, name, url, secret, events)
-        VALUES (${hook}, ${org}, 'h', 'https://hooks.example.com', 's', '["employee.created"]'::jsonb)`;
+      await insertWebhookFixture(db.adminSql, {
+        organizationId: org,
+        id: hook,
+        url: "https://hooks.example.com",
+        events: ["employee.created"],
+      });
     }
   }, 120000);
 
