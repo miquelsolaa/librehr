@@ -36,6 +36,9 @@ mask() {
   echo "APP_URL=https://${domain}"
   echo "BETTER_AUTH_URL=https://${domain}"
   echo "SMTP_HOST=localhost"
+  # No TLS relay runs in CI, and production requires STARTTLS unless told
+  # otherwise (SMTP_TLS, audit 30): opt this throwaway local relay out.
+  echo "SMTP_TLS=none"
   # No clamd runs in CI. The production guard (D-6) refuses to start with
   # MALWARE_SCANNER=none unless unscanned uploads are acknowledged; these
   # throwaway stacks hold no real documents, so they say so.

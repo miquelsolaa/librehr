@@ -83,6 +83,22 @@ describe("CI smoke env", () => {
     assert.equal(env.get("APP_URL"), "https://librehr.localhost");
   });
 
+  it("opts the local relay out of STARTTLS, which production requires by default", () => {
+    // No TLS relay runs in CI: without SMTP_TLS=none the first mail would
+    // fail on the production default (audit 30).
+    const env = generate();
+    assert.equal(env.get("SMTP_HOST"), "localhost");
+    assert.equal(env.get("SMTP_TLS"), "none");
+    // ...and the compose file hands it to both services that send mail.
+    const compose = read("infra/compose/docker-compose.yml");
+    const services = compose.split(/^ {2}(?=[a-z][a-z0-9_-]*:\s*$)/m);
+    for (const name of ["api", "worker"]) {
+      const block = services.find((part) => part.startsWith(`${name}:`));
+      assert.ok(block, `service ${name} exists`);
+      assert.match(block, /^\s+SMTP_TLS: \$\{SMTP_TLS:-\}$/m, name);
+    }
+  });
+
   it("generates fresh secrets, 32 random bytes for the keys", () => {
     const first = generate();
     const second = generate();
