@@ -113,6 +113,30 @@ describe("GET /v1/audit/chain-status", () => {
     });
   });
 
+  it("takes the newest run by chain position, not by clock", async () => {
+    // A later run stamped earlier (clock step back on the worker host) is
+    // still the newest: the chain order is the commit order.
+    const late = await seedScopedOrg(db.sql, "chain-status-d");
+    const run = (runDate: string, createdAt: string) =>
+      withTenant(
+        db.sql,
+        { organizationId: late.orgId },
+        (tx) => tx`
+          INSERT INTO audit_log (organization_id, action, resource_type, metadata, created_at)
+          VALUES (${late.orgId}, 'audit.chain_verified', 'audit_chain',
+            ${tx.json({ runDate, status: "verified", linksChecked: 1, problemCount: 0, problems: {} })},
+            ${createdAt})`,
+      );
+    await run("2026-12-17", "2026-12-17T03:00:00Z");
+    await run("2026-12-18", "2026-12-16T03:00:00Z");
+    const latest = await withTenant(
+      db.sql,
+      { organizationId: late.orgId },
+      (tx) => new AuditRepository().latestByAction(tx, "audit.chain_verified"),
+    );
+    expect(latest?.metadata).toMatchObject({ runDate: "2026-12-18" });
+  });
+
   it("does not present an unreadable record as verified", async () => {
     await record(fresh.orgId, { runDate: "not a date", status: "verified" });
     expect((await status(fresh.admin)).body).toEqual({ lastRun: null });

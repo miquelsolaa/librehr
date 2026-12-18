@@ -122,7 +122,12 @@ export class AuditRepository {
     await tx`SELECT set_config('app.current_org', ${tx.__tenantContext.organizationId}, true)`;
   }
 
-  /** Newest entry of the current tenant with this action, if any. */
+  /**
+   * Newest entry of the current tenant with this action, if any. Newest
+   * means highest chain position: entries of one transaction share
+   * created_at (now()), and the chain order is the commit order. An entry
+   * of the caller's own transaction, not linked yet, sorts last.
+   */
   async latestByAction(
     tx: TenantTx,
     action: string,
@@ -134,7 +139,7 @@ export class AuditRepository {
       FROM audit_log
       WHERE organization_id = ${tx.__tenantContext.organizationId}
         AND action = ${action}
-      ORDER BY created_at DESC, id DESC
+      ORDER BY chain_seq DESC NULLS LAST, created_at DESC, id DESC
       LIMIT 1
     `;
     const row = rows[0];
