@@ -91,6 +91,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-LibreHR <noreply@librehr.local>}
+      SMTP_TLS: ${SMTP_TLS:-}
       STORAGE_LOCAL_DIR: /data/storage
       # DOC-004: `local` (the volume below) or `s3` with the STORAGE_S3_*
       # settings (docs/guides/self-hosting.md#document-storage).
@@ -141,6 +142,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-LibreHR <noreply@librehr.local>}
+      SMTP_TLS: ${SMTP_TLS:-}
       # Job scheduler (docs/guides/job-scheduler.md).
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
       SCHEDULER_TICK_CRON: ${SCHEDULER_TICK_CRON:-*/15 * * * *}

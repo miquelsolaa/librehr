@@ -17,6 +17,27 @@ and `librehr_verify_audit_chain()` no longer blocks writes while it runs. After 
 - If you created `librehr_worker` after migrating, run `infra/scripts/create-worker-role.sh` again
   (or `SELECT librehr_grant_worker_privileges()`) to grant it the new verification functions.
 
+## SMTP now requires TLS in production (`SMTP_TLS`)
+
+With `NODE_ENV=production`, the API and worker now refuse to send mail or SMTP credentials over
+an unencrypted connection. Unless `SMTP_TLS` is set, port 465 uses implicit TLS and every other
+port requires STARTTLS (TLS 1.2 or newer, certificate verified). Earlier releases upgraded only
+when the relay offered STARTTLS and otherwise sent credentials and mail in plaintext.
+
+Nothing changes for a relay that offers STARTTLS with a valid certificate (most providers on
+port 587). Before upgrading, check yours:
+
+- **A relay on the same host or a private network without TLS** (a local Postfix container, a
+  LAN smarthost): set `SMTP_TLS=none` in `.env`. The bundled compose file passes it to the API and
+  worker, and both log a warning at start.
+- **A relay on port 465**: nothing to do (`implicit`).
+- **A relay that offers no STARTTLS over the internet**: switch to its TLS port or another relay.
+
+If the relay cannot be reached with TLS after the upgrade, invitations and password resets fail
+with an error in the API log, `email.send` jobs fail and are retried, and notice emails log
+`notice email delivery failed` with `errorCode` (for example `ETLS`) until they expire. The
+transport also gives up sooner now: 10 seconds to connect or greet, 30 seconds of silence.
+
 ## Webhook event delivery (migration 0079)
 
 Webhooks now deliver the events they subscribe to; before this release only the test ping was

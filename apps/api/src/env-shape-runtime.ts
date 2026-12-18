@@ -1,5 +1,6 @@
 // Mail, logging, proxy, limits and licence settings (third fragment of the env schema).
 import { z } from "zod";
+import { SMTP_TLS_MODES } from "@librehr/db/outbound/smtp";
 import { DEFAULT_REPORT_MIN_GROUP_SIZE } from "@librehr/contracts";
 import {
   DEFAULT_GLOBAL_IP_PER_MIN,
@@ -18,6 +19,9 @@ export const runtimeEnvShape = {
   SMTP_USER: optionalString,
   SMTP_PASS: optionalString,
   SMTP_FROM: z.string().default("LibreHR <noreply@librehr.local>"),
+  // starttls | implicit | none; unset: implicit on port 465, otherwise
+  // starttls in production and opportunistic STARTTLS elsewhere.
+  SMTP_TLS: optionalString.pipe(z.enum(SMTP_TLS_MODES).optional()),
   LOG_LEVEL: z.string().default("info"),
   /** Further allowed CORS origins, comma-separated. */
   CORS_ORIGINS: originList,

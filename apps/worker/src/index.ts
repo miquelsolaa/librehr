@@ -52,6 +52,11 @@ export async function startWorker(): Promise<void> {
   await clearHeartbeatFile(env.HEARTBEAT_FILE);
 
   const mailer = env.SMTP ? createSmtpMailer(env.SMTP) : null;
+  if (env.SMTP?.tls === "none" && env.NODE_ENV === "production") {
+    logger.warn({
+      msg: "SMTP_TLS=none: mail and SMTP credentials can travel unencrypted; use it only for a relay on this host or a private network",
+    });
+  }
   if (!mailer) {
     logger.warn({
       msg: "SMTP_HOST is not set: email.send jobs will fail and be retried until SMTP is configured",

@@ -76,7 +76,7 @@ export interface DispatchReport {
   organizations: number;
   /** New jobs sent to their queue. */
   enqueued: number;
-  /** Periods already enqueued by an earlier tick (any state but cancelled). */
+  /** Periods already enqueued by an earlier tick (see EnqueuedIndex). */
   alreadyEnqueued: number;
   /** Organizations skipped because of an error (logged by id). */
   failed: number;
@@ -116,10 +116,12 @@ export function payloadFor(
  * jobs due in its local time (`dueScheduledJobs`, organization and location
  * zones) and enqueues each one that was not enqueued before.
  *
- * Idempotent: a period is skipped when pg-boss still holds a job with its
- * singleton key in any state but cancelled (finished jobs are kept 3 days,
- * longer than the 2-day catch-up window), and the `exclusive` queue policy
- * rejects a concurrent duplicate. Handlers are idempotent as well, so a race
+ * Idempotent: a period is skipped when pg-boss holds a job with its
+ * singleton key that is queued, running, retrying or completed (finished
+ * jobs are kept 3 days, longer than the 2-day catch-up window), and the
+ * `exclusive` queue policy rejects a concurrent duplicate. A period whose
+ * job failed after its retries is sent again, up to MAX_JOBS_PER_PERIOD
+ * jobs (lib/enqueued-index.ts). Handlers are idempotent as well, so a race
  * costs at most one redundant run.
  *
  * When `retention.enforce` is scheduled, the tick also enqueues the

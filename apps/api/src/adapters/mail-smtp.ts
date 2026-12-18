@@ -1,9 +1,15 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import {
+  smtpTransportOptions,
+  type SmtpTlsMode,
+} from "@librehr/db/outbound/smtp";
 import type { MailPort, MailMessage } from "../ports/mail.js";
 
 export interface SmtpConfig {
   host: string;
   port: number;
+  /** SMTP_TLS; the worker's transport uses the same options. */
+  tls: SmtpTlsMode;
   user?: string | undefined;
   pass?: string | undefined;
   from: string;
@@ -15,15 +21,7 @@ export class SmtpMailAdapter implements MailPort {
 
   constructor(config: SmtpConfig) {
     this.from = config.from;
-    this.transporter = nodemailer.createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.port === 465,
-      auth:
-        config.user && config.pass
-          ? { user: config.user, pass: config.pass }
-          : undefined,
-    });
+    this.transporter = nodemailer.createTransport(smtpTransportOptions(config));
   }
 
   async sendMail(message: MailMessage): Promise<void> {
