@@ -8,6 +8,10 @@ import { ChevronLeft } from "lucide-react";
 import { ErrorState, PageHeader, Skeleton, StatStrip } from "@librehr/ui";
 import { formatHours } from "@/lib/format";
 import { GenerateRosterDialog } from "./generate-roster-dialog";
+import {
+  RosterWarningsPanel,
+  type RosterWarningsState,
+} from "./roster-warnings-panel";
 import { RosterGrid } from "./roster-grid";
 import { SwapRequestDialog } from "./swap-request-dialog";
 import { SwapsList } from "./swaps-list";
@@ -21,6 +25,12 @@ export default function ShiftRosterPage() {
   const tApprovals = useTranslations("approvals");
   const roster = useRosterMonth();
   const [activeTab, setActiveTab] = React.useState<"grid" | "swaps">("grid");
+  // TIM-005: warnings of the last roster change (generation or swap).
+  const [warnings, setWarnings] = React.useState<RosterWarningsState | null>(
+    null,
+  );
+  const showWarnings = (state: RosterWarningsState | null) =>
+    setWarnings(state && state.warningCount > 0 ? state : null);
 
   const { assignments, swaps, patterns, loaded } = roster;
 
@@ -77,7 +87,10 @@ export default function ShiftRosterPage() {
               patterns={patterns}
               employees={roster.employees}
               today={roster.today}
-              onGenerated={() => void roster.reloadAssignments()}
+              onGenerated={(state) => {
+                showWarnings(state);
+                void roster.reloadAssignments();
+              }}
             />
           </div>
         }
@@ -146,6 +159,14 @@ export default function ShiftRosterPage() {
         </button>
       </div>
 
+      {warnings && (
+        <RosterWarningsPanel
+          state={warnings}
+          employees={roster.employees}
+          locale={locale}
+          onDismiss={() => setWarnings(null)}
+        />
+      )}
       {roster.decidedElsewhere && (
         <p role="alert" className="text-sm text-danger">
           {tApprovals("gone")}
@@ -173,7 +194,11 @@ export default function ShiftRosterPage() {
         <SwapsList
           swaps={swaps}
           decidingId={roster.decidingId}
-          onDecide={(id, status) => void roster.decideSwap(id, status)}
+          onDecide={(id, status) =>
+            void roster.decideSwap(id, status).then((state) => {
+              if (state) showWarnings(state);
+            })
+          }
         />
       )}
     </div>

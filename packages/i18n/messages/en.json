@@ -352,7 +352,7 @@
   },
   "scheduleSettings": {
     "title": "Work schedules",
-    "description": "Assign an explicit weekly schedule to an employee.",
+    "description": "Assign an explicit weekly schedule to an employee. A schedule effective from a later date replaces the current one from that day.",
     "employee": "Employee",
     "selectEmployee": "Select an employee",
     "searchEmployee": "Search employees",
@@ -371,7 +371,7 @@
     "loadError": "Employees could not be loaded.",
     "retry": "Try again",
     "saveError": "The schedule could not be assigned. Try again.",
-    "overlap": "This employee already has a schedule for this period.",
+    "overlap": "This employee already has a schedule from this date. A new schedule must start after the start of the current one.",
     "invalid": "Complete every field with valid values.",
     "monday": "Monday",
     "tuesday": "Tuesday",
@@ -380,7 +380,9 @@
     "friday": "Friday",
     "saturday": "Saturday",
     "sunday": "Sunday",
-    "linkDescription": "Configure weekly hours and rest for an employee."
+    "linkDescription": "Configure weekly hours and rest for an employee.",
+    "periodClosed": "This date falls in a month already closed for this employee. Reopen the month or choose a later date.",
+    "savedReplacing": "Schedule assigned. The previous schedule now ends on {date}."
   },
   "retention": {
     "title": "Retention",
@@ -1057,7 +1059,7 @@
     "nightShiftsCount": "{count, plural, one {# night shift} other {# night shifts}} (22:00 - 06:00)",
     "noActivePattern": "No active pattern",
     "patternCycle": "{days}-day 24/7 cycle",
-    "restValidation": "12-hour rest check",
+    "restValidation": "Rest and maximum hours are checked when the roster changes",
     "tabRoster": "Monthly roster",
     "tabSwaps": "Shift swap requests",
     "rosterSummary": "{employees, plural, one {# employee scheduled} other {# employees scheduled}} · {templates, plural, one {# template} other {# templates}}",
@@ -1130,7 +1132,15 @@
     "reopenConfirm": "Reopen month",
     "reopenCancel": "Cancel",
     "reopenFailed": "The month could not be reopened. Try again.",
-    "correctionsLoadError": "Your corrections could not be loaded. Check your connection and try again."
+    "correctionsLoadError": "Your corrections could not be loaded. Check your connection and try again.",
+    "rosterWarningsTitle": "Working-time warnings",
+    "rosterWarningsIntro": "The roster was saved, but these shifts break a working-time limit. Check them with the people concerned.",
+    "rosterWarningRest": "{name}: the shift on {date} starts {rest} after the previous one ends ({required} of rest required).",
+    "rosterWarningDaily": "{name}: the shift on {date} has {worked} of work (maximum {limit}).",
+    "rosterWarningWeekly": "{name}: the week starting {date} has {worked} of work (maximum {limit}).",
+    "rosterWarningsMore": "{count, plural, one {# more warning is not shown.} other {# more warnings are not shown.}}",
+    "rosterWarningsDismiss": "Dismiss warnings",
+    "rosterWarningUnknownEmployee": "An employee"
   },
   "documents": {
     "signInRequired": "Sign in to view documents.",
