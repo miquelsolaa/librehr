@@ -1349,6 +1349,7 @@
     "csvLabel": "Contingut CSV",
     "csvRequiredHeaders": "Capçaleres obligatòries:",
     "csvOptionalHeaders": "Opcionals:",
+    "csvFormatHint": "Les cel·les poden anar separades per comes o per punt i coma, tal com les desa Excel, i entre cometes si en contenen.",
     "importTotalRows": "Total de files",
     "importValidRows": "Vàlides",
     "importErrorRows": "Errors",

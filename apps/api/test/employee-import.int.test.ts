@@ -129,6 +129,25 @@ describe("POST /v1/employees/import stores only what the CSV holds (EMP-006)", (
     ]);
   });
 
+  it("reads a semicolon file with a BOM and quoted cells, as Spanish Excel saves it", async () => {
+    const address = email("excel");
+    const report = await importCsv(
+      "\uFEFFfirst_name;last_name;email;department;job_title;contract_type\r\n" +
+        `Ana;Puig;${address};${dept};"Técnica; nivel ""2""";indefinido\r\n`,
+    );
+    expect(report).toMatchObject({ valid: true, importedCount: 1 });
+    expect(await stored(address)).toEqual([
+      {
+        nationalId: null,
+        iban: null,
+        locationId: null,
+        jobTitle: 'Técnica; nivel "2"',
+        employmentType: "indefinido",
+        startDate: expect.any(String),
+      },
+    ]);
+  });
+
   it("fails the row, and writes nothing, when a job title has no contract type", async () => {
     const kept = email("kept");
     const address = email("no-type");

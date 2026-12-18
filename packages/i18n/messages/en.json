@@ -1349,6 +1349,7 @@
     "csvLabel": "CSV content",
     "csvRequiredHeaders": "Required headers:",
     "csvOptionalHeaders": "Optional:",
+    "csvFormatHint": "Cells may be separated by commas or semicolons, as Excel saves them, and quoted when they contain one.",
     "importTotalRows": "Total rows",
     "importValidRows": "Valid",
     "importErrorRows": "Errors",

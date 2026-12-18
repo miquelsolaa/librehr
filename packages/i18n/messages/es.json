@@ -1349,6 +1349,7 @@
     "csvLabel": "Contenido CSV",
     "csvRequiredHeaders": "Cabeceras obligatorias:",
     "csvOptionalHeaders": "Opcionales:",
+    "csvFormatHint": "Las celdas pueden ir separadas por comas o por punto y coma, tal como las guarda Excel, y entre comillas si contienen alguno.",
     "importTotalRows": "Total de filas",
     "importValidRows": "Válidas",
     "importErrorRows": "Errores",

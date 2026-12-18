@@ -56,7 +56,7 @@ export function ImportPanel({
             tax_id, iban, hire_date, job_title, contract_type, department_name,
             location_name
           </code>
-          .
+          . {t("csvFormatHint")}
         </p>
       </div>
 
