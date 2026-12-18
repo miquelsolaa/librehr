@@ -294,8 +294,9 @@ describe("createApp global rate limit wiring", () => {
     ipPerMinute: number;
   }) {
     return createApp({
-      // Never queried: the limiter answers before any route touches it.
-      sql: {} as Sql,
+      // Only the organization 2FA policy lookup (AUTH-003) queries it; no rows
+      // reads as "not required". The limiter answers before any route does.
+      sql: (async () => []) as unknown as Sql,
       authPort: fixtureAuthPort([alice]),
       rateLimitStore: memoryRateLimitStore(),
       nodeEnv: "test",

@@ -28,8 +28,10 @@ import { EmailVerificationBanner } from "../../../components/email-verification-
 import {
   MeProvider,
   useHasStoredProfile,
+  useMe,
   useShellUser,
 } from "../../../components/me-provider";
+import { TwoFactorEnrolmentShell } from "../../../components/two-factor-enrolment-shell";
 import {
   PendingApprovalsProvider,
   usePendingApprovals,
@@ -74,10 +76,18 @@ function AppShell({ children }: { children: React.ReactNode }) {
   // LEA-004 / TIM-003: pending decisions for the nav badge.
   const approvalCount = usePendingApprovals().count;
 
+  // AUTH-003: the organization requires 2FA and this account has none.
+  const me = useMe().data;
+  const mustEnrol = user !== undefined && me?.twoFactorEnrolmentRequired;
+
   const organization = useApiQuery(
     // TIM-010: a kiosk device may not read the organization; its bare shell
-    // needs no name. Nobody is asked before the role is known.
-    useHasStoredProfile() && userRole !== null && userRole !== "kiosk"
+    // needs no name. Nobody is asked before the role is known (nor while
+    // 2FA enrolment blocks it).
+    useHasStoredProfile() &&
+      userRole !== null &&
+      userRole !== "kiosk" &&
+      !mustEnrol
       ? "organization"
       : null,
     (client) => client.getOrganization(),
@@ -91,6 +101,16 @@ function AppShell({ children }: { children: React.ReactNode }) {
   // TIM-010 (ADR 0005): a kiosk device account sees the kiosk screen only.
   if (userRole === "kiosk") {
     return <KioskShell locale={locale}>{children}</KioskShell>;
+  }
+  if (mustEnrol) {
+    return (
+      <TwoFactorEnrolmentShell
+        locale={locale}
+        orgName={me?.organization.name ?? ""}
+      >
+        {children}
+      </TwoFactorEnrolmentShell>
+    );
   }
 
   const standardNavItems: NavItem[] = [

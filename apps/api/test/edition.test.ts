@@ -71,10 +71,14 @@ function key(overrides: Partial<TestLicensePayload> = {}): string {
   );
 }
 
+// Answers every query with no rows: the only one these requests make is the
+// organization 2FA policy lookup (AUTH-003), which then reads "not required".
+const noPolicySql = (async () => []) as unknown as Sql;
+
 async function appFor(licenseKey: string | undefined) {
   const edition = await loadEdition({ licenseKey, publicKeyPem: publicPem });
   return createApp({
-    sql: {} as unknown as Sql,
+    sql: noPolicySql,
     // Production refuses to start without one (rate-limit key hashing).
     sessionSecret: "test-session-secret-with-at-least-32-chars",
     authPort,
@@ -99,7 +103,7 @@ describe("GET /v1/edition (LIC-001)", () => {
 
   it("defaults to Community when createApp gets no licence", async () => {
     const app = createApp({
-      sql: {} as unknown as Sql,
+      sql: noPolicySql,
       // Production refuses to start without one (rate-limit key hashing).
       sessionSecret: "test-session-secret-with-at-least-32-chars",
       authPort,

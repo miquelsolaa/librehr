@@ -115,6 +115,12 @@ export const MeResponseSchema = z.object({
   permissions: z.array(z.string()),
   /** AUTH-001: whether the account's email address has been confirmed. */
   emailVerified: z.boolean(),
+  /**
+   * AUTH-003: the organization requires 2FA and this account has not
+   * enrolled. Until it does, every other route answers 403
+   * `TWO_FACTOR_ENROLMENT_REQUIRED`. Absent from older APIs (read as false).
+   */
+  twoFactorEnrolmentRequired: z.boolean().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 

@@ -1650,6 +1650,11 @@ registry.registerPath({
       description: "Not an organization admin",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
+    409: {
+      description:
+        "TWO_FACTOR_REQUIRED_TO_ENFORCE: requiring 2FA needs an admin who has 2FA (AUTH-003)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
   },
 });
 
@@ -3517,7 +3522,12 @@ const openApiDoc = generator.generateDocument({
   info: {
     title: "LibreHR REST API",
     version: "0.1.0",
-    description: "LibreHR REST API contracts generated from Zod schemas",
+    description:
+      "LibreHR REST API contracts generated from Zod schemas. When an organization requires " +
+      "two-factor authentication (AUTH-003), every authenticated route except GET /v1/me, " +
+      "/v1/auth/* and the public sign-in routes answers 403 TWO_FACTOR_ENROLMENT_REQUIRED " +
+      "for an account without TOTP; a personal access token of such an account is refused " +
+      "on every route.",
   },
   servers: [{ url: "http://localhost:3001" }],
 });

@@ -8,6 +8,8 @@ import { OrganizationRepository, AuditRepository } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 import { readJsonBody } from "../lib/validate.js";
+import { ConflictError } from "../errors/index.js";
+import { loadTwoFactorState } from "../lib/two-factor-enforcement.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 export function createSettingsSecurityRoutes(sql: Sql) {
@@ -84,6 +86,19 @@ export function createSettingsSecurityRoutes(sql: Sql) {
         400,
         { "Content-Type": "application/problem+json" },
       );
+    }
+
+    // AUTH-003: requiring 2FA would immediately send an admin without it to
+    // enrolment, so the admin who switches it on must have 2FA first.
+    if (
+      parsed.data.requireTwoFactor === true &&
+      !(await loadTwoFactorState(sql, user)).twoFactorEnabled
+    ) {
+      throw new ConflictError({
+        code: "TWO_FACTOR_REQUIRED_TO_ENFORCE",
+        detail:
+          "Set up two-factor authentication on your own account before requiring it for the organization",
+      });
     }
 
     const stored = await withUserTenant(sql, user, async (tx) => {

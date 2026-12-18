@@ -10,6 +10,8 @@ import type { SecondaryLeadVisibility } from "@librehr/contracts";
 import { getApiClient } from "@/lib/api-client";
 import { getStoredSession } from "@/lib/auth";
 import { ActiveSessions } from "@/components/active-sessions";
+import { useMe } from "@/components/me-provider";
+import { problemOf } from "@/lib/problem";
 import { disableErrorKey } from "./disable-error-key";
 import { DisableTwoFactorDialog } from "./disable-two-factor-dialog";
 import { OrgSecurityPolicyCard } from "./org-security-policy-card";
@@ -55,7 +57,11 @@ export default function SecuritySettingsPage() {
   const [disableCode, setDisableCode] = React.useState("");
   const [disableError, setDisableError] = React.useState<string | null>(null);
 
-  const isAdmin = session?.role === "admin";
+  // AUTH-003: while the organization requires 2FA and this account has
+  // none, this page is the only one open; the policy card cannot be used.
+  const me = useMe();
+  const mustEnrol = me.data?.twoFactorEnrolmentRequired === true;
+  const isAdmin = session?.role === "admin" && !mustEnrol;
 
   const loadData = React.useCallback(async () => {
     setIsLoading(true);
@@ -112,6 +118,8 @@ export default function SecuritySettingsPage() {
 
       setTwoFactorEnabled(true);
       setIsSetupOpen(false);
+      // Lifts the enrolment shell when the organization required this.
+      if (mustEnrol) me.refresh();
       // Enabling 2FA revokes the account's personal access tokens (issue
       // #35); say so, or an integration would just stop working.
       setSuccessMessage(
@@ -192,13 +200,18 @@ export default function SecuritySettingsPage() {
     const nextVal = !requireTwoFactor;
     setActionLoading(true);
     setErrorMessage(null);
+    setSuccessMessage(null);
     try {
       const client = getApiClient();
       await client.updateSecuritySettings({ requireTwoFactor: nextVal });
       setRequireTwoFactor(nextVal);
       setSuccessMessage(t("orgPolicyUpdatedSuccess"));
-    } catch {
-      setErrorMessage(t("orgPolicyUpdateError"));
+    } catch (err) {
+      setErrorMessage(
+        problemOf(err)?.code === "TWO_FACTOR_REQUIRED_TO_ENFORCE"
+          ? t("twoFactorRequiredToEnforce")
+          : t("orgPolicyUpdateError"),
+      );
     } finally {
       setActionLoading(false);
     }
