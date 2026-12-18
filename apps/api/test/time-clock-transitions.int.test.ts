@@ -6,6 +6,11 @@ import {
   type TwoTenantContext,
 } from "./support/authz-matrix.js";
 import { as } from "./support/fixture-app.js";
+import { TimeRepository, withTenant } from "@librehr/db";
+import {
+  createTimeChainSigner,
+  resolveTimeChainKey,
+} from "../src/lib/time-chain.js";
 
 // TIM-001/TIM-010: the web clock and the kiosk refuse a punch that is
 // invalid for the employee's current status (a second clock-in, a clock-in
@@ -160,5 +165,34 @@ describe("clock transitions (TIM-001, TIM-010)", () => {
       expect((await kiosk("break_end")).status).toBe(409);
     }
     expect((await kiosk("clock_out")).status).toBe(200);
+  });
+
+  it("still lets an employee clock when a stored correction cannot be resolved", async () => {
+    // A legacy row naming a colleague's punch: the timesheet reports it, but
+    // it must not block clocking. The latest stored punch decides.
+    const { a } = ctx;
+    const sign = createTimeChainSigner(resolveTimeChainKey(undefined));
+    await withTenant(ctx.db.sql, { organizationId: a.orgId }, async (tx) => {
+      const repo = new TimeRepository();
+      const foreign = await repo.appendEvent(tx, sign, {
+        organizationId: a.orgId,
+        employeeId: a.manager.employeeId,
+        eventType: "clock_in",
+        occurredAt: new Date(Date.now() - 60_000),
+        source: "web",
+        actorId: a.manager.id,
+      });
+      await repo.appendEvent(tx, sign, {
+        organizationId: a.orgId,
+        employeeId: a.admin.employeeId,
+        eventType: "clock_out",
+        occurredAt: new Date(Date.now() - 30_000),
+        source: "import",
+        actorId: a.admin.id,
+        refEventId: foreign.id,
+      });
+    });
+    expect(await status(a.admin)).toBe("clocked_out");
+    expect((await clock(a.admin, "clock_in")).status).toBe(201);
   });
 });

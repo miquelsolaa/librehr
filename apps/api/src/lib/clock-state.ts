@@ -1,4 +1,5 @@
 import {
+  CLOCK_STATUS_AFTER,
   currentClockStatus,
   isClockTransitionAllowed,
   type ClockAction,
@@ -59,7 +60,20 @@ export async function loadClockState(
     new Date(at - LOOKBACK_MS).toISOString(),
     new Date(at + 1).toISOString(),
   );
-  const { status, lastEvent } = currentClockStatus(rows.map(toCoreTimeEvent));
+  let effective: ReturnType<typeof currentClockStatus>;
+  try {
+    effective = currentClockStatus(rows.map(toCoreTimeEvent));
+  } catch {
+    // A correction chain that cannot be resolved (legacy rows; the timesheet
+    // reports those) must not stop the employee from clocking: fall back to
+    // the latest stored punch, as before corrections were applied here.
+    const type = latest.eventType as TimeEvent["eventType"];
+    effective = {
+      status: type === "correction" ? "clocked_out" : CLOCK_STATUS_AFTER[type],
+      lastEvent: toCoreTimeEvent(latest),
+    };
+  }
+  const { status, lastEvent } = effective;
   const row = lastEvent ? rows.find((r) => r.id === lastEvent.id) : undefined;
   return {
     status,
