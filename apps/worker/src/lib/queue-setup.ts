@@ -1,5 +1,10 @@
 import type { Logger } from "pino";
 import { QUEUES, QUEUE_POLICY, type QueueName } from "./enqueue.js";
+import {
+  QUEUE_RETRY,
+  createRetryOptions,
+  type QueueRetry,
+} from "./queue-retry.js";
 
 /**
  * How long job rows (and their payloads) stay in the pg-boss tables. Email payloads carry the
@@ -21,6 +26,10 @@ interface QueueInfo {
   policy?: string;
   retentionSeconds?: number;
   deleteAfterSeconds?: number;
+  retryLimit?: number;
+  retryDelay?: number;
+  retryBackoff?: boolean;
+  retryDelayMax?: number | null;
 }
 
 /** The subset of PgBoss used to set up queues, so it can be faked in tests. */
@@ -28,18 +37,34 @@ export interface QueueAdmin {
   getQueue(name: string): Promise<QueueInfo | null>;
   createQueue(
     name: string,
-    options: { policy: string } & typeof QUEUE_RETENTION,
+    options: { policy: string } & typeof QUEUE_RETENTION &
+      ReturnType<typeof createRetryOptions>,
   ): Promise<void>;
-  updateQueue(name: string, options: typeof QUEUE_RETENTION): Promise<void>;
+  updateQueue(
+    name: string,
+    options: typeof QUEUE_RETENTION & QueueRetry,
+  ): Promise<void>;
+}
+
+function sameRetry(existing: QueueInfo, expected: QueueRetry): boolean {
+  return (
+    existing.retryLimit === expected.retryLimit &&
+    existing.retryDelay === expected.retryDelay &&
+    existing.retryBackoff === expected.retryBackoff &&
+    (existing.retryDelayMax ?? null) === expected.retryDelayMax
+  );
 }
 
 /**
- * Creates missing queues with {@link QUEUE_POLICY} and {@link QUEUE_RETENTION}.
+ * Creates missing queues with {@link QUEUE_POLICY}, {@link QUEUE_RETENTION}
+ * and their {@link QUEUE_RETRY} settings.
  *
  * pg-boss never changes the policy of an existing queue, so a queue created earlier with the
  * `standard` policy keeps it and its `singletonKey` no longer dedupes jobs. That cannot be
  * fixed in place without losing jobs, so it is reported with a structured warning instead.
- * Retention can be changed in place, so existing queues are brought in line.
+ * Retention and retry settings can be changed in place, so existing queues
+ * are brought in line (jobs already queued keep the settings they were sent
+ * with).
  */
 export async function ensureQueues(
   boss: QueueAdmin,
@@ -51,6 +76,7 @@ export async function ensureQueues(
       await boss.createQueue(queue, {
         policy: QUEUE_POLICY,
         ...QUEUE_RETENTION,
+        ...createRetryOptions(QUEUE_RETRY[queue]),
       });
       continue;
     }
@@ -66,9 +92,13 @@ export async function ensureQueues(
     }
     if (
       existing.retentionSeconds !== QUEUE_RETENTION.retentionSeconds ||
-      existing.deleteAfterSeconds !== QUEUE_RETENTION.deleteAfterSeconds
+      existing.deleteAfterSeconds !== QUEUE_RETENTION.deleteAfterSeconds ||
+      !sameRetry(existing, QUEUE_RETRY[queue])
     ) {
-      await boss.updateQueue(queue, QUEUE_RETENTION);
+      await boss.updateQueue(queue, {
+        ...QUEUE_RETENTION,
+        ...QUEUE_RETRY[queue],
+      });
     }
   }
 }

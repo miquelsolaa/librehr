@@ -613,6 +613,25 @@ queue to:
   failed) is deleted 3 days after it finished. Inspect and re-drive failed
   jobs within that window.
 
+A failed job is retried with exponential backoff before it is marked failed
+(`QUEUE_RETRY` in `apps/worker/src/lib/queue-retry.ts`):
+
+- **Per-organization periodic jobs and queued email** (`leave.accrue`,
+  `time.close-day`, `retention.enforce`, `retention.sweep-global`,
+  `audit.verify-chain`, `email.send`): up to 6 retries starting after about a
+  minute and doubling up to an hour, about an hour in total, so a database
+  restart or a short SMTP outage does not lose the run.
+- **Time exports** (`time.export`): 3 runs in all, 30 seconds to 5 minutes
+  apart; the export is then marked failed and the requester told.
+- **Sweeps that run every minute or every 15 minutes** (`scheduler.tick`,
+  `notice.email.dispatch`, `webhook.dispatch`, `time.export.dispatch`,
+  `time.export.cleanup`): no retries; the next run picks up the work.
+
+When a scheduled period still ends `failed` after its retries, a later
+scheduler tick sends it again, up to 3 jobs per period, while the period is in
+the 2-day catch-up window. Each failure is logged as `job failed` with the
+queue and job id.
+
 The worker applies these values at startup, including to queues created by
 earlier versions (`QUEUE_RETENTION` in `apps/worker/src/lib/queue-setup.ts`).
 Database backups contain whatever job rows existed when they were taken, so
