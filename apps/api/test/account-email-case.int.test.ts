@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import postgres from "postgres";
 import {
   createRoleSeparatedDatabase,
   getTestDatabase,
@@ -107,13 +108,22 @@ describe("account email case (AUTH-001)", () => {
   });
 
   it("recovers an account from the operator CLI in any case", async () => {
-    expect(
-      await recoverAccount(
-        db.appSql,
-        "ANA.case@Example.invalid",
-        "recovered-password-1",
-      ),
-    ).toBe(true);
+    // The command connects as the schema owner (DATABASE_MIGRATION_URL).
+    const owner = postgres(db.ownerConnectionString, {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      expect(
+        await recoverAccount(
+          owner,
+          "ANA.case@Example.invalid",
+          "recovered-password-1",
+        ),
+      ).toBe(true);
+    } finally {
+      await owner.end();
+    }
     const [row] = await db.adminSql<{ hash: string }[]>`
       SELECT password_hash AS hash FROM users WHERE id = ${ana}`;
     expect(

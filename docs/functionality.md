@@ -38,8 +38,9 @@ the README use fictional data and do not demonstrate a live integration.
 - **Employee** (`/people/[id]`): Profile and selected actions including self-service, emergency
   contacts, custom fields, termination (refused with `409 LAST_ADMIN` for the organization's last
   active administrator, also when dated in the future), an admin reset of another member's lost
-  second factor (AUTH-003; not their own, not an account that also belongs to another
-  organization: the operator's `reset-two-factor` command covers those), sensitive-field reveal,
+  second factor (AUTH-003; not their own, not an account with any membership in another
+  organization, even a lapsed one, not the only break-glass admin while SSO is required: the
+  operator's `reset-two-factor` command covers those), sensitive-field reveal,
   kiosk PIN, and a kiosk badge that only admins assign (`PUT`/`DELETE /v1/people/:id/badge`,
   unique per organization; a PIN reset never changes it). Profile and emergency-contact load failures are shown explicitly. Does not
   implement every target profile tab.

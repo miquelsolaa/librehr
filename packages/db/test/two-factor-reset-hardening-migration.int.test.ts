@@ -18,7 +18,7 @@ const MIGRATION_PATH = path.resolve(
   "../migrations/0084_two_factor_reset_hardening.sql",
 );
 
-// AUTH-001 / AUTH-003 (0084): review follow-ups to 0081.
+// AUTH-001 / AUTH-003 / AUTH-004 (0084): review follow-ups to 0081.
 describe("two-factor reset hardening (0084)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
@@ -110,5 +110,63 @@ describe("two-factor reset hardening (0084)", () => {
     expect(await ask(only)).toBe(false);
     // Not a member of the current organization: no answer at all.
     expect(await ask(await user("stranger"))).toBeNull();
+  });
+
+  it("keeps the operator reset to the owner and lists the organizations", async () => {
+    const orgA = await org();
+    const id = await user("reset");
+    await member(orgA, id);
+    await db.adminSql`UPDATE users SET two_factor_enabled = true,
+      two_factor_secret = 'sealed', two_factor_recovery_codes = '["x"]',
+      two_factor_last_step = 42 WHERE id = ${id}`;
+    await db.adminSql`INSERT INTO sessions (user_id, token, expires_at)
+      VALUES (${id}, ${`tok-${id}`}, now() + interval '1 hour')`;
+    const email = ` ${(await emailOf(id)).toUpperCase()}`;
+    await expect(
+      db.appSql`SELECT * FROM librehr_auth_reset_two_factor(${email}, false)`,
+    ).rejects.toThrow(/permission denied/i);
+    const rows = await owner<
+      {
+        userId: string;
+        organizationId: string | null;
+        ssoBlocked: boolean;
+        ssoLiftedConfig: string | null;
+      }[]
+    >`SELECT user_id AS "userId", organization_id AS "organizationId",
+        sso_blocked AS "ssoBlocked", sso_lifted_config AS "ssoLiftedConfig"
+      FROM librehr_auth_reset_two_factor(${email}, false)`;
+    expect(rows).toEqual([
+      {
+        userId: id,
+        organizationId: orgA,
+        ssoBlocked: false,
+        ssoLiftedConfig: null,
+      },
+    ]);
+    const [after] = await db.adminSql<
+      { enabled: boolean; secret: string | null; step: string | null }[]
+    >`SELECT two_factor_enabled AS enabled, two_factor_secret AS secret,
+        two_factor_last_step AS step FROM users WHERE id = ${id}`;
+    expect(after).toEqual({ enabled: false, secret: null, step: null });
+    const [sessions] = await db.adminSql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM sessions WHERE user_id = ${id}`;
+    expect(sessions?.n).toBe(0);
+    expect(
+      await owner`SELECT * FROM librehr_auth_reset_two_factor('nobody@example.test', false)`,
+    ).toHaveLength(0);
+  });
+
+  it("grants neither operator function to the runtime role", async () => {
+    const rows = await db.adminSql<{ name: string; app: boolean }[]>`
+      SELECT p.proname AS name,
+             has_function_privilege('librehr_app', p.oid, 'EXECUTE') AS app
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public'
+        AND p.proname IN ('librehr_auth_reset_two_factor', 'librehr_auth_recover_account')
+      ORDER BY p.proname`;
+    expect(rows).toEqual([
+      { name: "librehr_auth_recover_account", app: false },
+      { name: "librehr_auth_reset_two_factor", app: false },
+    ]);
   });
 });

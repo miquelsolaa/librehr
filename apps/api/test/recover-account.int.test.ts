@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import postgres, { type Sql } from "postgres";
 import {
   getTestDatabase,
   seedScopedOrg,
@@ -12,14 +13,18 @@ import { verifyPassword } from "../src/lib/password.js";
 
 describe("operator account recovery", () => {
   let db: TestDatabase;
+  // The command connects as the schema owner (DATABASE_MIGRATION_URL).
+  let owner: Sql;
   beforeAll(async () => {
     const database = await getTestDatabase();
     if (!database)
       throw new Error("Docker is required for account recovery tests");
     db = database;
     await runMigrations(db.connectionString);
+    owner = postgres(db.connectionString, { max: 2, onnotice: () => {} });
   }, 30000);
   afterAll(async () => {
+    if (owner) await owner.end();
     if (db) await db.close();
   });
 
@@ -35,11 +40,7 @@ describe("operator account recovery", () => {
     )!;
     await db.sql`INSERT INTO sessions (user_id, token, expires_at) VALUES (${recovered.id}, 'session-recover', now() + interval '1 day'), (${other.id}, 'session-other', now() + interval '1 day')`;
     expect(
-      await recoverAccount(
-        await db.appSql(),
-        recovered.email,
-        "new-password-123",
-      ),
+      await recoverAccount(owner, recovered.email, "new-password-123"),
     ).toBe(true);
     const records = await db.sql<
       { password_hash: string }[]
@@ -79,11 +80,7 @@ describe("operator account recovery", () => {
       VALUES (${a.admin.id}, 'reset-a', now() + interval '1 hour'),
              (${b.admin.id}, 'reset-b', now() + interval '1 hour')`;
     expect(
-      await recoverAccount(
-        await db.appSql(),
-        a.admin.email,
-        "recovered-password",
-      ),
+      await recoverAccount(owner, a.admin.email, "recovered-password"),
     ).toBe(true);
     const tokens = await db.sql<{ token_hash: string }[]>`
       SELECT token_hash FROM personal_access_tokens ORDER BY token_hash`;
@@ -131,11 +128,7 @@ describe("operator account recovery", () => {
       BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION public.test_recovery_audit_failure()`);
     try {
       await expect(
-        recoverAccount(
-          await db.appSql(),
-          org.admin.email,
-          "recovered-password",
-        ),
+        recoverAccount(owner, org.admin.email, "recovered-password"),
       ).rejects.toThrow();
       const [row] = await db.sql<
         {
@@ -172,11 +165,7 @@ describe("operator account recovery", () => {
         { pid: number }[]
       >`SELECT pg_backend_pid() AS pid`;
       await tx`SELECT id FROM users WHERE id = ${org.admin.id} FOR UPDATE`;
-      recovery = recoverAccount(
-        await db.appSql(),
-        org.admin.email,
-        "race-password",
-      );
+      recovery = recoverAccount(owner, org.admin.email, "race-password");
       await vi.waitFor(
         async () => {
           const [row] = await db.sql<{ n: number }[]>`
@@ -206,11 +195,7 @@ describe("operator account recovery", () => {
       >`SELECT pg_backend_pid() AS pid`;
       await tx`SELECT id FROM users WHERE id = ${org.admin.id} FOR KEY SHARE`;
       await tx`SELECT id FROM sessions WHERE token = 'race-session' FOR KEY SHARE`;
-      recovery = recoverAccount(
-        await db.appSql(),
-        org.admin.email,
-        "race-password",
-      );
+      recovery = recoverAccount(owner, org.admin.email, "race-password");
       await vi.waitFor(
         async () => {
           const [row] = await db.sql<{ n: number }[]>`
@@ -287,6 +272,17 @@ describe("operator account recovery", () => {
       );
     });
     expect(await pending).toBe(false);
+  });
+
+  it("is not available to the runtime role", async () => {
+    const org = await seedScopedOrg(db.sql, "recovery-runtime-role");
+    await db.sql`UPDATE users SET password_hash = 'kept-hash' WHERE id = ${org.admin.id}`;
+    await expect(
+      recoverAccount(await db.appSql(), org.admin.email, "runtime-password"),
+    ).rejects.toThrow(/permission denied/i);
+    const [row] = await db.sql<{ password_hash: string }[]>`
+      SELECT password_hash FROM users WHERE id = ${org.admin.id}`;
+    expect(row?.password_hash).toBe("kept-hash");
   });
 
   it("does not change anything for a missing account or invalid password", async () => {

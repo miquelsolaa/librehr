@@ -19,7 +19,8 @@ const MIGRATION_PATH = path.resolve(
 );
 
 // AUTH-001 (0081): stored addresses are lower case; the functions behind the
-// 2FA reset.
+// 2FA reset. The operator reset as 0084 left it is tested in
+// two-factor-reset-hardening-migration.int.test.ts.
 describe("account email case and 2FA reset functions (0081)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
@@ -136,33 +137,5 @@ describe("account email case and 2FA reset functions (0081)", () => {
     expect(await ask(both)).toBe(true);
     // Not a member of the current organization: no answer at all.
     expect(await ask(stranger)).toBeNull();
-  });
-
-  it("resets an account's 2FA for the operator and lists its organizations", async () => {
-    const orgA = await org();
-    const id = await user(`reset-${randomUUID()}@example.test`);
-    await member(orgA, id);
-    await db.adminSql`UPDATE users SET two_factor_enabled = true,
-      two_factor_secret = 'sealed', two_factor_recovery_codes = '["x"]',
-      two_factor_last_step = 42 WHERE id = ${id}`;
-    await db.adminSql`INSERT INTO sessions (user_id, token, expires_at)
-      VALUES (${id}, ${`tok-${id}`}, now() + interval '1 hour')`;
-    const email = ` ${(await emailOf(id))!.toUpperCase()}`;
-    const rows = await db.appSql<
-      { userId: string; organizationId: string | null }[]
-    >`SELECT user_id AS "userId", organization_id AS "organizationId"
-      FROM librehr_auth_reset_two_factor(${email})`;
-    expect(rows).toEqual([{ userId: id, organizationId: orgA }]);
-    const [after] = await db.adminSql<
-      { enabled: boolean; secret: string | null; step: string | null }[]
-    >`SELECT two_factor_enabled AS enabled, two_factor_secret AS secret,
-        two_factor_last_step AS step FROM users WHERE id = ${id}`;
-    expect(after).toEqual({ enabled: false, secret: null, step: null });
-    const [sessions] = await db.adminSql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM sessions WHERE user_id = ${id}`;
-    expect(sessions?.n).toBe(0);
-    expect(
-      await db.appSql`SELECT * FROM librehr_auth_reset_two_factor('nobody@example.test')`,
-    ).toHaveLength(0);
   });
 });
