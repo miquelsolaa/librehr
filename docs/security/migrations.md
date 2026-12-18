@@ -55,4 +55,4 @@ It is superseded as follows:
   superuser rights.
 
 To rotate a password that doctor flags, follow
-[Upgrading: migration 0052](../guides/upgrading.md#runtime-grants-re-asserted-development-password-check-migration-0052).
+[Self-hosting: Database roles and passwords](../guides/self-hosting.md#database-roles-and-passwords).

@@ -131,8 +131,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    refuses `WEBHOOKS_ALLOW_PRIVATE` in production too).
 
    `ENVELOPE_MASTER_KEY` and every `ENVELOPE_PREVIOUS_KEYS` entry must be base64
-   of exactly 32 bytes (`openssl rand -base64 32`). Passphrases are refused
-   (see [upgrading.md](upgrading.md)).
+   of exactly 32 bytes (`openssl rand -base64 32`). Passphrases are refused, in
+   every environment (see [Rotating the encryption key](#rotating-the-encryption-key)).
 
    The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
    or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the five application secrets, the
@@ -155,7 +155,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    `librehr_owner` only for pg-boss, which owns the `pgboss` schema; in
    production it refuses to start without `WORKER_DATABASE_URL` or with one
    that connects as the owner. No role is a superuser or has `BYPASSRLS`; the
-   bootstrap superuser is only used by the init script. Upgrading an older install: see [upgrading.md](upgrading.md).
+   bootstrap superuser is only used by the init script. Without the bundled
+   compose file, see [Database roles and passwords](#database-roles-and-passwords).
 
    `TRUST_PROXY` (optional, default `0`) is the number of reverse proxies in
    front of the API that append to `X-Forwarded-For`. The bundled compose file
@@ -177,7 +178,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
 
    The role passwords are applied by `infra/postgres/init/00-roles.sh` only
    when the Postgres data volume is created for the first time. To change them
-   later, use `ALTER ROLE ... PASSWORD` in `psql` and update `.env`.
+   later, see [Database roles and passwords](#database-roles-and-passwords).
 
 3. **Start the stack** (pulls the images of `LIBREHR_VERSION`):
 
@@ -493,6 +494,13 @@ Uploaded documents are encrypted with the envelope key (`ENVELOPE_MASTER_KEY`) b
 
 At start-up the API checks the bucket with the configured keys and refuses to start, logging `S3 storage bucket is not reachable`, when the endpoint, bucket or keys are wrong. Keys are only ever used for the configured endpoint; the API does not read cloud instance metadata or shared credential files.
 
+With `local`, the directory must be writable by the API's non-root user. The image creates `/data/storage` with that owner, so a fresh named volume works. A bind mount or a volume created by hand may be owned by `root`; the API then exits at start with "Storage directory is not writable by the API user" (it logs only the path and the error code). Fix the ownership once with a one-off container:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml \
+  run --rm --no-deps --user root --entrypoint sh api -c 'chown -R librehr:nodejs /data/storage'
+```
+
 Switching drivers does not move existing files: documents uploaded under `local` stay on the volume and are not found under `s3`. Pick the driver before the first upload, or copy the objects across keeping their keys (`orgs/<organization id>/docs/...`) before you switch. With `s3`, `infra/scripts/backup.sh` does not back up the bucket: back it up (or version it) with your object store's tools, and keep the backup together with the matching database dump and keys.
 
 ### Malware scan
@@ -564,6 +572,8 @@ The `instance` field of an error response still echoes the caller's own request 
 Event deliveries are sent by the **worker** container and test pings by the **API** container ([webhooks guide](webhooks.md)); both apply the same rules. Webhook deliveries only go to public `https://` addresses. The sender resolves the webhook host once, checks every address it resolves to (no loopback, private, link-local or cloud metadata ranges, including their IPv6 and IPv4-mapped forms), and then connects straight to one of those checked addresses. The `Host` header, TLS SNI and certificate check still use the hostname, certificate verification cannot be turned off (`NODE_TLS_REJECT_UNAUTHORIZED` is ignored for webhooks), and redirects are never followed.
 
 By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a proxy would resolve the hostname again and could reach an address that was never checked. If your network only allows egress through a proxy, open direct outbound HTTPS (port 443) from the API and worker containers to your webhook receivers, or webhook deliveries will fail.
+
+The worker keeps finished deliveries for `WEBHOOK_DELIVERY_RETENTION_DAYS` (default 7, 1 to 90) before purging them.
 
 `WEBHOOKS_ALLOW_PRIVATE=true` (development only, refused in production) also allows `http://` and private addresses; the connection is still pinned to the address resolved before sending.
 
@@ -667,6 +677,64 @@ under it remains makes it unreadable for good: find the key it was written
 under, or restore the missing file, and run the command again before removing
 any previous key.
 
+### Database roles and passwords
+
+LibreHR uses three database roles besides the bootstrap superuser of the
+Postgres container, none of them a superuser or `BYPASSRLS`:
+
+| Role             | Connection variable      | Used for                                                         |
+| ---------------- | ------------------------ | ---------------------------------------------------------------- |
+| `librehr_owner`  | `DATABASE_MIGRATION_URL` | Owns the schema; runs migrations, pg-boss and operator commands  |
+| `librehr_app`    | `DATABASE_URL`           | Serves API requests, always bound by Row-Level Security          |
+| `librehr_worker` | `WORKER_DATABASE_URL`    | Worker job handlers: `librehr_app` plus a few worker-only grants |
+
+The bundled compose file creates all three from `infra/postgres/init/00-roles.sh`
+when the data volume is first created, and builds the URLs from the passwords in
+`.env`. In production the worker refuses to start without `WORKER_DATABASE_URL`,
+with a development password in it, or with one that connects as the owner, the
+pg-boss user, `postgres` or `POSTGRES_USER`; the error names the variable, never
+the user or password.
+
+**Without the bundled compose file**, create the roles as the bootstrap
+superuser before the first API start: `librehr_owner` (`LOGIN NOSUPERUSER
+NOBYPASSRLS`, owner of the database) and `librehr_app` (`LOGIN NOSUPERUSER
+NOINHERIT NOBYPASSRLS`), as `00-roles.sh` does. Then create `librehr_worker` with
+`infra/scripts/create-worker-role.sh`, with `LIBREHR_WORKER_PASSWORD` set and the
+libpq variables (`PGHOST`, `PGUSER`, `PGDATABASE`, ...) pointing at the bootstrap
+superuser. The script is idempotent and works before or after the migrations:
+whichever runs second applies the worker grants (through
+`librehr_grant_worker_privileges()`). If the role was created after the
+migrations ran, run it again after every upgrade so the worker gets the grants of
+new migrations. Then set:
+
+```text
+DATABASE_URL=postgres://librehr_app:<LIBREHR_APP_PASSWORD>@<host>:5432/librehr
+DATABASE_MIGRATION_URL=postgres://librehr_owner:<LIBREHR_OWNER_PASSWORD>@<host>:5432/librehr
+WORKER_DATABASE_URL=postgres://librehr_worker:<LIBREHR_WORKER_PASSWORD>@<host>:5432/librehr
+```
+
+The API needs `DATABASE_URL` and `DATABASE_MIGRATION_URL`; the worker needs
+`DATABASE_MIGRATION_URL` (for pg-boss, which owns the `pgboss` schema) and
+`WORKER_DATABASE_URL`.
+
+**Changing a role password**, or fixing one that `pnpm run doctor` reports as
+accepting the development password (`librehr_dev_password`, from
+`.env.example`): choose a new one (`openssl rand -hex 32`) and set it as the
+bootstrap superuser with psql's `\password`, which asks twice and sends it
+hashed, so it never reaches the server log or your shell history:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+# at the psql prompt:
+\password librehr_app
+```
+
+Avoid `ALTER ROLE ... PASSWORD '...'`, which sends the password in clear text
+to the server log. Put the new password in `LIBREHR_APP_PASSWORD` (or
+`LIBREHR_OWNER_PASSWORD`, `LIBREHR_WORKER_PASSWORD`) and in any database URL
+that uses it, then restart `api` and `worker`.
+
 ## 2a. Editions and licence key
 
 LibreHR runs as the **Community** edition (AGPL) by default, and every core and legal-compliance feature works without a key. To unlock **Business** features (see [`docs/editions.md`](../editions.md)), set the licence key you received:
@@ -752,6 +820,11 @@ further (`ALTER TABLE audit_log SET (autovacuum_vacuum_scale_factor = 0.01)`,
 as the table owner) or raise `autovacuum_vacuum_cost_limit` in
 `postgresql.conf`. A manual `VACUUM (ANALYZE) audit_log;` is always safe; avoid
 `VACUUM FULL` while the API runs, as it locks the table.
+
+The daily `audit.verify-chain` job verifies each organization's audit-log
+chain and shows the result on **Settings > Audit log**. To alert on
+tampering, watch the worker log for lines with
+`"msg":"audit log chain verification finished","status":"tampered"`.
 
 ## 4. Upgrading from Postgres 16 to Postgres 18
 

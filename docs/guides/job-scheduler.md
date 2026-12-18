@@ -44,8 +44,8 @@ only then are days forfeited or expired.
 
 Its first run writes the year-to-date accrual minus earlier `accrual`
 entries but does not subtract manual `adjustment` entries, so on an install whose
-balances were kept right by hand it could credit days twice. Review the ledger
-([upgrading](upgrading.md#job-scheduler-migration-0035)) before enabling it:
+balances were kept right by hand (for example opening balances booked as
+adjustments) it could credit days twice. Review the ledger before enabling it:
 
 ```bash
 SCHEDULER_JOBS=time.close-day,audit.verify-chain,retention.enforce,leave.accrue
