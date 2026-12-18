@@ -13,4 +13,5 @@ export * from "./lifecycle.js";
 export * from "./audit.js";
 export * from "./notifications.js";
 export * from "./retention.js";
+export * from "./working-time-policy.js";
 export * from "./webhook-deliveries.js";

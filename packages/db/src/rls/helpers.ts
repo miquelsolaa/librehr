@@ -53,6 +53,7 @@ export const TENANT_TABLES = [
   "time_exports",
   "time_export_files",
   "retention_policies",
+  "working_time_policies",
   "org_groups",
   "employee_memberships",
 ] as const;
