@@ -17,6 +17,13 @@ the jobs that are due in its local time:
 | `retention.enforce`  | each day   | that day has ended                        | `{ organizationId, runDate }`                         |
 | `leave.accrue`       | each month | the month's last day has ended            | `{ organizationId, runDate }` (last day of the month) |
 
+`audit.verify-chain` verifies the organization's time-record chains (TIM-002)
+and its audit-log hash chain (ADM-002) in batches, without blocking writes,
+and records each result in the audit log; **Settings → Audit log** and
+`GET /v1/audit/chain-status` show the newest audit-log result. A break is
+logged at error level: alert on worker log lines with
+`"msg":"audit log chain verification finished","status":"tampered"`.
+
 Administrators can open **Settings → Retention** to review the last run and
 set the periods used for subsequent reporting. The audit entry records
 period changes. The worker's enforcement controls remain separate and

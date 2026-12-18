@@ -4,6 +4,13 @@ Historical entries record what was understood at the time and are not legal sign
 
 All legal and regulatory revisions affecting LibreHR are tracked here.
 
+## [2026-12-18] - Audit log integrity, inspector access logging and retention floor (`ADM-002`, `ADM-005`, `TIM-008`)
+
+- **Retention floor:** the `audit_log` purge never deletes `time.*` (exports, export downloads, corrections) or `inspector.*` entries younger than 4 years (1461 days), whatever period the organization configured, so an issued working-time export and an inspector's access stay traceable as long as the records themselves (ET art. 34.9). The newest `audit.chain_verified` entry is kept like `time.chain_verified`. Purged entries leave their chain links, so the chain still verifies.
+- **Inspector access logging (`TIM-008`):** auditor reads of the time bank, the corrections list, the shift roster, shift swaps and the audit log now write `inspector.*` entries (ids, period, filters and counts only), like timesheet reads.
+- **Audit-log chain checked daily (`ADM-002`):** the `audit.verify-chain` job verifies each organization's audit-log chain and shows the result to admins and auditors; verification no longer takes the organization's write lock.
+- **Data minimisation:** time-correction decisions and checklist instantiation log ids and flags, not reasons or titles; admin employee edits log the names of the changed fields (never values); the DSR export lists audit entries about the person's timesheet, time bank, documents, corrections, checklists and swaps.
+
 ## [2026-12-04] - Audit log retention enforcement (`ADM-005`, #193)
 
 - **First retention delete path, off by default:** the daily `retention.enforce` job can delete `audit_log` entries older than the organization's `audit_log` period (default 1095 days, still **pending confirmation by counsel**). It does so only when the instance sets `RETENTION_ENFORCEMENT_ENABLED=true` **and** the organization switched enforcement on for `audit_log` (`retention_policies.enforcement_enabled`, migration 0053). Both default to off, so upgrading changes nothing; no default period changed.

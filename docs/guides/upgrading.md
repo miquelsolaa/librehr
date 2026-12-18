@@ -2,6 +2,21 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Audit-log chain linked at commit and checked daily (migration 0080)
+
+Migration 0080 is forward-only, rewrites no existing chain link and needs no downtime. Audit
+entries are now linked to the organization's hash chain when their transaction commits, so a long
+operation (such as closing a month for every employee) no longer holds up other audited writes,
+and `librehr_verify_audit_chain()` no longer blocks writes while it runs. After upgrading:
+
+- The daily `audit.verify-chain` job also verifies each organization's audit-log chain and records
+  an `audit.chain_verified` entry; **Settings > Audit log** shows the result. Alert on worker log
+  lines with `"msg":"audit log chain verification finished","status":"tampered"`.
+- The `audit_log` retention purge keeps `time.*` and `inspector.*` entries for at least four
+  years, whatever period is configured.
+- If you created `librehr_worker` after migrating, run `infra/scripts/create-worker-role.sh` again
+  (or `SELECT librehr_grant_worker_privileges()`) to grant it the new verification functions.
+
 ## Webhook event delivery (migration 0079)
 
 Webhooks now deliver the events they subscribe to; before this release only the test ping was

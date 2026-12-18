@@ -199,7 +199,8 @@ that:
 - `/readyz` answers through Caddy and the administrator can sign in;
 - the document downloads byte for byte;
 - the national id decrypts;
-- an `audit.verify-chain` run reports the time chain as `verified`.
+- an `audit.verify-chain` run reports the time chain and the audit-log chain
+  as `verified`.
 
 The job summary shows row counts only, and the container logs it prints on
 failure have the generated secrets removed.
