@@ -34,6 +34,14 @@ export class ResponseTooLargeError extends Error {
   }
 }
 
+/** The receiver did not answer within the request's `timeoutMs`. */
+export class OutboundTimeoutError extends Error {
+  constructor() {
+    super("Request timed out");
+    this.name = "OutboundTimeoutError";
+  }
+}
+
 /** Sends a request to a guarded target; tests inject a fake. */
 export type OutboundSender = (
   target: OutboundTarget,
@@ -170,8 +178,11 @@ export function sendPinnedRequest(
       );
       res.on("error", reject);
     });
-    req.on("timeout", () => req.destroy(new Error("Request timed out")));
-    req.on("error", reject);
+    req.on("timeout", () => req.destroy(new OutboundTimeoutError()));
+    // The AbortSignal deadline (whole request) surfaces as an AbortError.
+    req.on("error", (err) =>
+      reject(err.name === "AbortError" ? new OutboundTimeoutError() : err),
+    );
     req.end(request.body);
   });
 }

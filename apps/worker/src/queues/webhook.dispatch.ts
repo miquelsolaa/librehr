@@ -1,18 +1,20 @@
 import { z } from "zod";
-import {
-  WEBHOOK_DELIVERY_EVENTS,
-  WEBHOOK_MAX_ATTEMPTS,
-  webhookRetryDelaySeconds,
-} from "@librehr/core";
-import { WebhookRepository, withTenant, type Sql } from "@librehr/db";
+import { WEBHOOK_MAX_ATTEMPTS } from "@librehr/core";
+import type { Sql } from "@librehr/db";
 import type { OutboundUrlPolicy } from "@librehr/db/outbound/url";
 import type { OutboundSender } from "@librehr/db/outbound/request";
 import { parsePayload } from "../lib/payload.js";
+import { sendWebhookDelivery } from "../lib/webhook-send.js";
 import {
-  sendWebhookDelivery,
-  type WebhookSendInput,
-  type WebhookSendOutcome,
-} from "../lib/webhook-send.js";
+  claimDelivery,
+  recordDelivery,
+  spendFailedClaim,
+} from "../lib/webhook-claim.js";
+import {
+  selectDueDeliveries,
+  type DueDelivery,
+  type WebhookSelectLimits,
+} from "../lib/webhook-select.js";
 
 export const WebhookDispatchPayloadSchema = z.strictObject({});
 export const webhookDispatchSingletonKey = (): string => "webhook.dispatch";
@@ -26,14 +28,26 @@ export async function handleWebhookDispatch(
   await dispatch();
 }
 
-/**
- * How long a claimed delivery is hidden from other sweeps. Well above the
- * request timeout, so a delivery is only claimed again when the process that
- * claimed it died before recording the result.
- */
-const CLAIM_LEASE_SECONDS = 120;
-const SWEEP_LIMIT = 100;
-const PARALLEL_SENDS = 5;
+export interface WebhookSweepLimits extends WebhookSelectLimits {
+  /** Requests in flight at once. */
+  parallel: number;
+  /** Tries one webhook gets in one sweep, across rounds. */
+  perWebhookPerSweep: number;
+  /**
+   * No new round or batch starts after this long. The sweep runs every
+   * minute, so this stays below 60 s minus the request timeout.
+   */
+  budgetMs: number;
+}
+
+export const DEFAULT_SWEEP_LIMITS: WebhookSweepLimits = {
+  probe: 500,
+  perOrganization: 25,
+  perWebhook: 10,
+  perWebhookPerSweep: 20,
+  parallel: 5,
+  budgetMs: 50_000,
+};
 
 export interface WebhookDispatchDeps {
   sql: Sql;
@@ -42,136 +56,79 @@ export interface WebhookDispatchDeps {
   /** Finished deliveries are purged this many days after completion. */
   retentionDays: number;
   logger: { warn(obj: object): void; error(obj: object): void };
+  /** Tests shrink these; production uses {@link DEFAULT_SWEEP_LIMITS}. */
+  limits?: Partial<WebhookSweepLimits>;
+  now?: () => number;
 }
 
-const RowSchema = z.object({
-  id: z.guid(),
-  webhook_id: z.guid(),
-  event: z.enum(WEBHOOK_DELIVERY_EVENTS as [string, ...string[]]),
-  payload: z.record(z.string(), z.unknown()),
-  attempts: z.number().int(),
-  created_at: z.date(),
-});
+type Outcome =
+  | "sent"
+  | "spent"
+  | "cancelled"
+  | "poison"
+  | "secret_unreadable"
+  | "skipped"
+  | "error";
 
-interface Claim {
-  input: Omit<WebhookSendInput, "secret">;
-  /** Null when the sealed signing secret could not be opened. */
-  secret: string | null;
-  webhookId: string;
-  attempt: number;
-}
-
-const webhookRepo = new WebhookRepository();
-
-/**
- * Claims one due delivery in its organization's RLS context: row lock with
- * SKIP LOCKED, then a lease on next_attempt_at, committed before any request
- * is made. A delivery whose webhook was disabled, or no longer subscribes to
- * the event, is cancelled instead (deleted webhooks cascade their rows).
- */
-async function claim(
-  sql: Sql,
-  organizationId: string,
-  deliveryId: string,
-): Promise<Claim | null> {
-  return withTenant(sql, { organizationId }, async (tx) => {
-    const rows = await tx`
-      SELECT id, webhook_id, event, payload, attempts, created_at
-      FROM webhook_delivery_outbox
-      WHERE id = ${deliveryId} AND status = 'pending' AND next_attempt_at <= now()
-      FOR UPDATE SKIP LOCKED`;
-    if (!rows[0]) return null;
-    const row = RowSchema.parse(rows[0]);
-    const webhook = await webhookRepo.getForDelivery(tx, row.webhook_id);
-    if (!webhook?.enabled || !webhook.events.includes(row.event)) {
-      await tx`UPDATE webhook_delivery_outbox
-        SET status = 'cancelled', completed_at = now() WHERE id = ${row.id}`;
-      return null;
-    }
-    let secret: string | null;
-    try {
-      secret = webhook.openSecret();
-    } catch {
-      // No ENVELOPE_MASTER_KEY for the worker, or a removed previous key:
-      // the try fails without sending and is retried like any failure.
-      secret = null;
-    }
-    await tx`UPDATE webhook_delivery_outbox SET attempts = attempts + 1,
-        next_attempt_at = now() + make_interval(secs => ${CLAIM_LEASE_SECONDS})
-      WHERE id = ${row.id}`;
-    return {
-      webhookId: row.webhook_id,
-      attempt: row.attempts + 1,
-      input: {
-        deliveryId: row.id,
-        organizationId,
-        event: row.event as WebhookSendInput["event"],
-        occurredAt: row.created_at,
-        data: row.payload,
-        url: webhook.url,
-      },
-      secret,
-    };
-  });
-}
-
-/**
- * Records a try. Guarded by the attempt number, so a result that arrives
- * after another sweep re-claimed the row (lease expired) changes nothing.
- * The webhook's "last delivery" shows every real try, as the test ping does.
- */
-async function record(
-  sql: Sql,
-  claimed: Claim,
-  outcome: WebhookSendOutcome,
-): Promise<"delivered" | "retry" | "failed"> {
-  const { deliveryId, organizationId } = claimed.input;
-  const result = outcome.ok
-    ? "delivered"
-    : claimed.attempt >= WEBHOOK_MAX_ATTEMPTS
-      ? "failed"
-      : "retry";
-  await withTenant(sql, { organizationId }, async (tx) => {
-    const updated =
-      result === "retry"
-        ? await tx`UPDATE webhook_delivery_outbox
-            SET last_status_code = ${outcome.statusCode},
-              next_attempt_at = now() + make_interval(secs => ${webhookRetryDelaySeconds(claimed.attempt)})
-            WHERE id = ${deliveryId} AND status = 'pending' AND attempts = ${claimed.attempt}`
-        : await tx`UPDATE webhook_delivery_outbox
-            SET status = ${result}, completed_at = now(),
-              last_status_code = ${outcome.statusCode}
-            WHERE id = ${deliveryId} AND status = 'pending' AND attempts = ${claimed.attempt}`;
-    if (updated.count > 0) {
-      await webhookRepo.updateDeliveryStatus(
-        tx,
-        claimed.webhookId,
-        outcome.statusCode,
-      );
-    }
-  });
-  return result;
+interface SweepState {
+  /** Deliveries started per webhook so far in this sweep. */
+  tries: Map<string, number>;
+  /** Webhooks whose secret could not be opened, for one warning per sweep. */
+  unreadable: Map<string, number>;
 }
 
 async function deliverOne(
   deps: WebhookDispatchDeps,
-  item: { delivery_id: string; organization_id: string },
-): Promise<void> {
-  const claimed = await claim(deps.sql, item.organization_id, item.delivery_id);
-  if (!claimed) return;
-  const outcome: WebhookSendOutcome =
-    claimed.secret === null
-      ? { ok: false, statusCode: 0, reason: "secret_unreadable" }
-      : await sendWebhookDelivery(
-          { ...claimed.input, secret: claimed.secret },
-          deps,
-        );
-  const result = await record(deps.sql, claimed, outcome);
+  item: DueDelivery,
+  state: SweepState,
+): Promise<Outcome> {
+  let result;
+  try {
+    result = await claimDelivery(
+      deps.sql,
+      item.organizationId,
+      item.deliveryId,
+    );
+  } catch (err) {
+    // Unexpected for one row: spend a try so it cannot block the queue.
+    const spent = await spendFailedClaim(
+      deps.sql,
+      item.organizationId,
+      item.deliveryId,
+    ).catch(() => false);
+    deps.logger.error({
+      msg: "webhook delivery could not be processed",
+      requirement: "ADM-006",
+      deliveryId: item.deliveryId,
+      organizationId: item.organizationId,
+      attemptSpent: spent,
+      err: err instanceof Error ? err.name : "unknown",
+    });
+    return spent ? "spent" : "error";
+  }
+  if (result.kind === "poison") {
+    deps.logger.error({
+      msg: "webhook delivery row is malformed; marked failed",
+      requirement: "ADM-006",
+      deliveryId: item.deliveryId,
+      organizationId: item.organizationId,
+    });
+  }
+  if (result.kind === "secret_unreadable") {
+    state.unreadable.set(
+      result.webhookId,
+      (state.unreadable.get(result.webhookId) ?? 0) + 1,
+    );
+  }
+  if (result.kind !== "claimed") return result.kind;
+  const claimed = result.claim;
+  const outcome = await sendWebhookDelivery(claimed.input, deps);
+  const recorded = await recordDelivery(deps.sql, claimed, outcome);
   if (!outcome.ok) {
     // Ids, the event name and numbers only: never the URL or the payload.
     deps.logger.warn({
       msg:
-        result === "failed"
+        recorded === "failed"
           ? "webhook delivery failed permanently"
           : "webhook delivery failed; will retry",
       requirement: "ADM-006",
@@ -185,35 +142,61 @@ async function deliverOne(
       reason: outcome.reason,
     });
   }
+  return "sent";
 }
 
 /**
- * One outbox sweep: send due deliveries (a few at a time, each claimed,
- * committed, sent and recorded on its own), then purge finished rows older
- * than the retention period. A failing row is logged and left for the next
- * sweep; it never stops the others.
+ * One outbox sweep. Rounds of fairly picked due deliveries (see
+ * selectDueDeliveries) are sent a few at a time, each claimed, committed,
+ * sent and recorded on its own, until nothing is due, a round changes
+ * nothing, or the time budget runs out. Finished rows older than the
+ * retention period are then purged. A failing row is logged and never stops
+ * the others.
  */
 export async function dispatchWebhookDeliveries(
   deps: WebhookDispatchDeps,
 ): Promise<void> {
-  const due = await deps.sql<
-    { delivery_id: string; organization_id: string }[]
-  >`
-    SELECT * FROM public.librehr_due_webhook_deliveries(${SWEEP_LIMIT})`;
-  for (let i = 0; i < due.length; i += PARALLEL_SENDS) {
-    await Promise.all(
-      due.slice(i, i + PARALLEL_SENDS).map((item) =>
-        deliverOne(deps, item).catch((err: unknown) => {
-          deps.logger.error({
-            msg: "webhook delivery could not be processed",
-            requirement: "ADM-006",
-            deliveryId: item.delivery_id,
-            organizationId: item.organization_id,
-            err: err instanceof Error ? err.name : "unknown",
-          });
-        }),
-      ),
+  const limits = { ...DEFAULT_SWEEP_LIMITS, ...deps.limits };
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const outOfTime = () => now() - started >= limits.budgetMs;
+  const state: SweepState = { tries: new Map(), unreadable: new Map() };
+  let first = true;
+  for (;;) {
+    const full = new Set(
+      [...state.tries]
+        .filter(([, n]) => n >= limits.perWebhookPerSweep)
+        .map(([id]) => id),
     );
+    const due = await selectDueDeliveries(deps.sql, limits, full);
+    if (due.length === 0) break;
+    let progress = false;
+    for (let i = 0; i < due.length; i += limits.parallel) {
+      if (!first && outOfTime()) break;
+      first = false;
+      const batch = due.slice(i, i + limits.parallel).filter((item) => {
+        // Rows of a webhook that reached its share wait for the next sweep.
+        const tries = state.tries.get(item.webhookId) ?? 0;
+        if (tries >= limits.perWebhookPerSweep) return false;
+        state.tries.set(item.webhookId, tries + 1);
+        return true;
+      });
+      const outcomes = await Promise.all(
+        batch.map((item) => deliverOne(deps, item, state)),
+      );
+      if (outcomes.some((o) => o !== "skipped" && o !== "error")) {
+        progress = true;
+      }
+    }
+    if (!progress || outOfTime()) break;
+  }
+  if (state.unreadable.size > 0) {
+    deps.logger.warn({
+      msg: "webhook signing secrets could not be opened: deliveries postponed without using a try; check that the worker has the same WEBHOOK_SECRET_KEY as the API",
+      requirement: "ADM-006",
+      webhookIds: [...state.unreadable.keys()],
+      deliveries: [...state.unreadable.values()].reduce((a, b) => a + b, 0),
+    });
   }
   await deps.sql`SELECT public.librehr_purge_webhook_deliveries(
     now() - make_interval(days => ${deps.retentionDays}))`;
