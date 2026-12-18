@@ -9,7 +9,10 @@ import {
   resolveOutboundTarget,
   type OutboundUrlPolicy,
 } from "@librehr/db/outbound/url";
-import type { OutboundSender } from "@librehr/db/outbound/request";
+import {
+  OutboundTimeoutError,
+  type OutboundSender,
+} from "@librehr/db/outbound/request";
 
 /** One claimed delivery, with the webhook's current URL and secret. */
 export interface WebhookSendInput {
@@ -27,11 +30,7 @@ export interface WebhookSendInput {
  * the payload: the URL can carry a receiver token in its query string.
  */
 export type WebhookFailureReason =
-  | "http_status"
-  | "redirect"
-  | "unreachable"
-  | "target_not_allowed"
-  | "secret_unreadable";
+  "http_status" | "redirect" | "unreachable" | "timeout" | "target_not_allowed";
 
 export type WebhookSendOutcome =
   | { ok: true; statusCode: number }
@@ -76,7 +75,9 @@ export async function sendWebhookDelivery(
     if (isWebhookSuccess(status)) return { ok: true, statusCode: status };
     const reason = status >= 300 && status < 400 ? "redirect" : "http_status";
     return { ok: false, statusCode: status, reason };
-  } catch {
-    return { ok: false, statusCode: 0, reason: "unreachable" };
+  } catch (err) {
+    const reason =
+      err instanceof OutboundTimeoutError ? "timeout" : "unreachable";
+    return { ok: false, statusCode: 0, reason };
   }
 }

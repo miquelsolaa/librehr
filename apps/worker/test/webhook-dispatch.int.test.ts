@@ -15,10 +15,11 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
-import { sealColumn, WebhookRepository, withTenant } from "@librehr/db";
-import type {
-  OutboundRequest,
-  OutboundSender,
+import { sealWebhookSecret, WebhookRepository, withTenant } from "@librehr/db";
+import {
+  OutboundTimeoutError,
+  type OutboundRequest,
+  type OutboundSender,
 } from "@librehr/db/outbound/request";
 import type { OutboundTarget } from "@librehr/db/outbound/url";
 import { verifyWebhookSignature, WEBHOOK_MAX_ATTEMPTS } from "@librehr/core";
@@ -271,9 +272,9 @@ describe("webhook delivery dispatch (ADM-006)", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("fails without sending when the signing secret cannot be opened", async () => {
+  it("postpones without using a try when the signing secret cannot be opened", async () => {
     const broken = randomUUID();
-    const sealedForAnotherRow = sealColumn("whsec_x", {
+    const sealedForAnotherRow = sealWebhookSecret("whsec_x", {
       table: "webhooks",
       column: "secret",
       organizationId: org,
@@ -283,18 +284,171 @@ describe("webhook delivery dispatch (ADM-006)", () => {
       VALUES (${broken}, ${org}, 'Broken', 'https://hooks.example.com', ${sealedForAnotherRow},
         '["employee.created"]'::jsonb)`;
     await queue("employee.created", broken);
+    await queue("employee.created", broken);
     await dispatchWebhookDeliveries(deps());
     expect(sent).toHaveLength(0);
+    for (const row of await rows()) {
+      expect(row).toMatchObject({
+        status: "pending",
+        attempts: 0,
+        last_status_code: null,
+      });
+      expect(row.delay_s).toBeGreaterThanOrEqual(298);
+      expect(row.delay_s).toBeLessThanOrEqual(300);
+    }
+    // One warning for the whole sweep, with ids and a count only.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ webhookIds: [broken], deliveries: 2 }),
+    );
+    await db.adminSql`DELETE FROM webhooks WHERE id = ${broken}`;
+  });
+
+  it("ignores a late result once another sweep re-claimed the delivery", async () => {
+    await queue();
+    let release: (status: number) => void = () => {};
+    const late = new Promise<{ status: number }>((resolve) => {
+      release = (status) => resolve({ status });
+    });
+    respond = () => late;
+    const first = dispatchWebhookDeliveries(deps());
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    // The first sweep's lease runs out while its request hangs.
+    await asTenant(
+      (tx) => tx`UPDATE webhook_delivery_outbox SET next_attempt_at = now()`,
+    );
+    // The re-claim fails, so the row stays pending: only the attempt guard
+    // (not the status) can stop the first sweep's late success.
+    respond = async () => ({ status: 500 });
+    await dispatchWebhookDeliveries(deps());
+    release(200);
+    await first;
+    expect(sent).toHaveLength(2);
     const [row] = await rows();
     expect(row).toMatchObject({
       status: "pending",
+      attempts: 2,
+      last_status_code: 500,
+    });
+    const [hook] = await asTenant(
+      (tx) => tx<{ last_delivery_status: number }[]>`
+        SELECT last_delivery_status FROM webhooks WHERE id = ${hookId}`,
+    );
+    expect(hook?.last_delivery_status).toBe(500);
+  });
+
+  it("counts a redirect and a timeout as failed tries", async () => {
+    await queue();
+    respond = async () => ({ status: 302 });
+    await dispatchWebhookDeliveries(deps());
+    expect(warn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "redirect", statusCode: 302 }),
+    );
+    expect((await rows())[0]).toMatchObject({
+      status: "pending",
       attempts: 1,
+      last_status_code: 302,
+    });
+    await asTenant(
+      (tx) => tx`UPDATE webhook_delivery_outbox SET next_attempt_at = now()`,
+    );
+    respond = async () => {
+      throw new OutboundTimeoutError();
+    };
+    await dispatchWebhookDeliveries(deps());
+    expect(warn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "timeout", statusCode: 0 }),
+    );
+    expect((await rows())[0]).toMatchObject({
+      status: "pending",
+      attempts: 2,
       last_status_code: 0,
     });
-    expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: "secret_unreadable" }),
+  });
+
+  it("fails a malformed row without blocking the deliveries behind it", async () => {
+    // Older than the good row, so it comes first in every listing.
+    await withTenant(db.appSql, { organizationId: org }, async (tx) => {
+      await tx`INSERT INTO webhook_delivery_outbox
+          (webhook_id, event, payload, created_at, next_attempt_at)
+        VALUES (${hookId}, 'employee.created', '["ZZ-PAYLOAD"]'::jsonb,
+          now() - interval '1 hour', now() - interval '1 hour')`;
+    });
+    await queue();
+    await dispatchWebhookDeliveries(deps());
+    expect(sent).toHaveLength(1);
+    expect((await rows()).map((r) => [r.status, r.attempts])).toEqual([
+      ["failed", 0],
+      ["delivered", 1],
+    ]);
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        msg: "webhook delivery row is malformed; marked failed",
+      }),
     );
-    await db.adminSql`DELETE FROM webhooks WHERE id = ${broken}`;
+    expect(JSON.stringify(error.mock.calls)).not.toContain("ZZ-PAYLOAD");
+  });
+
+  it("spends a try on a row whose claim throws, so it cannot block the queue", async () => {
+    await queue();
+    // Fault injection: the lease update (next_attempt_at + 120 s) errors.
+    await db.adminSql.unsafe(`
+      CREATE FUNCTION test_fail_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.next_attempt_at > now() + interval '100 seconds' THEN
+          RAISE EXCEPTION 'injected claim failure';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER test_fail_lease BEFORE UPDATE ON webhook_delivery_outbox
+        FOR EACH ROW EXECUTE FUNCTION test_fail_lease();`);
+    try {
+      await dispatchWebhookDeliveries(deps());
+    } finally {
+      await db.adminSql.unsafe(`
+        DROP TRIGGER test_fail_lease ON webhook_delivery_outbox;
+        DROP FUNCTION test_fail_lease();`);
+    }
+    expect(sent).toHaveLength(0);
+    const [row] = await rows();
+    expect(row).toMatchObject({ status: "pending", attempts: 1 });
+    expect(row?.delay_s).toBeGreaterThanOrEqual(58);
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        msg: "webhook delivery could not be processed",
+        attemptSpent: true,
+      }),
+    );
+  });
+
+  it("keeps sweeping until nothing is due, within its time budget", async () => {
+    for (let i = 0; i < 12; i++) await queue();
+    await dispatchWebhookDeliveries({
+      ...deps(),
+      limits: { perOrganization: 4, perWebhook: 4 },
+    });
+    expect(sent).toHaveLength(12);
+    sent.length = 0;
+    await db.adminSql`DELETE FROM webhook_delivery_outbox`;
+    for (let i = 0; i < 12; i++) await queue();
+    // Out of time after the first batch: the rest waits for the next sweep.
+    let clock = 0;
+    await dispatchWebhookDeliveries({
+      ...deps(),
+      limits: { budgetMs: 1000, parallel: 5 },
+      now: () => (clock += 1000),
+    });
+    expect(sent).toHaveLength(5);
+  });
+
+  it("caps the tries one webhook gets in a sweep", async () => {
+    for (let i = 0; i < 6; i++) await queue();
+    respond = async () => ({ status: 503 });
+    await dispatchWebhookDeliveries({
+      ...deps(),
+      limits: { perWebhook: 2, perWebhookPerSweep: 3 },
+    });
+    expect(sent).toHaveLength(3);
   });
 
   it("purges finished deliveries after the retention period", async () => {

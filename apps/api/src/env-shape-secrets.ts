@@ -8,6 +8,7 @@ import {
   DEV_ENVELOPE_MASTER_KEY,
   DEV_SESSION_SECRET,
   DEV_TIME_CHAIN_KEY,
+  DEV_WEBHOOK_SECRET_KEY,
 } from "./env-values.js";
 import { optionalString, secret } from "./env-primitives.js";
 
@@ -40,6 +41,9 @@ export const secretsEnvShape = {
   }),
   SESSION_SECRET: secret(DEV_SESSION_SECRET),
   TIME_CHAIN_KEY: secret(DEV_TIME_CHAIN_KEY),
+  // Seals webhook signing secrets only (ADM-006), so the worker that signs
+  // deliveries never needs ENVELOPE_MASTER_KEY.
+  WEBHOOK_SECRET_KEY: secret(DEV_WEBHOOK_SECRET_KEY),
   // ORG-001: overrides the setup token derived from SESSION_SECRET.
   SETUP_TOKEN: z.preprocess(
     (v) => (typeof v === "string" ? v.trim() || undefined : v),

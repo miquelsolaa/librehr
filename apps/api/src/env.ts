@@ -43,6 +43,8 @@ export interface ApiEnv {
   ENVELOPE_PREVIOUS_KEYS: EnvelopeKeyInput[];
   SESSION_SECRET: string;
   TIME_CHAIN_KEY: string;
+  /** Seals webhook signing secrets only (shared with the worker). */
+  WEBHOOK_SECRET_KEY: string;
   SETUP_TOKEN?: string | undefined;
   SMTP_HOST: string;
   SMTP_PORT: number;
@@ -120,6 +122,7 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     ENVELOPE_PREVIOUS_KEYS: parsed.ENVELOPE_PREVIOUS_KEYS,
     SESSION_SECRET: parsed.SESSION_SECRET,
     TIME_CHAIN_KEY: parsed.TIME_CHAIN_KEY,
+    WEBHOOK_SECRET_KEY: parsed.WEBHOOK_SECRET_KEY,
     ...(parsed.SETUP_TOKEN ? { SETUP_TOKEN: parsed.SETUP_TOKEN } : {}),
     SMTP_HOST: parsed.SMTP_HOST,
     SMTP_PORT: parsed.SMTP_PORT,

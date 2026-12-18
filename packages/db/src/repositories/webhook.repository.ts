@@ -1,19 +1,24 @@
 import { randomUUID } from "node:crypto";
 import type { TenantTx } from "../with-tenant.js";
 import {
-  openColumn,
-  sealColumn,
   storedEnvelopeVersion,
   type EncryptedColumnRef,
 } from "../crypto/encrypted-columns.js";
+import {
+  openWebhookSecret,
+  sealWebhookSecret,
+} from "../crypto/webhook-secret-key.js";
 import { jsonStringArray } from "./json-array.js";
 
 /**
- * The HMAC signing secret is envelope-sealed like TOTP secrets (SEC-5, D-7),
- * bound to its row and organization. A row written before D-7 holds the
- * plaintext secret; reads accept it, and the crypto-rewrap pass seals it.
+ * The HMAC signing secret is envelope-sealed (SEC-5, D-7), bound to its row
+ * and organization, under the dedicated WEBHOOK_SECRET_KEY: the delivery
+ * worker opens it without holding the instance envelope key.
  */
-function secretRef(organizationId: string, rowId: string): EncryptedColumnRef {
+function secretRef(
+  organizationId: string,
+  rowId: string,
+): Extract<EncryptedColumnRef, { table: "webhooks" }> {
   return { table: "webhooks", column: "secret", organizationId, rowId };
 }
 
@@ -22,9 +27,11 @@ function revealSecret(row: {
   organizationId: string;
   secret: string;
 }): string {
+  // A value that is not an envelope is read as is: test fixtures insert
+  // plaintext secrets directly. Everything the API writes is sealed.
   return storedEnvelopeVersion(row.secret) === null
     ? row.secret
-    : openColumn(row.secret, secretRef(row.organizationId, row.id));
+    : openWebhookSecret(row.secret, secretRef(row.organizationId, row.id));
 }
 
 export interface WebhookRow {
@@ -107,7 +114,7 @@ export class WebhookRepository {
   /**
    * What the delivery worker needs. The secret is opened only when asked
    * for, so a disabled or unsubscribed webhook is skipped without needing
-   * the envelope key, and a failure to open it is the caller's to handle.
+   * WEBHOOK_SECRET_KEY, and a failure to open it is the caller's to handle.
    */
   async getForDelivery(
     tx: TenantTx,
@@ -157,7 +164,7 @@ export class WebhookRepository {
         ${id},
         ${data.name},
         ${data.url},
-        ${sealColumn(data.secret, secretRef(organizationId, id))},
+        ${sealWebhookSecret(data.secret, secretRef(organizationId, id))},
         ${tx.json(data.events)},
         ${enabled}
       )
@@ -182,6 +189,27 @@ export class WebhookRepository {
     };
   }
 
+  /**
+   * A webhook without its signing secret: what the update and delete routes
+   * need, so neither depends on WEBHOOK_SECRET_KEY opening the secret (a lost
+   * key must not stop an admin rotating the secret or deleting the webhook).
+   */
+  async getMetaById(tx: TenantTx, id: string): Promise<WebhookListRow | null> {
+    const rows = await tx<WebhookListRow[]>`
+      SELECT id, organization_id as "organizationId", name, url, events,
+        enabled, last_delivery_status as "lastDeliveryStatus",
+        last_delivered_at as "lastDeliveredAt", created_at as "createdAt",
+        updated_at as "updatedAt"
+      FROM webhooks WHERE id = ${id}`;
+    const row = rows[0];
+    return row ? { ...row, events: parseEvents(row.events) } : null;
+  }
+
+  /**
+   * Updates a webhook. The stored secret is never opened: a new one is
+   * sealed when given, otherwise the sealed value stays as it is (it is bound
+   * to the row, which does not move). `secret` is returned only when set.
+   */
   async update(
     tx: TenantTx,
     id: string,
@@ -192,25 +220,24 @@ export class WebhookRepository {
       events?: string[];
       enabled?: boolean;
     },
-  ): Promise<WebhookRow | null> {
-    const existing = await this.getById(tx, id);
+  ): Promise<(WebhookListRow & { secret: string | null }) | null> {
+    const existing = await this.getMetaById(tx, id);
     if (!existing) return null;
-
-    const name = data.name ?? existing.name;
-    const url = data.url ?? existing.url;
-    const secret = data.secret ?? existing.secret;
-    const events = data.events ?? existing.events;
-    const enabled =
-      data.enabled !== undefined ? data.enabled : existing.enabled;
-
-    const rows = await tx<WebhookRow[]>`
+    const sealed =
+      data.secret === undefined
+        ? null
+        : sealWebhookSecret(
+            data.secret,
+            secretRef(existing.organizationId, id),
+          );
+    const rows = await tx<WebhookListRow[]>`
       UPDATE webhooks
       SET
-        name = ${name},
-        url = ${url},
-        secret = ${sealColumn(secret, secretRef(existing.organizationId, id))},
-        events = ${tx.json(events)},
-        enabled = ${enabled},
+        name = ${data.name ?? existing.name},
+        url = ${data.url ?? existing.url},
+        secret = coalesce(${sealed}::text, secret),
+        events = ${tx.json(data.events ?? existing.events)},
+        enabled = ${data.enabled ?? existing.enabled},
         updated_at = now()
       WHERE id = ${id}
       RETURNING
@@ -218,7 +245,6 @@ export class WebhookRepository {
         organization_id as "organizationId",
         name,
         url,
-        secret,
         events,
         enabled,
         last_delivery_status as "lastDeliveryStatus",
@@ -230,7 +256,7 @@ export class WebhookRepository {
     if (!row) return null;
     return {
       ...row,
-      secret,
+      secret: data.secret ?? null,
       events: parseEvents(row.events),
     };
   }

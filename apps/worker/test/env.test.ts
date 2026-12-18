@@ -6,6 +6,8 @@ const PROD = {
   DATABASE_MIGRATION_URL: "postgres://librehr_owner:owner_secret@db/librehr",
   WORKER_DATABASE_URL: "postgres://librehr_worker:worker_secret@db/librehr",
   TIME_CHAIN_KEY: "prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f",
+  // 32 bytes of base64; production requires it (webhook signing secrets).
+  WEBHOOK_SECRET_KEY: Buffer.alloc(32, 7).toString("base64"),
 } as const;
 
 describe("worker env", () => {

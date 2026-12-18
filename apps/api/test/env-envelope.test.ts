@@ -15,6 +15,7 @@ const strongProdEnv = {
   ENVELOPE_MASTER_KEY: "q3nJ0m5r8VtZ2yB6cF9hK1pW4sX7uA0dE3gH6jL9nQ8=",
   SESSION_SECRET: "prod-session-secret-4e8b2a6f0c9d3e7a1b5f",
   TIME_CHAIN_KEY: "prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f",
+  WEBHOOK_SECRET_KEY: "Wm9xNVJ0Y0Z3a0h5UDJ2TjhzTDFkRzR6QjdtSzBqWDM=",
 };
 
 // A passphrase-style key: long enough for the 32-character rule, but not

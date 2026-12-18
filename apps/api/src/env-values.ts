@@ -10,6 +10,9 @@ export const DEV_BETTER_AUTH_SECRET =
   "dev_auth_secret_must_be_changed_in_production_min_32_chars";
 export const DEV_ENVELOPE_MASTER_KEY =
   "ZGV2X2VudmVsb3BlX21hc3Rlcl9rZXlfZm9yX2xvY2FsX2Rldg==";
+// Same value as @librehr/db's DEV_WEBHOOK_SECRET_KEY (32 bytes, base64).
+export const DEV_WEBHOOK_SECRET_KEY =
+  "ZGV2X3dlYmhvb2tfc2VjcmV0X2tleV9jaGFuZ2VfbWU=";
 export const DEV_SESSION_SECRET =
   "dev_session_secret_must_be_changed_in_production_32";
 export const DEV_TIME_CHAIN_KEY =
@@ -21,6 +24,7 @@ export const FILE_SECRETS = [
   "ENVELOPE_MASTER_KEY",
   "SESSION_SECRET",
   "TIME_CHAIN_KEY",
+  "WEBHOOK_SECRET_KEY",
 ] as const;
 
 /** Optional secrets that also accept `<NAME>_FILE`; they have no default. */
@@ -35,6 +39,7 @@ export const DEV_SECRET_VALUES: Record<(typeof FILE_SECRETS)[number], string> =
     ENVELOPE_MASTER_KEY: DEV_ENVELOPE_MASTER_KEY,
     SESSION_SECRET: DEV_SESSION_SECRET,
     TIME_CHAIN_KEY: DEV_TIME_CHAIN_KEY,
+    WEBHOOK_SECRET_KEY: DEV_WEBHOOK_SECRET_KEY,
   };
 
 // Decrypt-only keys after a rotation; a list, so it is not one of the 32+

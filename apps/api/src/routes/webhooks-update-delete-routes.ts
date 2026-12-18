@@ -55,7 +55,7 @@ export function registerWebhookUpdateDeleteRoutes(
     }
 
     const updated = await withUserTenant(sql, user, async (tx) => {
-      const existing = await webhookRepo.getById(tx, webhookId);
+      const existing = await webhookRepo.getMetaById(tx, webhookId);
       if (!existing) return null;
 
       const updateData: {
@@ -112,7 +112,7 @@ export function registerWebhookUpdateDeleteRoutes(
     return c.json(
       toWebhookResponse(
         updated,
-        input.rotateSecret ? updated.secret : undefined,
+        input.rotateSecret ? (updated.secret ?? undefined) : undefined,
       ),
     );
   });
@@ -148,7 +148,7 @@ export function registerWebhookUpdateDeleteRoutes(
     }
 
     const deleted = await withUserTenant(sql, user, async (tx) => {
-      const existing = await webhookRepo.getById(tx, webhookId);
+      const existing = await webhookRepo.getMetaById(tx, webhookId);
       if (!existing) return false;
 
       await webhookRepo.delete(tx, webhookId);

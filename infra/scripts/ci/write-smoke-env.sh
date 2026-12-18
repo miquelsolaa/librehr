@@ -47,7 +47,7 @@ for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD LIBREH
   mask "${value}"
   echo "${name}=${value}" >> "${env_file}"
 done
-for name in BETTER_AUTH_SECRET ENVELOPE_MASTER_KEY SESSION_SECRET TIME_CHAIN_KEY; do
+for name in BETTER_AUTH_SECRET ENVELOPE_MASTER_KEY SESSION_SECRET TIME_CHAIN_KEY WEBHOOK_SECRET_KEY; do
   value="$(openssl rand -base64 32)"
   mask "${value}"
   echo "${name}=${value}" >> "${env_file}"

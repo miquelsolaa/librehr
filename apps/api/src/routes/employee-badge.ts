@@ -15,6 +15,7 @@ import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { mapPgErrors, PG_UNIQUE_VIOLATION } from "../lib/pg-errors.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 const employees = new EmployeeRepository();
 const audit = new AuditRepository();
 
@@ -61,6 +62,8 @@ export function createEmployeeBadgeRoutes(sql: Sql) {
             resourceId: id,
             metadata: { cleared: badgeId === null },
           });
+          // The badge value never leaves: receivers get the id only.
+          await queueWebhookEvent(tx, "employee.updated", { employeeId: id });
           return { badgeId };
         }),
       { [PG_UNIQUE_VIOLATION]: badgeTaken },

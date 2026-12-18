@@ -185,11 +185,6 @@ export function loadWorkerEnv(
   const parsed = RawEnvSchema.parse(envInput ?? process.env);
   const isProd = parsed.NODE_ENV === "production";
   const webhooks = parseWebhookEnv(envInput ?? process.env, isProd);
-  if (webhooks.problems.length > 0) {
-    throw new Error(
-      `Invalid worker environment: ${webhooks.problems.join("; ")}`,
-    );
-  }
 
   let timeChainKey = parsed.TIME_CHAIN_KEY;
   if (parsed.TIME_CHAIN_KEY_FILE) {
@@ -253,9 +248,17 @@ export function loadWorkerEnv(
     } else if (timeChainKey.length < 32) {
       problems.push("TIME_CHAIN_KEY must be at least 32 characters");
     }
+    problems.push(...webhooks.problems);
     if (problems.length > 0) {
       throw new Error(`Invalid worker environment: ${problems.join("; ")}`);
     }
+  }
+
+  // Malformed keys stop any environment; production adds its own above.
+  if (!isProd && webhooks.problems.length > 0) {
+    throw new Error(
+      `Invalid worker environment: ${webhooks.problems.join("; ")}`,
+    );
   }
 
   const queueDatabaseUrl =

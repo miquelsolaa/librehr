@@ -24,12 +24,12 @@ sent. Migration 0079 adds `webhook_delivery_outbox`, a tenant-isolated table the
 same transaction as each event and the worker sends from. It is additive and needs no downtime.
 After upgrading:
 
-- **Give the worker the encryption keys.** The worker signs deliveries with each webhook's
-  envelope-encrypted secret, so it needs the API's `ENVELOPE_MASTER_KEY`, `ENVELOPE_KEY_ID` and
-  `ENVELOPE_PREVIOUS_KEYS`. The bundled `infra/compose/docker-compose.yml` now passes them; if you
-  maintain your own compose file or environment, add them to the worker. Without them the worker
-  logs a warning at start and every delivery fails (`secret_unreadable`) until it is retried with
-  the keys in place.
+- **Set `WEBHOOK_SECRET_KEY` for the API and the worker** (same value, `openssl rand -base64 32`,
+  different from `ENVELOPE_MASTER_KEY`; `WEBHOOK_SECRET_KEY_FILE` also works). It seals webhook
+  signing secrets and nothing else, so the worker can sign deliveries without the envelope key.
+  Both refuse to start in production without it. The bundled
+  `infra/compose/docker-compose.yml` passes it to both; do not give the worker any `ENVELOPE_*`
+  variable.
 - **Allow outbound HTTPS from the worker** to your receivers if egress is filtered: event
   deliveries leave from the worker container, test pings still from the API.
 - **Existing webhooks start receiving events** as soon as the new version runs. Disable any
@@ -457,8 +457,8 @@ backup (values entered since the upgrade are then lost).
 ## Re-encrypting stored secrets (`crypto-rewrap`)
 
 A new operator command rewrites every stored national id, IBAN, SSO client
-secret, two-factor secret and webhook signing secret as a version 2 envelope
-under the active key:
+secret and two-factor secret as a version 2 envelope under the active key
+(webhook signing secrets are sealed with `WEBHOOK_SECRET_KEY` instead):
 values written by earlier releases (version 1), values under a rotated-out key
 and legacy plaintext SSO client secrets and two-factor secrets. Run it once
 after upgrading, and after every key rotation, from the API container:
@@ -489,8 +489,8 @@ its value.
 
 If the API refuses your key, the values stored so far are encrypted under the
 stretched key and this release cannot read them. Do not set a fresh key to get
-the API up: national ids, IBANs, SSO client secrets, two-factor secrets and
-webhook secrets would stay unreadable. Move to a strict key first, **on the
+the API up: national ids, IBANs, SSO client secrets and two-factor secrets
+would stay unreadable. Move to a strict key first, **on the
 version you run now** (if you already upgraded, go back to the images you ran
 before, with the same `.env`):
 

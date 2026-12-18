@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import postgres from "postgres";
 import { runMigrations } from "@librehr/db/migrate";
-import { configureEnvelopeKeys } from "@librehr/db";
+import { configureEnvelopeKeys, configureWebhookSecretKey } from "@librehr/db";
 import { assertRuntimeRole } from "@librehr/db/db-roles";
 import { loadEnv } from "./env.js";
 import { createApp } from "./app.js";
@@ -31,6 +31,7 @@ async function bootstrap() {
     active: { id: env.ENVELOPE_KEY_ID, key: env.ENVELOPE_MASTER_KEY },
     previous: env.ENVELOPE_PREVIOUS_KEYS,
   });
+  configureWebhookSecretKey(env.WEBHOOK_SECRET_KEY);
 
   logger.info({
     msg: "Bootstrapping LibreHR API...",

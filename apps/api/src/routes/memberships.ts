@@ -34,6 +34,7 @@ import { mapPgErrors, PG_EXCLUSION_VIOLATION } from "../lib/pg-errors.js";
 import { toMembership, writeResponse } from "../lib/membership-response.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 const memberships = new EmployeeMembershipRepository();
 const employees = new EmployeeRepository();
 const departments = new DepartmentRepository();
@@ -100,7 +101,11 @@ export function createMembershipRoutes(sql: Sql) {
             async () =>
               (await employees.findScopeByIds(tx, [employeeId]))[0] ?? null,
           );
-          return work(tx, user, employee);
+          const result = await work(tx, user, employee);
+          // Every write here (add, edit, end) changes the employee's record.
+          if (permission === "employee.write")
+            await queueWebhookEvent(tx, "employee.updated", { employeeId });
+          return result;
         }),
       onOverlap,
     );

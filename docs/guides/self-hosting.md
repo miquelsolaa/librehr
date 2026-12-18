@@ -66,6 +66,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    | `ENVELOPE_KEY_ID`            | no                   | Id of the active `ENVELOPE_MASTER_KEY`, stored with each encrypted value (default `v1`); change it only to rotate; see [key rotation](#rotating-the-encryption-key)                                                                                        |
    | `ENVELOPE_PREVIOUS_KEYS`     | no                   | Rotated-out keys as `id:key,id:key`; they only decrypt. See [key rotation](#rotating-the-encryption-key)                                                                                                                                                   |
    | `TIME_CHAIN_KEY`             | yes                  | Keys the tamper-evidence chain of time records (api and worker). **Keep it: changing it makes existing records unverifiable**                                                                                                                              |
+   | `WEBHOOK_SECRET_KEY`         | yes                  | Seals webhook signing secrets only (api and worker, same value; base64 of 32 bytes, different from `ENVELOPE_MASTER_KEY`). Losing it means rotating every webhook's secret; see [webhooks](webhooks.md#operator-settings)                                  |
    | `BETTER_AUTH_URL`            | yes                  | Public origin of the API. With the bundled Caddyfile, the same value as `APP_URL` (production refuses a `localhost` value)                                                                                                                                 |
    | `APP_URL`                    | yes                  | Public URL of the web app, e.g. `https://hr.example.com` (production refuses a `localhost` value)                                                                                                                                                          |
    | `DOMAIN`                     | yes                  | Host name Caddy serves and requests a certificate for: the host of `APP_URL`, e.g. `hr.example.com`                                                                                                                                                        |
@@ -112,11 +113,18 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    (see [upgrading.md](upgrading.md)).
 
    The API also accepts `<NAME>_FILE` (for example `ENVELOPE_MASTER_KEY_FILE`
-   or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the four application secrets, the
+   or `ENVELOPE_PREVIOUS_KEYS_FILE`) for the five application secrets, the
    previous-key list and `SETUP_TOKEN`, and the worker accepts
-   `TIME_CHAIN_KEY_FILE`, to use Docker secrets instead of plain environment
-   variables. The bundled compose file passes plain variables; adapt it if you
-   switch to `_FILE`.
+   `TIME_CHAIN_KEY_FILE` and `WEBHOOK_SECRET_KEY_FILE`, to use Docker secrets
+   instead of plain environment variables. The bundled compose file passes
+   `WEBHOOK_SECRET_KEY_FILE` to both (mount the secret at the same path in the
+   api and the worker) and plain variables for the rest; adapt it if you
+   switch those to `_FILE`.
+
+   The worker holds no `ENVELOPE_*` key and decrypts no personal field: it
+   only opens webhook signing secrets, with `WEBHOOK_SECRET_KEY`. Both the API
+   and the worker refuse to start in production without that key, with the
+   public development value, or (API) when it equals `ENVELOPE_MASTER_KEY`.
 
    Compose derives the database URLs from these passwords: the API serves
    requests as `librehr_app` (`DATABASE_URL`) and runs migrations as
@@ -364,7 +372,7 @@ your `.env`. When you configure a provider:
 - [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets.
 - [ ] If the API or worker host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
-- [ ] Give the worker the same `ENVELOPE_MASTER_KEY`, `ENVELOPE_KEY_ID` and `ENVELOPE_PREVIOUS_KEYS` as the API (the bundled compose file does): it signs webhook deliveries with each webhook's encrypted secret ([webhooks](webhooks.md)).
+- [ ] Set `WEBHOOK_SECRET_KEY` (`openssl rand -base64 32`, not the same as `ENVELOPE_MASTER_KEY`) for the API and the worker (the bundled compose file passes it to both): the worker signs webhook deliveries with each webhook's sealed secret ([webhooks](webhooks.md)). Do not give the worker `ENVELOPE_MASTER_KEY`.
 
 ### API-wide request ceiling
 
@@ -530,8 +538,8 @@ replace `ENVELOPE_MASTER_KEY` without losing data:
 2. Move the old key to `ENVELOPE_PREVIOUS_KEYS` under its current id, for
    example `ENVELOPE_PREVIOUS_KEYS=v1:<old key>`.
 3. Set `ENVELOPE_MASTER_KEY` to the new key and `ENVELOPE_KEY_ID` to a new id
-   (for example `v2`), then restart the API and the worker (the worker opens
-   webhook signing secrets with the same keys).
+   (for example `v2`), then restart the API. Webhook signing secrets are not
+   under this key (see `WEBHOOK_SECRET_KEY`), so the worker is not involved.
 
 New values are encrypted under the new key; values under a previous key keep
 decrypting. Keep every previous key until all values have been re-encrypted
@@ -552,7 +560,7 @@ not contain a comma.
    (add `-- --dry-run` to preview) with the same environment.
 
 5. When the run reports `failed: 0` for every column, remove the old key from
-   `ENVELOPE_PREVIOUS_KEYS` and restart the API and the worker.
+   `ENVELOPE_PREVIOUS_KEYS` and restart the API.
 
 The command rewrites national ids, IBANs, SSO client secrets and two-factor
 secrets that are version 1 envelopes, version 2 envelopes under a key other
