@@ -115,23 +115,30 @@ export function createTimeKioskRoutes(
 
       // A fresh lock may be one a correct PIN in flight set and is about to
       // lift (release below), so its refusals get a short Retry-After.
-      const locked = (lockedMs: number) =>
-        c.json(
-          createProblemDetails({
-            status: 429,
-            title: "Too Many Requests",
-            detail: "Too many failed attempts. Please wait before retrying.",
-            code: "KIOSK_LOCKED",
-          }),
+      // The wait is in the body too: a cross-origin browser cannot read
+      // Retry-After, and the kiosk screen tells the employee how long.
+      const locked = (lockedMs: number) => {
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil(lockout.retryAfterMs(lockedMs) / 1000),
+        );
+        return c.json(
+          {
+            ...createProblemDetails({
+              status: 429,
+              title: "Too Many Requests",
+              detail: "Too many failed attempts. Please wait before retrying.",
+              code: "KIOSK_LOCKED",
+            }),
+            retryAfterSeconds,
+          },
           429,
           {
             "Content-Type": "application/problem+json",
-            "Retry-After": Math.max(
-              1,
-              Math.ceil(lockout.retryAfterMs(lockedMs) / 1000),
-            ).toString(),
+            "Retry-After": retryAfterSeconds.toString(),
           },
         );
+      };
 
       // Both limits are reserved atomically before the PIN is checked
       // (issues #35, #178), so whatever the concurrency across replicas, at

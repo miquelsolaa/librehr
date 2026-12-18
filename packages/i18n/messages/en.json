@@ -972,7 +972,7 @@
     "kioskDeviceNotice": "Signed in as a kiosk device for {orgName}. This account can only register clock-ins.",
     "kioskIdentifier": "Employee ID, Email, or Badge",
     "kioskPin": "PIN Code",
-    "kioskPinPrompt": "Enter your 4-digit PIN",
+    "kioskPinPrompt": "Enter your PIN (4 to 8 digits)",
     "kioskClockSuccess": "Clock event registered for {name}",
     "kioskResetting": "Returning to idle in {seconds}s...",
     "kioskActionIn": "Clock In",
@@ -1165,7 +1165,14 @@
     "rosterWarningWeekly": "{name}: the week starting {date} has {worked} of work (maximum {limit}).",
     "rosterWarningsMore": "{count, plural, one {# more warning is not shown.} other {# more warnings are not shown.}}",
     "rosterWarningsDismiss": "Dismiss warnings",
-    "rosterWarningUnknownEmployee": "An employee"
+    "rosterWarningUnknownEmployee": "An employee",
+    "kioskPinEntered": "{count, plural, =0 {No digits entered} one {# digit entered} other {# digits entered}}",
+    "kioskWrongPin": "The ID or PIN is not correct. Check both and try again. Nothing was recorded.",
+    "kioskLocked": "Too many failed attempts. Wait {seconds, plural, one {# second} other {# seconds}} and try again. Nothing was recorded.",
+    "kioskLockedNoTime": "Too many failed attempts. Wait a few minutes and try again. Nothing was recorded.",
+    "kioskOffline": "No connection. The punch was not recorded. Check the tablet's network and try again.",
+    "kioskSignedOut": "This kiosk is no longer signed in, or its access has ended. Nothing was recorded. Ask an administrator to sign it in again.",
+    "kioskSignInAgain": "Sign in again"
   },
   "documents": {
     "signInRequired": "Sign in to view documents.",
