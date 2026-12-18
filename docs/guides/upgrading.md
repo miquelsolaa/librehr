@@ -2,6 +2,17 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Audit-log lock order and vacuum settings (migration 0086)
+
+Migration 0086 is forward-only and needs no downtime. A transaction that writes audit entries for
+several organizations now takes their audit locks in a fixed order when it commits, so two such
+transactions (for example two operator 2FA resets of accounts in the same organizations) can no
+longer deadlock. It also sets per-table autovacuum parameters on `audit_log`: since 0080 every
+audit entry is updated once at commit and leaves one dead row version, so the table is vacuumed
+once about 2% of it has changed. See
+[Self-Hosting: Audit log and autovacuum](self-hosting.md#audit-log-and-autovacuum) for how to
+check that autovacuum keeps up.
+
 ## Audit-log chain linked at commit and checked daily (migration 0080)
 
 Migration 0080 is forward-only, rewrites no existing chain link and needs no downtime. Audit
@@ -13,7 +24,8 @@ and `librehr_verify_audit_chain()` no longer blocks writes while it runs. After 
   an `audit.chain_verified` entry; **Settings > Audit log** shows the result. Alert on worker log
   lines with `"msg":"audit log chain verification finished","status":"tampered"`.
 - The `audit_log` retention purge keeps `time.*` and `inspector.*` entries for at least four
-  years, whatever period is configured.
+  years, whatever period is configured. An auditor's audit-log export is logged as
+  `inspector.audit_log_export` (other roles' as `audit.export`), so it is kept as long.
 - If you created `librehr_worker` after migrating, run `infra/scripts/create-worker-role.sh` again
   (or `SELECT librehr_grant_worker_privileges()`) to grant it the new verification functions.
 
