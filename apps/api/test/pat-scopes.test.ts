@@ -35,6 +35,8 @@ describe("personal access token scopes (ADM-006)", () => {
     for (const [method, path] of [
       ["PATCH", "/v1/settings/retention"],
       ["GET", "/v1/settings/retention"],
+      ["PATCH", "/v1/settings/working-time"],
+      ["GET", "/v1/settings/working-time"],
       ["POST", "/v1/employees/abc/memberships"],
       ["PATCH", "/v1/employees/abc/memberships/def"],
       ["POST", "/v1/leave/policies"],
@@ -56,6 +58,9 @@ describe("personal access token scopes (ADM-006)", () => {
     expect(patScopeAllows(["admin"], "PATCH", "/v1/settings/retention")).toBe(
       false,
     );
+    expect(
+      patScopeAllows(["admin"], "PATCH", "/v1/settings/working-time"),
+    ).toBe(false);
     expect(patScopeAllows(["admin"], "POST", "/v1/time/kiosk/clock")).toBe(
       false,
     );

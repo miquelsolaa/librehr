@@ -19417,6 +19417,505 @@
         }
       }
     },
+    "/v1/settings/working-time": {
+      "get": {
+        "summary": "Read the working-time limits roster and timesheet warnings use",
+        "responses": {
+          "200": {
+            "description": "The organization's working-time policy (the statutory defaults until one is saved) and those defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "configured": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "policy",
+                    "defaults",
+                    "configured"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator session required (personal access tokens are refused)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Change the organization's working-time limits",
+        "description": "Minimum daily rest (1-24 h), maximum daily (1-24 h) and weekly (1-80 h) hours in steps of 0.25, and whether the weekly maximum is measured per ISO week or averaged over the calendar year (ET art. 34.1). Fields left out keep their value. Warnings only: nothing is ever blocked. Each change is audited as organization.working_time_updated with the previous and new values.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "minimumDailyRestHours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 24
+                  },
+                  "maximumDailyHours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 24
+                  },
+                  "maximumWeeklyHours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 80
+                  },
+                  "weeklyHoursAveraging": {
+                    "type": "string",
+                    "enum": [
+                      "iso_week",
+                      "annual"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The organization's working-time policy (the statutory defaults until one is saved) and those defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "configured": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "policy",
+                    "defaults",
+                    "configured"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator session required (personal access tokens are refused)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid value, unknown field or empty patch; INVALID_WORKING_TIME_POLICY when the daily maximum would exceed the weekly one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/settings/security": {
       "get": {
         "summary": "Read the organization's security settings",

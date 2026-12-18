@@ -1,9 +1,7 @@
-import { STATUTORY_WORKING_TIME_LIMITS } from "@librehr/core";
-
 /**
- * Time-tracking policy knobs (TIM-002, TIM-003, TIM-010). Organizations have
- * no time policy table yet, so these are instance-wide configuration with
- * named defaults, overridable through `createApp({ timeTracking })`.
+ * Instance-wide time-tracking knobs (TIM-003, TIM-010) with named defaults,
+ * overridable through `createApp({ timeTracking })`. Working-time limits
+ * (TIM-005) are per organization: see lib/working-time-policy.ts.
  */
 export interface TimeTrackingConfig {
   /**
@@ -32,11 +30,6 @@ export interface TimeTrackingConfig {
     /** Request rate limit per client IP (all attempts, not only failures). */
     ipRateLimit: { windowMs: number; max: number };
   };
-  /**
-   * TIM-005: maximum worked hours a roster may give one employee before it
-   * warns (never blocks). Minimum rest comes from the employee's schedule.
-   */
-  workingTimeLimits: { maximumDailyHours: number; maximumWeeklyHours: number };
 }
 
 export const DEFAULT_TIME_TRACKING_CONFIG: TimeTrackingConfig = {
@@ -50,19 +43,12 @@ export const DEFAULT_TIME_TRACKING_CONFIG: TimeTrackingConfig = {
     // A shift change can bring dozens of people to one device in a minute.
     ipRateLimit: { windowMs: 60 * 1000, max: 120 },
   },
-  // ET arts. 34.1 and 34.3; a collective agreement may set other figures.
-  workingTimeLimits: {
-    maximumDailyHours: STATUTORY_WORKING_TIME_LIMITS.maximumDailyHours,
-    maximumWeeklyHours: STATUTORY_WORKING_TIME_LIMITS.maximumWeeklyHours,
-  },
 };
 
 export type TimeTrackingConfigInput = Partial<
-  Omit<TimeTrackingConfig, "kiosk" | "workingTimeLimits">
+  Omit<TimeTrackingConfig, "kiosk">
 > & {
   kiosk?: Partial<TimeTrackingConfig["kiosk"]> | undefined;
-  workingTimeLimits?:
-    Partial<TimeTrackingConfig["workingTimeLimits"]> | undefined;
 };
 
 export function resolveTimeTrackingConfig(
@@ -72,9 +58,5 @@ export function resolveTimeTrackingConfig(
     clockToleranceMs:
       input?.clockToleranceMs ?? DEFAULT_TIME_TRACKING_CONFIG.clockToleranceMs,
     kiosk: { ...DEFAULT_TIME_TRACKING_CONFIG.kiosk, ...input?.kiosk },
-    workingTimeLimits: {
-      ...DEFAULT_TIME_TRACKING_CONFIG.workingTimeLimits,
-      ...input?.workingTimeLimits,
-    },
   };
 }

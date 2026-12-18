@@ -395,6 +395,40 @@
     "periodClosed": "Esta fecha cae en un mes ya cerrado para esta persona. Reabre el mes o elige una fecha posterior.",
     "savedReplacing": "Horario asignado. El horario anterior termina ahora el {date}."
   },
+  "workingTimePolicy": {
+    "title": "Límites de jornada",
+    "linkDescription": "Configura el descanso y las horas máximas que comprueban los avisos del cuadrante.",
+    "description": "Los límites que comprueban los avisos del cuadrante (TIM-005). Parten de los valores legales españoles; ajústalos a tu convenio colectivo.",
+    "limits": "Límites",
+    "warningsOnly": "Estos límites solo generan avisos. No se bloquea nada: el cuadrante se guarda aunque supere un límite.",
+    "fields": {
+      "minimumDailyRestHours": "Descanso mínimo entre jornadas (horas)",
+      "maximumDailyHours": "Máximo de horas ordinarias al día",
+      "maximumWeeklyHours": "Máximo de horas a la semana"
+    },
+    "hint": "Valor legal {statutory} h. Entre {min} y {max} h, en tramos de 0,25.",
+    "averaging": "Cómo se mide el máximo semanal",
+    "averagingModes": {
+      "iso_week": "Cada semana",
+      "annual": "Promedio anual"
+    },
+    "averagingHints": {
+      "iso_week": "Cada semana de lunes a domingo se compara con el máximo. Es la opción más estricta: una sola semana larga genera un aviso.",
+      "annual": "Las horas del cuadrante de cada año natural se comparan con el máximo semanal multiplicado por las semanas de ese año, como permite el art. 34.1 del Estatuto de los Trabajadores. No se descuentan festivos ni vacaciones."
+    },
+    "restNote": "El horario de trabajo de una persona puede fijar su propio descanso mínimo, que prevalece sobre este valor.",
+    "save": "Guardar límites",
+    "saving": "Guardando…",
+    "saved": "Límites de jornada guardados.",
+    "useDefaults": "Usar valores legales",
+    "invalid": "Introduce cada valor dentro de su rango, en tramos de 0,25 horas.",
+    "dailyOverWeekly": "El máximo diario no puede superar el máximo semanal.",
+    "saveError": "No se han podido guardar los límites. Vuelve a intentarlo.",
+    "loading": "Cargando límites de jornada…",
+    "loadError": "No se han podido cargar los límites de jornada.",
+    "forbidden": "Solo las personas administradoras pueden ver los límites de jornada.",
+    "retry": "Volver a intentar"
+  },
   "retention": {
     "title": "Conservación de datos",
     "description": "Configura los plazos de conservación y consulta el último informe.",
@@ -1192,6 +1226,7 @@
     "rosterWarningRest": "{name}: el turno del {date} empieza {rest} después de acabar el anterior (se requieren {required} de descanso).",
     "rosterWarningDaily": "{name}: el turno del {date} tiene {worked} de trabajo (máximo {limit}).",
     "rosterWarningWeekly": "{name}: la semana que empieza el {date} tiene {worked} de trabajo (máximo {limit}).",
+    "rosterWarningAnnual": "{name}: el año que empieza el {date} tiene {worked} de trabajo (máximo anual {limit}).",
     "rosterWarningsMore": "{count, plural, one {No se muestra # aviso más.} other {No se muestran # avisos más.}}",
     "rosterWarningsDismiss": "Descartar avisos",
     "rosterWarningUnknownEmployee": "Una persona"

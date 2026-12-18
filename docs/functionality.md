@@ -78,7 +78,8 @@ the README use fictional data and do not demonstrate a live integration.
 - **Shifts** (`/time/shifts`): Roster and shift-swap interface. Loading failures are reported with a
   retry action; roster generation and swap failures are shown to the user. After a roster
   generation or a swap approval, the page lists the TIM-005 working-time warnings (minimum rest,
-  maximum daily and weekly hours) the change produced; they never block it.
+  maximum daily, weekly or annual hours, from the organization's working-time limits) the change
+  produced; they never block it.
 
 - **Kiosk** (`/kiosk`): Shared-device clock interface with identifier (id, badge or email, each an
   exact match; an identifier matching more than one employee is refused) and PIN. A dedicated
@@ -113,6 +114,12 @@ the README use fictional data and do not demonstrate a live integration.
 - **Schedules** (`/settings/time`): Assign an explicitly configured schedule to an employee. A
   schedule from a later date replaces the current open-ended one from that day; past schedules and
   closed months are never rewritten.
+
+- **Working-time limits** (`/settings/working-time`): Administrators set the organization's
+  minimum rest between workdays, maximum ordinary hours a day and a week, and whether the weekly
+  maximum is checked every ISO week or as an annual average (ET art. 34.1). Defaults are the
+  Spanish statutory values (12 h, 9 h, 40 h, every week). Roster warnings use them; they only warn,
+  never block. Changes are audited (`organization.working_time_updated`). TIM-005.
 
 - **Leave policies** (`/settings/leave-policies`): Administrators review configured policies and
   adjust proration and carry-over settings.

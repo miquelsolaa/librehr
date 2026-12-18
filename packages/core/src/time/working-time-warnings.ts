@@ -3,9 +3,8 @@ import { Temporal } from "temporal-polyfill";
 /**
  * Statutory working-time limits under the Estatuto de los Trabajadores:
  * 12 h minimum rest between workdays (art. 34.3), 9 ordinary hours a day
- * (art. 34.3) and 40 hours a week (art. 34.1, an annual average). They are
- * fallbacks only: the employee's schedule sets the rest and the instance
- * configuration sets the maximum hours.
+ * (art. 34.3) and 40 hours a week (art. 34.1). They are the defaults of an
+ * organization's working-time policy, which an administrator may change.
  */
 export const STATUTORY_WORKING_TIME_LIMITS: WorkingTimeLimits = {
   minimumDailyRestHours: 12,
@@ -18,6 +17,29 @@ export interface WorkingTimeLimits {
   maximumDailyHours: number;
   maximumWeeklyHours: number;
 }
+
+/**
+ * How the weekly maximum is measured: per ISO week (Monday to Sunday), or
+ * as an average over the calendar year, as ET art. 34.1 allows.
+ */
+export type WeeklyHoursAveraging = "iso_week" | "annual";
+
+/**
+ * TIM-005: an organization's working-time policy. The single shape every
+ * check (roster warnings, timesheet) takes, so none of them reads a constant.
+ */
+export interface WorkingTimePolicy extends WorkingTimeLimits {
+  weeklyHoursAveraging: WeeklyHoursAveraging;
+}
+
+/**
+ * The policy of an organization that configured none. Per ISO week rather
+ * than the statutory annual average, so a long week is flagged early.
+ */
+export const STATUTORY_WORKING_TIME_POLICY: WorkingTimePolicy = {
+  ...STATUTORY_WORKING_TIME_LIMITS,
+  weeklyHoursAveraging: "iso_week",
+};
 
 /** One rostered shift: wall-clock times in the employee's business zone. */
 export interface RosteredShift {
@@ -56,6 +78,13 @@ export type WorkingTimeWarning =
   | {
       kind: "maximum_weekly_hours";
       /** Monday of the ISO week. */
+      date: string;
+      workedMinutes: number;
+      limitMinutes: number;
+    }
+  | {
+      kind: "maximum_annual_hours";
+      /** 1 January of the calendar year. */
       date: string;
       workedMinutes: number;
       limitMinutes: number;
@@ -107,19 +136,47 @@ function isoWeekMonday(date: string): string {
   return day.subtract({ days: day.dayOfWeek - 1 }).toString();
 }
 
+function yearStart(date: string): string {
+  return `${date.slice(0, 4)}-01-01`;
+}
+
+/**
+ * The weekly maximum scaled to a calendar year (`weeklyHours` x days in the
+ * year / 7), in minutes. An upper bound: it deducts no holidays or vacation,
+ * which a collective agreement's annual figure usually does.
+ *
+ * @example
+ * annualWorkingTimeLimitMinutes(40, 2027); // => 125143 (2085.7 h)
+ */
+export function annualWorkingTimeLimitMinutes(
+  weeklyHours: number,
+  year: number,
+): number {
+  const days = Temporal.PlainDate.from({ year, month: 1, day: 1 }).daysInYear;
+  return Math.round((weeklyHours * 60 * days) / 7);
+}
+
 /**
  * The dates whose shifts decide the warnings of a roster change on `date`:
- * its whole ISO week (weekly hours) plus the day either side of it (rest
- * across the week boundary). Shifts further away start at least a day
- * apart, more than any rest a schedule may require (24 h at most).
+ * the period the weekly maximum is measured over (its ISO week, or its
+ * calendar year with annual averaging) plus the day either side of it (rest
+ * across the boundary). Shifts further away start at least a day apart,
+ * more than any rest a schedule may require (24 h at most).
  *
  * @example
  * workingTimeContextDates("2026-11-04"); // => "2026-11-01" ... "2026-11-09"
+ * workingTimeContextDates("2026-11-04", "annual"); // => "2025-12-31" ... "2027-01-01"
  */
-export function workingTimeContextDates(date: string): string[] {
-  const monday = Temporal.PlainDate.from(isoWeekMonday(date));
-  return Array.from({ length: 9 }, (_, i) =>
-    monday.add({ days: i - 1 }).toString(),
+export function workingTimeContextDates(
+  date: string,
+  averaging: WeeklyHoursAveraging = "iso_week",
+): string[] {
+  const first = Temporal.PlainDate.from(
+    averaging === "annual" ? yearStart(date) : isoWeekMonday(date),
+  );
+  const days = averaging === "annual" ? first.daysInYear : 7;
+  return Array.from({ length: days + 2 }, (_, i) =>
+    first.add({ days: i - 1 }).toString(),
   );
 }
 
@@ -134,6 +191,10 @@ export function workingTimeContextDates(date: string): string[] {
  *   the daily maximum. A night shift counts on the date it starts.
  * - `maximum_weekly_hours`: worked time of the shifts starting in one ISO
  *   week (Monday to Sunday) is over the weekly maximum.
+ * - `maximum_annual_hours`, instead of the weekly one when the policy
+ *   averages over the year: worked time of the shifts starting in one
+ *   calendar year is over {@link annualWorkingTimeLimitMinutes}. Pass the
+ *   whole year's shifts for this to mean anything.
  *
  * Times are resolved in `timeZone` (the employee's location zone, else the
  * organization's), so night shifts and DST changes count real hours.
@@ -144,20 +205,26 @@ export function workingTimeContextDates(date: string): string[] {
  *     { date: "2026-11-02", startTime: "22:00", endTime: "06:00", breakMinutes: 0 },
  *     { date: "2026-11-03", startTime: "14:00", endTime: "22:00", breakMinutes: 0 },
  *   ],
- *   { timeZone: "Europe/Madrid", limits: STATUTORY_WORKING_TIME_LIMITS },
+ *   { timeZone: "Europe/Madrid", limits: STATUTORY_WORKING_TIME_POLICY },
  * ); // => [{ kind: "minimum_rest", date: "2026-11-03", restMinutes: 480, ... }]
  */
 export function findWorkingTimeWarnings(
   shifts: readonly RosteredShift[],
-  options: { timeZone: string; limits: WorkingTimeLimits },
+  options: {
+    timeZone: string;
+    /** A {@link WorkingTimePolicy}; averaging defaults to per ISO week. */
+    limits: WorkingTimeLimits & Partial<WorkingTimePolicy>;
+  },
 ): WorkingTimeWarning[] {
   const { timeZone, limits } = options;
+  const annual = limits.weeklyHoursAveraging === "annual";
   const resolved = shifts
     .map((shift) => ({ shift, ...rosteredShiftInterval(shift, timeZone) }))
     .sort((a, b) => Temporal.Instant.compare(a.start, b.start));
 
   const warnings: WorkingTimeWarning[] = [];
-  const weekly = new Map<string, number>();
+  // Worked minutes per ISO week (Monday) or, when annual, per 1 January.
+  const periods = new Map<string, number>();
   const dailyLimit = Math.round(limits.maximumDailyHours * 60);
 
   resolved.forEach((current, index) => {
@@ -189,20 +256,27 @@ export function findWorkingTimeWarnings(
         limitMinutes: dailyLimit,
       });
     }
-    const week = isoWeekMonday(current.shift.date);
-    weekly.set(week, (weekly.get(week) ?? 0) + worked);
+    const period = annual
+      ? yearStart(current.shift.date)
+      : isoWeekMonday(current.shift.date);
+    periods.set(period, (periods.get(period) ?? 0) + worked);
   });
 
-  const weeklyLimit = Math.round(limits.maximumWeeklyHours * 60);
-  for (const [week, worked] of [...weekly].sort(([a], [b]) =>
+  for (const [date, worked] of [...periods].sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
-    if (worked > weeklyLimit) {
+    const limitMinutes = annual
+      ? annualWorkingTimeLimitMinutes(
+          limits.maximumWeeklyHours,
+          Number(date.slice(0, 4)),
+        )
+      : Math.round(limits.maximumWeeklyHours * 60);
+    if (worked > limitMinutes) {
       warnings.push({
-        kind: "maximum_weekly_hours",
-        date: week,
+        kind: annual ? "maximum_annual_hours" : "maximum_weekly_hours",
+        date,
         workedMinutes: worked,
-        limitMinutes: weeklyLimit,
+        limitMinutes,
       });
     }
   }

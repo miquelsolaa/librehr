@@ -25,6 +25,10 @@ import {
   RetentionSettingsSchema,
 } from "../src/retention.js";
 import {
+  WorkingTimePolicyPatchSchema,
+  WorkingTimePolicySettingsSchema,
+} from "../src/working-time-policy.js";
+import {
   EmailVerificationConfirmSchema,
   EmailVerificationRequestSchema,
   LoginEmailChangeConfirmSchema,
@@ -1665,6 +1669,51 @@ registry.registerPath({
     },
     422: {
       description: "Invalid retention category or period",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+// TIM-005 organization working-time policy
+const workingTimeSettingsOk = {
+  description:
+    "The organization's working-time policy (the statutory defaults until one is saved) and those defaults",
+  content: { "application/json": { schema: WorkingTimePolicySettingsSchema } },
+};
+const adminSessionResponses = {
+  401: {
+    description: "Authentication required",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+  403: {
+    description:
+      "Administrator session required (personal access tokens are refused)",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+};
+registry.registerPath({
+  method: "get",
+  path: "/v1/settings/working-time",
+  summary: "Read the working-time limits roster and timesheet warnings use",
+  responses: { 200: workingTimeSettingsOk, ...adminSessionResponses },
+});
+registry.registerPath({
+  method: "patch",
+  path: "/v1/settings/working-time",
+  summary: "Change the organization's working-time limits",
+  description:
+    "Minimum daily rest (1-24 h), maximum daily (1-24 h) and weekly (1-80 h) hours in steps of 0.25, and whether the weekly maximum is measured per ISO week or averaged over the calendar year (ET art. 34.1). Fields left out keep their value. Warnings only: nothing is ever blocked. Each change is audited as organization.working_time_updated with the previous and new values.",
+  request: {
+    body: {
+      content: { "application/json": { schema: WorkingTimePolicyPatchSchema } },
+    },
+  },
+  responses: {
+    200: workingTimeSettingsOk,
+    ...adminSessionResponses,
+    422: {
+      description:
+        "Invalid value, unknown field or empty patch; INVALID_WORKING_TIME_POLICY when the daily maximum would exceed the weekly one",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -3783,6 +3832,7 @@ import type {
   SsoAuthorizeResponse,
 } from '../src/auth.js';
 import type { RetentionSettings, RetentionSettingsPatch } from '../src/retention.js';
+import type { WorkingTimePolicyPatch, WorkingTimePolicySettings } from '../src/working-time-policy.js';
 import type { EditionResponse } from '../src/edition.js';
 import type {
   OrganizationResponse,
@@ -4976,6 +5026,17 @@ export class LibreHrApiClient {
 
   async updateRetentionSettings(data: RetentionSettingsPatch): Promise<RetentionSettings> {
     return this.request('/v1/settings/retention', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getWorkingTimePolicySettings(): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time');
+  }
+
+  async updateWorkingTimePolicySettings(data: WorkingTimePolicyPatch): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time', {
       method: 'PATCH',
       body: JSON.stringify(data),
     });

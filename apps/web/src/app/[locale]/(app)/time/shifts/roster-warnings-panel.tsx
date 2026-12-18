@@ -18,8 +18,8 @@ interface RosterWarningsPanelProps {
 }
 
 /**
- * TIM-005: what a roster change broke (minimum rest, maximum daily or
- * weekly hours). The change is already saved: this informs, never blocks.
+ * TIM-005: what a roster change broke (minimum rest, maximum daily,
+ * weekly or annual hours). The change is already saved: this informs, never blocks.
  */
 export function RosterWarningsPanel({
   state,
@@ -53,6 +53,13 @@ export function RosterWarningsPanel({
         });
       case "maximum_weekly_hours":
         return t("rosterWarningWeekly", {
+          name,
+          date,
+          worked: hours(warning.workedMinutes),
+          limit: hours(warning.limitMinutes),
+        });
+      case "maximum_annual_hours":
+        return t("rosterWarningAnnual", {
           name,
           date,
           worked: hours(warning.workedMinutes),

@@ -5,8 +5,8 @@ import { ROSTER_WARNINGS_MAX, type RosterWarning } from "@librehr/contracts";
 import {
   addDays,
   findWorkingTimeWarnings,
-  STATUTORY_WORKING_TIME_LIMITS,
   type RosteredShift,
+  type WorkingTimePolicy,
   type WorkingTimeWarning,
   workingTimeContextDates,
 } from "@librehr/core";
@@ -16,7 +16,7 @@ import {
   type TenantTx,
 } from "@librehr/db";
 import { resolveBusinessTimeZone } from "./business-date.js";
-import type { TimeTrackingConfig } from "./time-tracking-config.js";
+import { loadWorkingTimePolicy } from "./working-time-policy.js";
 
 const workingTimeRepo = new WorkingTimeRepository();
 
@@ -34,6 +34,7 @@ function restRequiredOn(
   requirements: readonly RestRequirementRow[],
   employeeId: string,
   date: string,
+  policy: WorkingTimePolicy,
 ): number {
   let assigned: RestRequirementRow | undefined;
   for (const row of requirements) {
@@ -48,7 +49,7 @@ function restRequiredOn(
   return (
     assigned?.minimumDailyRestHours ??
     fallback?.minimumDailyRestHours ??
-    STATUTORY_WORKING_TIME_LIMITS.minimumDailyRestHours
+    policy.minimumDailyRestHours
   );
 }
 
@@ -61,6 +62,10 @@ function concerns(
       (d) => changed.has(d),
     );
   }
+  if (warning.kind === "maximum_annual_hours") {
+    const year = warning.date.slice(0, 4);
+    return [...changed].some((d) => d.startsWith(year));
+  }
   if (warning.kind === "minimum_rest") {
     return changed.has(warning.date) || changed.has(warning.previousDate);
   }
@@ -69,17 +74,19 @@ function concerns(
 
 /**
  * Checks the rosters of the changed employees, after the change was written
- * in `tx`, and returns the warnings that involve a changed day. Rest comes
- * from the schedule in force on each shift's date (else the organization
- * default schedule, else the statutory 12 h); times are resolved in the
- * employee's location zone, else the organization's.
+ * in `tx`, against the organization's working-time policy, and returns the
+ * warnings that involve a changed day. Rest comes from the schedule in force
+ * on each shift's date (else the organization default schedule, else the
+ * policy); times are resolved in the employee's location zone, else the
+ * organization's. With annual averaging the changed days' whole calendar
+ * years are read.
  */
 export async function rosterWarnings(
   c: Context,
   tx: TenantTx,
   changes: readonly RosterChange[],
-  limits: TimeTrackingConfig["workingTimeLimits"],
 ): Promise<RosterWarnings> {
+  const policy = await loadWorkingTimePolicy(tx);
   const changedByEmployee = new Map<string, Set<string>>();
   const dates = new Set<string>();
   for (const { employeeId, date } of changes) {
@@ -90,7 +97,12 @@ export async function rosterWarnings(
     }
     if (changed.has(date)) continue;
     changed.add(date);
-    for (const d of workingTimeContextDates(date)) dates.add(d);
+    for (const d of workingTimeContextDates(
+      date,
+      policy.weeklyHoursAveraging,
+    )) {
+      dates.add(d);
+    }
   }
   const employeeIds = [...changedByEmployee.keys()];
   const sortedDates = [...dates].sort();
@@ -127,16 +139,17 @@ export async function rosterWarnings(
       startTime: row.startTime,
       endTime: row.endTime,
       breakMinutes: row.breakMinutes,
-      minimumRestHours: restRequiredOn(requirements, employeeId, row.date),
+      minimumRestHours: restRequiredOn(
+        requirements,
+        employeeId,
+        row.date,
+        policy,
+      ),
     }));
     const changed = changedByEmployee.get(employeeId) ?? new Set<string>();
     for (const warning of findWorkingTimeWarnings(rostered, {
       timeZone,
-      limits: {
-        ...limits,
-        minimumDailyRestHours:
-          STATUTORY_WORKING_TIME_LIMITS.minimumDailyRestHours,
-      },
+      limits: policy,
     })) {
       if (concerns(warning, changed)) found.push({ ...warning, employeeId });
     }

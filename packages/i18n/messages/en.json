@@ -395,6 +395,40 @@
     "periodClosed": "This date falls in a month already closed for this employee. Reopen the month or choose a later date.",
     "savedReplacing": "Schedule assigned. The previous schedule now ends on {date}."
   },
+  "workingTimePolicy": {
+    "title": "Working-time limits",
+    "linkDescription": "Set the rest and maximum hours that roster warnings check.",
+    "description": "The limits roster warnings check (TIM-005). They start at the Spanish statutory values; adjust them to your collective agreement.",
+    "limits": "Limits",
+    "warningsOnly": "These limits only produce warnings. Nothing is blocked: a roster is saved even when it breaks a limit.",
+    "fields": {
+      "minimumDailyRestHours": "Minimum rest between workdays (hours)",
+      "maximumDailyHours": "Maximum ordinary hours a day",
+      "maximumWeeklyHours": "Maximum hours a week"
+    },
+    "hint": "Statutory value {statutory} h. Between {min} and {max} h, in steps of 0.25.",
+    "averaging": "How the weekly maximum is measured",
+    "averagingModes": {
+      "iso_week": "Every week",
+      "annual": "Annual average"
+    },
+    "averagingHints": {
+      "iso_week": "Each Monday-to-Sunday week is checked against the maximum. The strictest option: a single long week is flagged.",
+      "annual": "The rostered hours of each calendar year are checked against the weekly maximum times the weeks in that year, as Estatuto de los Trabajadores art. 34.1 allows. Holidays and vacation are not deducted."
+    },
+    "restNote": "An employee's work schedule may set its own minimum rest, which takes precedence over this value.",
+    "save": "Save limits",
+    "saving": "Saving…",
+    "saved": "Working-time limits saved.",
+    "useDefaults": "Use statutory values",
+    "invalid": "Enter every value within its range, in steps of 0.25 hours.",
+    "dailyOverWeekly": "The daily maximum cannot be higher than the weekly maximum.",
+    "saveError": "The limits could not be saved. Try again.",
+    "loading": "Loading working-time limits…",
+    "loadError": "The working-time limits could not be loaded.",
+    "forbidden": "Only administrators can view the working-time limits.",
+    "retry": "Try again"
+  },
   "retention": {
     "title": "Retention",
     "description": "Set retention periods and review the last report.",
@@ -1192,6 +1226,7 @@
     "rosterWarningRest": "{name}: the shift on {date} starts {rest} after the previous one ends ({required} of rest required).",
     "rosterWarningDaily": "{name}: the shift on {date} has {worked} of work (maximum {limit}).",
     "rosterWarningWeekly": "{name}: the week starting {date} has {worked} of work (maximum {limit}).",
+    "rosterWarningAnnual": "{name}: the year starting {date} has {worked} of work (annual maximum {limit}).",
     "rosterWarningsMore": "{count, plural, one {# more warning is not shown.} other {# more warnings are not shown.}}",
     "rosterWarningsDismiss": "Dismiss warnings",
     "rosterWarningUnknownEmployee": "An employee"
