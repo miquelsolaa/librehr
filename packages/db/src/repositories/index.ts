@@ -36,6 +36,7 @@ export * from "./emergency-contact.repository.js";
 export * from "./sso.repository.js";
 export * from "./webhook.repository.js";
 export * from "./shift.repository.js";
+export * from "./working-time.repository.js";
 export * from "./scheduler.repository.js";
 export * from "./rate-limit.repository.js";
 export * from "./retention.repository.js";

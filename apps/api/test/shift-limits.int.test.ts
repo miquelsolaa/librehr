@@ -96,7 +96,7 @@ describe("shift roster limits and night minutes", () => {
     it("generates a roster within the limits", async () => {
       const res = await generate({});
       expect(res.status).toBe(201);
-      expect(await res.json()).toEqual({ count: 31, daysGenerated: 31 });
+      expect(await res.json()).toMatchObject({ count: 31, daysGenerated: 31 });
     });
     it("accepts the longest period and refuses one day more", async () => {
       // 2026-03-01 to 2026-05-31 is 92 days.

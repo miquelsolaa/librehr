@@ -108,6 +108,22 @@ function isoWeekMonday(date: string): string {
 }
 
 /**
+ * The dates whose shifts decide the warnings of a roster change on `date`:
+ * its whole ISO week (weekly hours) plus the day either side of it (rest
+ * across the week boundary). Shifts further away start at least a day
+ * apart, more than any rest a schedule may require (24 h at most).
+ *
+ * @example
+ * workingTimeContextDates("2026-11-04"); // => "2026-11-01" ... "2026-11-09"
+ */
+export function workingTimeContextDates(date: string): string[] {
+  const monday = Temporal.PlainDate.from(isoWeekMonday(date));
+  return Array.from({ length: 9 }, (_, i) =>
+    monday.add({ days: i - 1 }).toString(),
+  );
+}
+
+/**
  * TIM-005: warnings for one employee's roster. Never blocking: a roster may
  * break a limit (a collective agreement can allow it), but the person
  * rostering must be told.

@@ -3259,6 +3259,26 @@
           "rules"
         ]
       },
+      "CreateScheduleAssignmentResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "previousEffectiveTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "id",
+          "previousEffectiveTo"
+        ]
+      },
       "ClockRequest": {
         "type": "object",
         "properties": {
@@ -30318,7 +30338,7 @@
         },
         "responses": {
           "201": {
-            "description": "Schedule assigned",
+            "description": "Schedule assigned. When it starts after the employee's open-ended assignment, that one now ends the day before (`previousEffectiveTo`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -30327,10 +30347,18 @@
                     "id": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "previousEffectiveTo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
                     }
                   },
                   "required": [
-                    "id"
+                    "id",
+                    "previousEffectiveTo"
                   ]
                 }
               }
@@ -30505,7 +30533,7 @@
             }
           },
           "409": {
-            "description": "Overlapping assignment",
+            "description": "SCHEDULE_OVERLAP: the start is on or before the start of the employee's latest assignment, or inside a closed one. SCHEDULE_PERIOD_CLOSED: the start falls in a month already closed for the employee (TIM-004)",
             "content": {
               "application/problem+json": {
                 "schema": {

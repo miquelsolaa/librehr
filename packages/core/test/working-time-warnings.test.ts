@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findWorkingTimeWarnings,
   rosteredShiftInterval,
+  workingTimeContextDates,
   type RosteredShift,
   type WorkingTimeLimits,
 } from "../src/index.js";
@@ -213,5 +214,21 @@ describe("findWorkingTimeWarnings: maximum hours (ET art. 34)", () => {
     expect(findWorkingTimeWarnings([], { timeZone: MADRID, limits })).toEqual(
       [],
     );
+  });
+});
+
+describe("workingTimeContextDates", () => {
+  it("covers the ISO week and the day either side", () => {
+    expect(workingTimeContextDates("2027-01-01")).toEqual([
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+      "2027-01-03",
+      "2027-01-04",
+    ]);
   });
 });
