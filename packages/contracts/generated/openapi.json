@@ -2779,6 +2779,9 @@
           "reason": {
             "type": "string",
             "maxLength": 1000
+          },
+          "acknowledgeInsufficientBalance": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -21382,6 +21385,9 @@
                   "reason": {
                     "type": "string",
                     "maxLength": 1000
+                  },
+                  "acknowledgeInsufficientBalance": {
+                    "type": "boolean"
                   }
                 },
                 "required": [

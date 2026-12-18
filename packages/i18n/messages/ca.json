@@ -886,7 +886,9 @@
     "leaveDetails": "{type} · {dates} · {days, plural, one {# dia laborable} other {# dies laborables}}",
     "correctionDetails": "{event} · {when}",
     "approveCorrectionTitle": "Aprovar la correcció",
-    "rejectCorrectionTitle": "Rebutjar la correcció"
+    "rejectCorrectionTitle": "Rebutjar la correcció",
+    "overdrawWarning": "Si aproves aquesta sol·licitud, el saldo de la persona queda {days, plural, one {# dia} other {# dies}} per sota de zero. La seva política no permet saldo negatiu. L'aproves igualment?",
+    "confirmOverdraw": "Aprovar igualment"
   },
   "notifications": {
     "actionError": "No s’han pogut actualitzar les notificacions. Torna-ho a provar.",

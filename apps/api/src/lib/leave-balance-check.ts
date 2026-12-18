@@ -2,7 +2,7 @@
 import type { Context } from "hono";
 import { availableForLeaveType, checkLeaveBalance } from "@librehr/core";
 import { LeaveRepository, type TenantTx } from "@librehr/db";
-import { ConflictError } from "../errors/index.js";
+import { AppError } from "../errors/index.js";
 import { businessToday } from "./business-date.js";
 
 const leaveRepo = new LeaveRepository();
@@ -38,10 +38,16 @@ export async function allowsNegativeBalance(
  * is limited by the entitlement, and the order of approvals is the
  * approver's choice.
  *
- * @throws ConflictError `INSUFFICIENT_BALANCE` when the policy does not
- *   allow a negative balance and the request no longer fits.
+ * LEA-004 flags an overdraw rather than forbidding it: the approver may
+ * approve anyway with `acknowledged`, and the shortfall is returned so the
+ * caller can audit the override.
+ *
+ * @returns the days the approval leaves the balance short, or null when it
+ *   fits (or the type or policy is not limited).
+ * @throws AppError 409 `INSUFFICIENT_BALANCE`, with `shortfallDays`, when
+ *   the request no longer fits and the approver has not acknowledged it.
  */
-export async function assertApprovalFitsBalance(
+export async function checkApprovalBalance(
   c: Context,
   tx: TenantTx,
   input: {
@@ -49,18 +55,19 @@ export async function assertApprovalFitsBalance(
     locationId: string | null;
     leaveTypeId: string;
     workingDays: number;
+    acknowledged: boolean;
   },
-): Promise<void> {
+): Promise<number | null> {
   const limitedTypeIds = await leaveRepo.listPolicyLeaveTypeIds(
     tx,
     input.employeeId,
   );
-  if (!limitedTypeIds.has(input.leaveTypeId)) return;
+  if (!limitedTypeIds.has(input.leaveTypeId)) return null;
   const allowNegative = await allowsNegativeBalance(c, tx, {
     ...input,
     limitedTypeIds,
   });
-  if (allowNegative) return;
+  if (allowNegative) return null;
   const ledger = await leaveRepo.getLedgerEntries(tx, input.employeeId);
   const check = checkLeaveBalance({
     availableDays: availableForLeaveType(
@@ -71,10 +78,13 @@ export async function assertApprovalFitsBalance(
     requiredDays: input.workingDays,
     allowNegativeBalance: false,
   });
-  if (!check.ok) {
-    throw new ConflictError({
-      code: "INSUFFICIENT_BALANCE",
-      detail: `Approving this request would leave the balance ${check.shortfall} days short`,
-    });
-  }
+  if (check.ok) return null;
+  if (input.acknowledged) return check.shortfall;
+  throw new AppError({
+    status: 409,
+    title: "Conflict",
+    code: "INSUFFICIENT_BALANCE",
+    detail: `Approving this request would leave the balance ${check.shortfall} days short`,
+    extensions: { shortfallDays: check.shortfall },
+  });
 }

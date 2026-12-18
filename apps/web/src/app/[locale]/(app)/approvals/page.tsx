@@ -24,6 +24,7 @@ import {
   isGone,
   isInsufficientBalance,
   isSelfApproval,
+  shortfallOf,
   type Item,
 } from "./approvals-items";
 import { ApprovalsSections } from "./approvals-sections";
@@ -48,6 +49,8 @@ export default function ApprovalsPage() {
   const [status, setStatus] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [failure, setFailure] = React.useState("");
+  // LEA-004: shortfall of an approval the approver is asked to confirm.
+  const [shortfall, setShortfall] = React.useState<number | null>(null);
   // Element to focus when the dialog closes after a decision removed its row.
   const focusAfterClose = React.useRef<string | null>(null);
 
@@ -109,7 +112,11 @@ export default function ApprovalsPage() {
   const decide = async (comment: string | undefined) => {
     if (!pending) return;
     const { entry, decision } = pending;
-    const body = comment ? { decision, reason: comment } : { decision };
+    const body = {
+      decision,
+      ...(comment ? { reason: comment } : {}),
+      ...(shortfall !== null ? { acknowledgeInsufficientBalance: true } : {}),
+    };
     setSubmitting(true);
     setNotice("");
     setFailure("");
@@ -138,6 +145,9 @@ export default function ApprovalsPage() {
               : "gone",
           ),
         );
+      } else if (shortfallOf(e) !== null && entry.kind === "leave") {
+        // Flagged, not forbidden: the dialog asks to confirm the overdraw.
+        setShortfall(shortfallOf(e));
       } else {
         // Shown in the dialog; a balance refusal leaves the request pending.
         setFailure(
@@ -162,6 +172,7 @@ export default function ApprovalsPage() {
             size="sm"
             onClick={() => {
               setPending({ entry, decision: "reject" });
+              setShortfall(null);
               setDialogOpen(true);
             }}
             aria-label={t("actionFor", {
@@ -177,6 +188,7 @@ export default function ApprovalsPage() {
           size="sm"
           onClick={() => {
             setPending({ entry, decision: "approve" });
+            setShortfall(null);
             setDialogOpen(true);
           }}
           aria-label={t("actionFor", { action: t("approve"), subject: label })}
@@ -248,10 +260,12 @@ export default function ApprovalsPage() {
           subject={subject(pending.entry)}
           submitting={submitting}
           failure={failure}
+          shortfallDays={shortfall}
           onOpenChange={(open) => {
             if (!open) {
               setDialogOpen(false);
               setFailure("");
+              setShortfall(null);
             }
           }}
           onConfirm={(comment) => void decide(comment)}

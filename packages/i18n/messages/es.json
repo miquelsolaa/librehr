@@ -886,7 +886,9 @@
     "leaveDetails": "{type} · {dates} · {days, plural, one {# día laborable} other {# días laborables}}",
     "correctionDetails": "{event} · {when}",
     "approveCorrectionTitle": "Aprobar la corrección",
-    "rejectCorrectionTitle": "Rechazar la corrección"
+    "rejectCorrectionTitle": "Rechazar la corrección",
+    "overdrawWarning": "Si apruebas esta solicitud, el saldo de la persona queda {days, plural, one {# día} other {# días}} por debajo de cero. Su política no permite saldo negativo. ¿La apruebas igualmente?",
+    "confirmOverdraw": "Aprobar igualmente"
   },
   "notifications": {
     "actionError": "No se han podido actualizar las notificaciones. Inténtalo de nuevo.",

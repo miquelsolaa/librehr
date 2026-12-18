@@ -244,6 +244,13 @@ export function hasDecisionReason(reason: string | undefined): boolean {
 export const DecideLeaveRequestSchema = z.object({
   decision: z.enum(["approve", "reject"]),
   reason: z.string().max(DECISION_REASON_MAX_LENGTH).optional(),
+  /**
+   * LEA-004: approve even though the request no longer fits a balance that
+   * may not go negative. Without it such an approval is refused with 409
+   * `INSUFFICIENT_BALANCE` and the shortfall (`shortfallDays`); with it the
+   * approval goes through and the override is audited.
+   */
+  acknowledgeInsufficientBalance: z.boolean().optional(),
 });
 export type DecideLeaveRequest = z.infer<typeof DecideLeaveRequestSchema>;
 

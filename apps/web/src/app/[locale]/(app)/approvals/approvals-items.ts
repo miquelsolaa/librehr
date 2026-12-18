@@ -15,6 +15,18 @@ export const isInsufficientBalance = (error: unknown) =>
   problemOf(error)?.code === "INSUFFICIENT_BALANCE";
 
 /**
+ * LEA-004: the days the approval would leave the balance short, when the API
+ * says so. The approver may then confirm the approval anyway.
+ */
+export const shortfallOf = (error: unknown): number | null => {
+  const problem = problemOf(error) as { shortfallDays?: unknown } | null;
+  const days = problem?.shortfallDays;
+  return isInsufficientBalance(error) && typeof days === "number" && days > 0
+    ? days
+    : null;
+};
+
+/**
  * 403 / 404 / 409: decided elsewhere or no longer ours to decide. A refusal
  * for lack of balance is not: the request is still pending.
  */

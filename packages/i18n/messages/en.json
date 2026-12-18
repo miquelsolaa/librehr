@@ -886,7 +886,9 @@
     "leaveDetails": "{type} · {dates} · {days, plural, one {# working day} other {# working days}}",
     "correctionDetails": "{event} · {when}",
     "approveCorrectionTitle": "Approve correction",
-    "rejectCorrectionTitle": "Reject correction"
+    "rejectCorrectionTitle": "Reject correction",
+    "overdrawWarning": "Approving this request leaves the employee's balance {days, plural, one {# day} other {# days}} short. Their policy does not allow a negative balance. Approve it anyway?",
+    "confirmOverdraw": "Approve anyway"
   },
   "notifications": {
     "actionError": "Could not update notifications. Try again.",
