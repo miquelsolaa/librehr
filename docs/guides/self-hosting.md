@@ -900,8 +900,10 @@ it from source with the build override). Then run:
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/recover-account.ts
 ```
 
-The command uses the API container's configured `DATABASE_URL`. It requires a
-TTY, asks for the account email (in any case) and confirmation, and reads the
+The command connects with the API container's `DATABASE_MIGRATION_URL`, as
+the schema owner (`librehr_owner`), like `crypto-rewrap`: the runtime role
+`librehr_app` that serves requests is not allowed to reset accounts, so a
+compromised API process cannot use this path. It requires a TTY, asks for the account email (in any case) and confirmation, and reads the
 new password twice without echoing it. Do not put the password in a command,
 an environment variable, a ticket, or a log. The password must have at least
 eight characters. The password update and revocation of all sessions, personal
@@ -911,9 +913,9 @@ in its organization with no named actor. Two-factor settings remain unchanged:
 see the next section. Record the recovery authorization in your operator
 procedures without storing the password.
 
-This tool uses the application database role and its existing
-`librehr_revoke_user_tokens` function, which enforces tenant row-level
-security for each token deletion.
+The owner role has no `BYPASSRLS`: token deletion and the audit entries run
+through `librehr_revoke_user_tokens` and under each organization's row-level
+security, as in the API.
 
 ### Reset a lost second factor
 
@@ -924,8 +926,12 @@ resets it from the member's profile (**Reset two-factor authentication**,
 access tokens end, `auth.2fa.reset` is audited, and the member signs in with
 their password and enrols again (at once if the organization requires 2FA).
 An administrator cannot reset their own second factor, nor that of an account
-that also belongs to another organization, because that account's second
-factor protects the other organization too.
+that has any membership in another organization (even one whose access has
+expired or ended with a termination, since it can be restored at any time),
+because that account's second factor protects the other organization too.
+Nor can they reset the only break-glass admin (an admin with two-factor
+authentication) of an organization that requires single sign-on: the API
+answers `409 SSO_BREAK_GLASS_REQUIRED`.
 
 Those cases, and an organization whose only administrator lost the factor, go
 to the instance operator. After verifying the account owner's identity, run:
@@ -939,6 +945,26 @@ in one transaction turns two-factor authentication off, ends every session and
 personal access token of the account, and writes an `auth.2fa.reset` audit
 entry with no named actor in each organization the account belongs to. The
 password stays as it is; combine it with `recover-account` if both were lost.
+Like `recover-account`, it connects as the schema owner with the container's
+`DATABASE_MIGRATION_URL`; the runtime role cannot run it.
+
+If the account is the only break-glass admin of an organization that requires
+single sign-on, the command refuses and changes nothing: without that admin's
+second factor nobody could sign in with a password there if the identity
+provider fails. Prefer to have another administrator set up two-factor
+authentication, or to turn off **Require SSO** in Settings > Single Sign-On,
+and run it again. When nobody can do that (the only admin lost their factor),
+run it with `--lift-sso-enforcement`:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/reset-two-factor.ts --lift-sso-enforcement
+```
+
+In the same transaction it then turns **Require SSO** off in exactly those
+organizations and records a `sso_config.updated` audit entry there (no named
+actor, `source: operator_reset_two_factor`). Single sign-on stays configured;
+an administrator turns the requirement on again once an admin has set up
+two-factor authentication.
 
 ### Checking an install with `pnpm doctor`
 

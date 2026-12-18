@@ -103,7 +103,12 @@ When no break-glass admin can sign in, in this order:
    (`auth.sso.break_glass`, `sso_config.updated`).
 2. **Recover an admin.** Reset an admin's password with the recover-account
    CLI (`apps/api/src/cli/recover-account.ts`), then sign in as break-glass
-   if that admin has two-factor authentication.
+   if that admin has two-factor authentication. If the only break-glass admin
+   lost their second factor, the reset-two-factor CLI refuses unless it runs
+   with `--lift-sso-enforcement`, which also turns "Require SSO" off in that
+   organization and audits it (see
+   [self-hosting.md](self-hosting.md#reset-a-lost-second-factor)). Both
+   commands connect as the database owner (`DATABASE_MIGRATION_URL`).
 3. **Lift the requirement in the database.** As a last resort, the operator
    switches "Require SSO" off for one organization with SQL, connected as the
    database owner (`librehr_owner`, the role that runs migrations). Find the

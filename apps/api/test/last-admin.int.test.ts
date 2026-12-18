@@ -21,6 +21,9 @@ describe("last-admin protection", () => {
   let app: ReturnType<typeof createApp>;
   let solo: ScopedOrgFixture;
   let pair: ScopedOrgFixture;
+  // One active admin plus two inactive ones: expired access, and a
+  // termination dated in the future. Neither counts.
+  let lapsed: ScopedOrgFixture;
   let secondAdmin: { id: string; employeeId: string };
   const password = "last-admin-password-1";
 
@@ -68,7 +71,23 @@ describe("last-admin protection", () => {
     await db.sql`INSERT INTO employees (id, organization_id, user_id, first_name, last_name, email)
       VALUES (${secondAdmin.employeeId}, ${pair.orgId}, ${secondAdmin.id}, 'Second', 'Admin',
         'second-admin@fixture.invalid')`;
+    lapsed = await seedScopedOrg(db.sql, "last-admin-lapsed");
+    for (const kind of ["expired", "leaving"] as const) {
+      const id = randomUUID();
+      await db.sql`INSERT INTO users (id, email, name, password_hash, email_verified)
+        VALUES (${id}, ${`${kind}-${id.slice(0, 8)}@fixture.invalid`},
+          'Inactive admin', ${await hashPassword(password)}, true)`;
+      await db.sql`INSERT INTO memberships (organization_id, user_id, role, access_expires_at)
+        VALUES (${lapsed.orgId}, ${id}, 'admin',
+          ${kind === "expired" ? new Date(Date.now() - 86_400_000) : null})`;
+      await db.sql`INSERT INTO employees
+        (organization_id, user_id, first_name, last_name, email, status, termination_date)
+        VALUES (${lapsed.orgId}, ${id}, 'Inactive', 'Admin', ${`${kind}@fixture.invalid`},
+          ${kind === "leaving" ? "terminated" : "active"},
+          ${kind === "leaving" ? "2099-12-31" : null})`;
+    }
     for (const [user, org] of [
+      [lapsed.admin.id, lapsed.orgId],
       [solo.admin.id, solo.orgId],
       [solo.manager.id, solo.orgId],
       [pair.admin.id, pair.orgId],
@@ -147,19 +166,30 @@ describe("last-admin protection", () => {
       expect(self.status).toBe(409);
       expect(await self.json()).toMatchObject({ code: "LAST_ADMIN" });
     });
+
+    it("does not count admins with expired access or a future termination", async () => {
+      const res = await terminate(
+        lapsed.admin.id,
+        lapsed.admin.employeeId,
+        today(),
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "LAST_ADMIN" });
+      expect(await statusOf(lapsed.admin.employeeId)).not.toBe("terminated");
+    });
   });
 
   describe("POST /v1/invitations/accept", () => {
-    it("refuses a non-admin invitation that would demote the only admin", async () => {
+    const demote = async (org: ScopedOrgFixture) => {
       await db.sql`UPDATE users SET password_hash = ${await hashPassword(password)},
-        email_verified = true WHERE id = ${solo.admin.id}`;
+        email_verified = true WHERE id = ${org.admin.id}`;
       const token = crypto.randomBytes(32).toString("hex");
       await withTenant(
         db.sql,
-        { organizationId: solo.orgId },
+        { organizationId: org.orgId },
         (tx) =>
           tx`INSERT INTO invitations (organization_id, email, role, token, expires_at)
-          VALUES (${solo.orgId}, ${solo.admin.email}, 'employee',
+          VALUES (${org.orgId}, ${org.admin.email}, 'employee',
             ${hashBearerToken(token)}, now() + interval '7 days')`,
       );
       const res = await app.request("/v1/invitations/accept", {
@@ -170,13 +200,26 @@ describe("last-admin protection", () => {
         },
         body: JSON.stringify({ token, name: "Fixture admin", password }),
       });
-      expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({ code: "LAST_ADMIN" });
-      expect(await roleOf(solo.orgId, solo.admin.id)).toBe("admin");
       const [invitation] = await db.sql<{ acceptedAt: Date | null }[]>`
         SELECT accepted_at AS "acceptedAt" FROM invitations
         WHERE token = ${hashBearerToken(token)}`;
-      expect(invitation?.acceptedAt).toBeNull();
+      return { res, acceptedAt: invitation?.acceptedAt ?? null };
+    };
+
+    it("refuses a non-admin invitation that would demote the only admin", async () => {
+      const { res, acceptedAt } = await demote(solo);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "LAST_ADMIN" });
+      expect(await roleOf(solo.orgId, solo.admin.id)).toBe("admin");
+      expect(acceptedAt).toBeNull();
+    });
+
+    it("refuses it too when the other admins are inactive", async () => {
+      const { res, acceptedAt } = await demote(lapsed);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "LAST_ADMIN" });
+      expect(await roleOf(lapsed.orgId, lapsed.admin.id)).toBe("admin");
+      expect(acceptedAt).toBeNull();
     });
   });
 });
