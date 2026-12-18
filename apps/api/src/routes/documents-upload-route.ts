@@ -26,6 +26,7 @@ import { can } from "../policies/can.js";
 import { assertUploadClean } from "../lib/document-scan.js";
 import { serializeDocument, type DocumentRouteDeps } from "./documents-deps.js";
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export function registerDocumentUploadRoute(
   router: Hono,
   deps: DocumentRouteDeps,
@@ -161,6 +162,11 @@ export function registerDocumentUploadRoute(
             employeeId: created.employeeId,
             category: created.category,
           },
+        });
+        await queueWebhookEvent(tx, "document.uploaded", {
+          documentId: created.id,
+          employeeId: created.employeeId,
+          version: 1,
         });
 
         if (data.audienceType === "individual" && data.employeeId) {

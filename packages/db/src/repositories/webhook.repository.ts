@@ -41,6 +41,14 @@ export interface WebhookRow {
   updatedAt: Date;
 }
 
+/** A webhook as the delivery worker reads it (see `getForDelivery`). */
+export interface WebhookDeliveryTarget {
+  url: string;
+  events: string[];
+  enabled: boolean;
+  openSecret: () => string;
+}
+
 /** A webhook as listed: the signing secret is never read for listings. */
 export type WebhookListRow = Omit<WebhookRow, "secret">;
 
@@ -93,6 +101,33 @@ export class WebhookRepository {
       ...row,
       secret: revealSecret(row),
       events: parseEvents(row.events),
+    };
+  }
+
+  /**
+   * What the delivery worker needs. The secret is opened only when asked
+   * for, so a disabled or unsubscribed webhook is skipped without needing
+   * the envelope key, and a failure to open it is the caller's to handle.
+   */
+  async getForDelivery(
+    tx: TenantTx,
+    id: string,
+  ): Promise<WebhookDeliveryTarget | null> {
+    const rows = await tx<
+      Pick<
+        WebhookRow,
+        "id" | "organizationId" | "url" | "secret" | "events" | "enabled"
+      >[]
+    >`
+      SELECT id, organization_id as "organizationId", url, secret, events, enabled
+      FROM webhooks WHERE id = ${id}`;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      url: row.url,
+      events: parseEvents(row.events),
+      enabled: row.enabled,
+      openSecret: () => revealSecret(row),
     };
   }
 

@@ -20,6 +20,7 @@ import { parseJsonBody } from "../lib/validate.js";
 import { can, roleContext } from "../policies/can.js";
 import { rejectInfectedUploads } from "../lib/document-scan.js";
 import type { DocumentRouteDeps } from "./documents-deps.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export function registerBulkPayslipsRoute(
   router: Hono,
   deps: DocumentRouteDeps,
@@ -119,7 +120,12 @@ export function registerBulkPayslipsRoute(
       }
       await withTenant(sql, tenant, async (tx) => {
         for (const document of stored) {
-          await docRepo.createDocument(tx, document);
+          const created = await docRepo.createDocument(tx, document);
+          await queueWebhookEvent(tx, "document.uploaded", {
+            documentId: created.id,
+            employeeId: created.employeeId,
+            version: 1,
+          });
         }
         await auditRepo.log(tx, {
           actorId: user.id,

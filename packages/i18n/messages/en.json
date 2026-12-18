@@ -492,7 +492,7 @@
     "tokensTitle": "Personal Access Tokens",
     "tokensDescription": "Manage API keys and personal access tokens for automated scripts and integrations.",
     "webhooksCardTitle": "Outbound Webhooks",
-    "webhooksCardDescription": "Emit real-time HTTP events with HMAC-SHA256 signatures to external URLs.",
+    "webhooksCardDescription": "Send signed HTTP requests (HMAC-SHA256) to external URLs when selected events happen.",
     "securityTitle": "Security & Two-Factor Authentication (2FA)",
     "securityDescription": "Manage two-step user verification and organization-wide security access policies.",
     "sessionsTitle": "Active sessions",
@@ -1441,7 +1441,7 @@
   },
   "webhooks": {
     "title": "Outbound Webhooks",
-    "subtitle": "Configure HTTP endpoints to receive real-time notifications about events in your organization.",
+    "subtitle": "Configure HTTPS endpoints that receive a signed request within about a minute of each selected event. Failed deliveries are retried for about two hours.",
     "newWebhook": "Add Webhook",
     "editWebhook": "Edit Webhook",
     "name": "Webhook Name",

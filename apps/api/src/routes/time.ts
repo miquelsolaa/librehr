@@ -27,6 +27,7 @@ import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueTimeClocked } from "../lib/webhook-outbox.js";
 export function createTimeRoutes(
   sql: Sql,
   options: { sign: TimeChainSigner; config: TimeTrackingConfig },
@@ -151,12 +152,12 @@ export function createTimeRoutes(
           withinWindow,
         );
         if (!recorded) throw new TimeEventOutOfWindowError(tolerance);
+        if (recorded.created) await queueTimeClocked(tx, recorded.event);
         return recorded;
       }
-      return {
-        event: await timeRepo.appendEvent(tx, options.sign, input),
-        created: true,
-      };
+      const event = await timeRepo.appendEvent(tx, options.sign, input);
+      await queueTimeClocked(tx, event);
+      return { event, created: true };
     });
 
     const { event: e } = result;

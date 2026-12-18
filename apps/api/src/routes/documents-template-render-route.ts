@@ -16,6 +16,7 @@ import { permissionScope } from "../policies/can.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import type { DocumentRouteDeps } from "./documents-deps.js";
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export function registerTemplateRenderRoute(
   router: Hono,
   deps: DocumentRouteDeps,
@@ -148,8 +149,8 @@ export function registerTemplateRenderRoute(
       storagePort,
       [storageKey],
       () =>
-        withUserTenant(sql, user, (tx) =>
-          docRepo.createDocument(tx, {
+        withUserTenant(sql, user, async (tx) => {
+          const created = await docRepo.createDocument(tx, {
             employeeId: save.employeeId,
             title: save.title,
             category: save.category,
@@ -160,8 +161,14 @@ export function registerTemplateRenderRoute(
             sizeBytes: renderedBuffer.length,
             sha256Hash,
             storageKey,
-          }),
-        ),
+          });
+          await queueWebhookEvent(tx, "document.uploaded", {
+            documentId: created.id,
+            employeeId: created.employeeId,
+            version: 1,
+          });
+          return created;
+        }),
     );
 
     return c.json({ renderedContent, documentId: document.id });

@@ -102,7 +102,8 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    `DATABASE_MIGRATION_URL` itself from the values above.
    `WEBHOOKS_ALLOW_PRIVATE` and `LIBREHR_LICENSE_PUBLIC_KEY` are for
    development only: the API refuses to start in production with webhooks to
-   private addresses enabled or with a licence public key set.
+   private addresses enabled or with a licence public key set (the worker
+   refuses `WEBHOOKS_ALLOW_PRIVATE` in production too).
 
    `ENVELOPE_MASTER_KEY` and every `ENVELOPE_PREVIOUS_KEYS` entry must be base64
    of exactly 32 bytes (`openssl rand -base64 32`). Passphrases are refused
@@ -350,7 +351,8 @@ your `.env`. When you configure a provider:
 - [ ] Check owners, grants and forced row-level security with `infra/scripts/verify-restore.sql` (see [Backup and Restore](backup-restore.md#5-restoring)).
 - [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets.
-- [ ] If the API host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
+- [ ] If the API or worker host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
+- [ ] Give the worker the same `ENVELOPE_MASTER_KEY`, `ENVELOPE_KEY_ID` and `ENVELOPE_PREVIOUS_KEYS` as the API (the bundled compose file does): it signs webhook deliveries with each webhook's encrypted secret ([webhooks](webhooks.md)).
 
 ### API-wide request ceiling
 
@@ -500,9 +502,9 @@ The `instance` field of an error response still echoes the caller's own request 
 
 ### Outbound webhooks and proxies
 
-Webhook deliveries only go to public `https://` addresses. The API resolves the webhook host once, checks every address it resolves to (no loopback, private, link-local or cloud metadata ranges, including their IPv6 and IPv4-mapped forms), and then connects straight to one of those checked addresses. The `Host` header, TLS SNI and certificate check still use the hostname, certificate verification cannot be turned off (`NODE_TLS_REJECT_UNAUTHORIZED` is ignored for webhooks), and redirects are never followed.
+Event deliveries are sent by the **worker** container and test pings by the **API** container ([webhooks guide](webhooks.md)); both apply the same rules. Webhook deliveries only go to public `https://` addresses. The sender resolves the webhook host once, checks every address it resolves to (no loopback, private, link-local or cloud metadata ranges, including their IPv6 and IPv4-mapped forms), and then connects straight to one of those checked addresses. The `Host` header, TLS SNI and certificate check still use the hostname, certificate verification cannot be turned off (`NODE_TLS_REJECT_UNAUTHORIZED` is ignored for webhooks), and redirects are never followed.
 
-By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a proxy would resolve the hostname again and could reach an address that was never checked. If your network only allows egress through a proxy, open direct outbound HTTPS (port 443) from the API container to your webhook receivers, or webhook deliveries will fail.
+By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a proxy would resolve the hostname again and could reach an address that was never checked. If your network only allows egress through a proxy, open direct outbound HTTPS (port 443) from the API and worker containers to your webhook receivers, or webhook deliveries will fail.
 
 `WEBHOOKS_ALLOW_PRIVATE=true` (development only, refused in production) also allows `http://` and private addresses; the connection is still pinned to the address resolved before sending.
 
@@ -515,7 +517,8 @@ replace `ENVELOPE_MASTER_KEY` without losing data:
 2. Move the old key to `ENVELOPE_PREVIOUS_KEYS` under its current id, for
    example `ENVELOPE_PREVIOUS_KEYS=v1:<old key>`.
 3. Set `ENVELOPE_MASTER_KEY` to the new key and `ENVELOPE_KEY_ID` to a new id
-   (for example `v2`), then restart the API.
+   (for example `v2`), then restart the API and the worker (the worker opens
+   webhook signing secrets with the same keys).
 
 New values are encrypted under the new key; values under a previous key keep
 decrypting. Keep every previous key until all values have been re-encrypted
@@ -536,7 +539,7 @@ not contain a comma.
    (add `-- --dry-run` to preview) with the same environment.
 
 5. When the run reports `failed: 0` for every column, remove the old key from
-   `ENVELOPE_PREVIOUS_KEYS` and restart the API.
+   `ENVELOPE_PREVIOUS_KEYS` and restart the API and the worker.
 
 The command rewrites national ids, IBANs, SSO client secrets and two-factor
 secrets that are version 1 envelopes, version 2 envelopes under a key other

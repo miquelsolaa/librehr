@@ -8,6 +8,7 @@ import {
   type ScheduledJob,
 } from "@librehr/core";
 import { DEFAULT_HEARTBEAT_FILE } from "./lib/heartbeat.js";
+import { parseWebhookEnv, type WebhookEnv } from "./env-webhooks.js";
 
 /** Local-only defaults. Never applied when NODE_ENV=production. */
 const DEV_DEFAULTS = {
@@ -141,6 +142,8 @@ export interface WorkerEnv {
    * off, retention runs only report.
    */
   RETENTION_ENFORCEMENT_ENABLED: boolean;
+  /** Webhook delivery (ADM-006); see env-webhooks.ts. */
+  WEBHOOKS: WebhookEnv;
 }
 
 function isPostgresUrl(url: string): boolean {
@@ -181,6 +184,12 @@ export function loadWorkerEnv(
   if (!envInput) tryLoadEnvFile();
   const parsed = RawEnvSchema.parse(envInput ?? process.env);
   const isProd = parsed.NODE_ENV === "production";
+  const webhooks = parseWebhookEnv(envInput ?? process.env, isProd);
+  if (webhooks.problems.length > 0) {
+    throw new Error(
+      `Invalid worker environment: ${webhooks.problems.join("; ")}`,
+    );
+  }
 
   let timeChainKey = parsed.TIME_CHAIN_KEY;
   if (parsed.TIME_CHAIN_KEY_FILE) {
@@ -287,5 +296,6 @@ export function loadWorkerEnv(
     },
     HEARTBEAT_FILE: parsed.WORKER_HEARTBEAT_FILE ?? DEFAULT_HEARTBEAT_FILE,
     RETENTION_ENFORCEMENT_ENABLED: parsed.RETENTION_ENFORCEMENT_ENABLED,
+    WEBHOOKS: webhooks.value,
   };
 }

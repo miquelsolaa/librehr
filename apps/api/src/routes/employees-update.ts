@@ -23,6 +23,7 @@ import {
 } from "./employees-context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export function registerUpdateRoute(
   router: Hono,
   ctx: EmployeeRoutesContext,
@@ -131,6 +132,7 @@ export function registerUpdateRoute(
         resourceType: "employee",
         resourceId: id,
       });
+      await queueWebhookEvent(tx, "employee.updated", { employeeId: id });
       return result;
     });
 

@@ -139,7 +139,13 @@ TWO_FACTOR_ENROLMENT_REQUIRED` everywhere except `GET /v1/me`, `/v1/auth/*` (2FA
 
 - **API tokens** (`/settings/tokens`): API-token management interface.
 
-- **Webhooks** (`/settings/webhooks`): Webhook management and delivery-test interface.
+- **Webhooks** (`/settings/webhooks`): Admins register HTTPS endpoints, choose events
+  (employee created, updated or terminated; leave requested, approved or rejected; time clocked;
+  document uploaded), rotate the signing secret, disable or delete an endpoint, and send a test
+  ping. The worker delivers each event as a signed `POST` (HMAC-SHA256, delivery id header for
+  deduplication), retries failures with exponential backoff for about two hours (8 tries), and
+  "Last delivery" shows the status of the latest real or test request. Payloads carry ids only,
+  no personal details ([guide](guides/webhooks.md)). ADM-006.
 
 Root (`/`) and localized root (`/[locale]`) routes provide entry or redirect
 behavior rather than additional product screens. Notifications are available

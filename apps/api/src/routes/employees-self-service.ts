@@ -15,6 +15,7 @@ import type { Hono } from "hono";
 import type { EmployeeRoutesContext } from "./employees-context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export function registerSelfServiceRoutes(
   router: Hono,
   ctx: EmployeeRoutesContext,
@@ -64,6 +65,9 @@ export function registerSelfServiceRoutes(
           fields: Object.keys(input),
           isSelf,
         },
+      });
+      await queueWebhookEvent(tx, "employee.updated", {
+        employeeId,
       });
 
       return res;

@@ -22,6 +22,7 @@ import type { TimeChainSigner } from "@librehr/db";
 import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueTimeClocked } from "../lib/webhook-outbox.js";
 function genericInvalid() {
   return createProblemDetails({
     status: 401,
@@ -207,6 +208,7 @@ export function createTimeKioskRoutes(
             pinUpgraded: Boolean(upgradedHash),
           },
         });
+        await queueTimeClocked(tx, event);
 
         return event;
       });

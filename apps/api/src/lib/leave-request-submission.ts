@@ -20,6 +20,7 @@ import { businessToday } from "../lib/business-date.js";
 import { notifyLeaveApprovers } from "../lib/leave-notice-dispatch.js";
 import { checkLeaveCoverage } from "../lib/leave-coverage.js";
 import { leaveSubmissionError } from "./leave-submission-error.js";
+import { queueWebhookEvent } from "./webhook-outbox.js";
 
 /** Longest leave request, in calendar years between its first and last day. */
 const MAX_REQUEST_SPAN_YEARS = 10;
@@ -230,6 +231,10 @@ export async function submitLeaveRequest(
       endDate: reqData.endDate,
       workingDays: workingDaysCalc.totalWorkingDays,
     },
+  });
+  await queueWebhookEvent(tx, "leave.requested", {
+    leaveRequestId: newReq.id,
+    employeeId,
   });
 
   // In-app notification to manager (if designated)

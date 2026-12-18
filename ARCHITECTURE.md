@@ -107,7 +107,7 @@ Leave: `leave_types`, `leave_policies`, `leave_policy_assignments`, `holiday_cal
 Time: `schedules` (+ `schedule_rules`), `time_events` (append-only: `clock_in|clock_out|break_start|break_end|correction`, `employee_id`, `occurred_at`, `recorded_at`, `source`, `actor_id`, `ref_event_id`, `reason`, `prev_hash`, `hash`), `time_corrections`, `time_exports` (TIM-006 background exports: outbox for the worker and record of what was issued; the stored file expires, the row is kept), `timesheet_closures`.
 Documents: `documents` (including category and audience fields), `document_versions`, `document_acknowledgements`, `document_templates`.
 Lifecycle: `checklist_templates`, `checklist_template_tasks`, `checklist_instances`, `checklist_tasks`.
-Cross-cutting: `audit_log` (append-only with a per-organization hash chain), `notifications`, `webhooks`, and pg-boss job tables. Organization settings are stored on the organization and related configuration tables.
+Cross-cutting: `audit_log` (append-only with a per-organization hash chain), `notifications`, `webhooks`, `webhook_delivery_outbox` (ADM-006: one row per event and subscribed webhook, written in the event's transaction; the API may only insert, the worker sends and records), and pg-boss job tables. Organization settings are stored on the organization and related configuration tables.
 
 Key constraints:
 
@@ -164,7 +164,7 @@ flow.
 - Retry protection is endpoint-specific; for example, clock actions have an event replay/idempotency mechanism. Do not assume a generic `Idempotency-Key` header on every POST.
 - Filtering/sorting via explicit allow-listed query params; no arbitrary SQL-ish filters.
 - Dates: `YYYY-MM-DD` for calendar dates, RFC 3339 UTC for instants. Money not used in v1.0.
-- Webhook configuration and test delivery are available to administrators; deliveries are signed (HMAC-SHA256). Do not assume a full retry and delivery-log UI.
+- Webhook configuration and test delivery are available to administrators. The API queues subscribed events in `webhook_delivery_outbox` in the same transaction as the change; the worker's `webhook.dispatch` (every minute) claims each due row, commits, sends it signed (HMAC-SHA256, `X-LibreHR-Delivery` id) through the shared SSRF guard (`@librehr/db/outbound/*`) with no transaction open, and records the result, retrying with exponential backoff for 8 tries ([guide](docs/guides/webhooks.md)). There is no per-delivery log in the UI; the webhook card shows the last status.
 
 ## 9. Frontend structure (apps/web)
 

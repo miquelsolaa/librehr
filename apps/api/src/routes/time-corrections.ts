@@ -43,6 +43,7 @@ import {
 } from "../policies/context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueTimeClocked } from "../lib/webhook-outbox.js";
 export function createTimeCorrectionRoutes(
   sql: Sql,
   options: {
@@ -268,6 +269,7 @@ export function createTimeCorrectionRoutes(
         });
 
         createdEventId = createdEv.id;
+        await queueTimeClocked(tx, createdEv);
       }
 
       const updated = await correctionRepo.updateDecision(tx, correctionId, {
