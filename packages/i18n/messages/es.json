@@ -442,7 +442,12 @@
     "shown": "{count, plural, one {# entrada mostrada} other {# entradas mostradas}}",
     "loadMore": "Cargar entradas anteriores",
     "retry": "Reintentar",
-    "listError": "No se pudo cargar el registro de auditoría."
+    "listError": "No se pudo cargar el registro de auditoría.",
+    "chainTitle": "Comprobación de integridad",
+    "chainVerified": "La cadena de hashes del registro de auditoría se verificó el {date}: {count, plural, one {# entrada comprobada} other {# entradas comprobadas}}.",
+    "chainTampered": "La cadena de hashes del registro de auditoría no se pudo verificar el {date}: {count, plural, one {# problema encontrado} other {# problemas encontrados}}. Puede que se hayan modificado o eliminado entradas fuera de la aplicación. Contacta con el administrador del sistema.",
+    "chainNever": "La cadena de hashes del registro de auditoría aún no se ha comprobado. La comprobación se hace cada día.",
+    "chainError": "No se ha podido cargar el resultado de la comprobación de integridad."
   },
   "settings": {
     "coverageLabel": "Presencia mínima (%)",

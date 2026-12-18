@@ -14,6 +14,15 @@ const CSV_HEADER =
   "id,created_at,actor_id,action,resource_type,resource_id,metadata";
 const CSV_BODY = `${CSV_HEADER}\r\n00000000-0000-4000-8000-000000000020,${TIMESTAMP},${USER_ID},employee.update,employee,00000000-0000-4000-8000-000000000002,\r\n`;
 
+const VERIFIED_RUN = {
+  runDate: "2026-01-15",
+  verifiedAt: TIMESTAMP,
+  status: "verified",
+  linksChecked: 1234,
+  problemCount: 0,
+  problems: {},
+};
+
 async function expectNoAxeViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
@@ -40,7 +49,11 @@ async function signIn(page: Page, role: "admin" | "employee"): Promise<void> {
  */
 async function mockAudit(
   page: Page,
-  options: { role: "admin" | "employee"; exportStatus?: number },
+  options: {
+    role: "admin" | "employee";
+    exportStatus?: number;
+    chainStatus?: unknown;
+  },
 ): Promise<void> {
   const json = (route: MockRoute, body: unknown, status = 200) =>
     route.fulfill({
@@ -90,6 +103,9 @@ async function mockAudit(
   );
   await mockRoute(page, "**/v1/time/current-status", (route) =>
     json(route, { status: "clocked_out", lastEvent: null }),
+  );
+  await mockRoute(page, "**/v1/audit/chain-status", (route) =>
+    json(route, options.chainStatus ?? { lastRun: VERIFIED_RUN }),
   );
   await mockRoute(page, /\/v1\/audit\/export/, (route) => {
     if (options.exportStatus && options.exportStatus >= 400) {
@@ -290,5 +306,45 @@ test.describe("ADM-002 audit log export (non-admin)", () => {
     await expect(
       page.getByRole("button", { name: DOWNLOAD_BUTTON }),
     ).toHaveCount(0);
+  });
+});
+
+test.describe("ADM-002 audit log integrity check", () => {
+  test("shows the newest verified run", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+    await expect(
+      page.getByRole("status").filter({ hasText: "1,234 entries checked" }),
+    ).toContainText("Jan 15, 2026");
+  });
+
+  test("alerts when the chain did not verify", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, {
+      role: "admin",
+      chainStatus: {
+        lastRun: {
+          ...VERIFIED_RUN,
+          status: "tampered",
+          problemCount: 2,
+          problems: { row_mismatch: 2 },
+        },
+      },
+    });
+    await openAuditSettings(page);
+    await expect(
+      page.getByRole("alert").filter({ hasText: "2 problems found" }),
+    ).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test("says when no check has run yet", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin", chainStatus: { lastRun: null } });
+    await openAuditSettings(page);
+    await expect(
+      page.getByText("has not been checked yet", { exact: false }),
+    ).toBeVisible();
   });
 });

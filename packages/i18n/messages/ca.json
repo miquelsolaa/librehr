@@ -442,7 +442,12 @@
     "shown": "{count, plural, one {# entrada mostrada} other {# entrades mostrades}}",
     "loadMore": "Carrega entrades anteriors",
     "retry": "Torna-ho a provar",
-    "listError": "No s'ha pogut carregar el registre d'auditoria."
+    "listError": "No s'ha pogut carregar el registre d'auditoria.",
+    "chainTitle": "Comprovació d'integritat",
+    "chainVerified": "La cadena de hashes del registre d'auditoria es va verificar el {date}: {count, plural, one {# entrada comprovada} other {# entrades comprovades}}.",
+    "chainTampered": "La cadena de hashes del registre d'auditoria no es va poder verificar el {date}: {count, plural, one {# problema trobat} other {# problemes trobats}}. És possible que s'hagin modificat o eliminat entrades fora de l'aplicació. Contacta amb l'administrador del sistema.",
+    "chainNever": "La cadena de hashes del registre d'auditoria encara no s'ha comprovat. La comprovació es fa cada dia.",
+    "chainError": "No s'ha pogut carregar el resultat de la comprovació d'integritat."
   },
   "settings": {
     "coverageLabel": "Presència mínima (%)",

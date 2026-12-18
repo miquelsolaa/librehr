@@ -7,6 +7,7 @@ import { ROLE_PERMISSIONS } from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
 import { getStoredSession } from "@/lib/auth";
 import { AuditLogList, type AuditLogFilterValues } from "./audit-log-list";
+import { AuditChainStatus } from "./audit-chain-status";
 
 /**
  * ADM-002: filters of the audit log, with the on-screen list and the CSV
@@ -76,6 +77,7 @@ export function AuditLogExport() {
 
   return (
     <div className="space-y-4">
+      <AuditChainStatus />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <label htmlFor="audit-resource-type" className="text-sm font-medium">
