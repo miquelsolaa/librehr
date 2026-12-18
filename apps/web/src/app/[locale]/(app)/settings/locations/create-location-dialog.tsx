@@ -17,12 +17,12 @@ import {
 import type { LegalEntityOption } from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
 import { LegalEntitiesCard } from "./legal-entities-card";
+import { LocationZoneFields } from "./location-zone-fields";
 
 /** "Add work center" button and form; a location belongs to a legal entity. */
 export function CreateLocationDialog({ onCreated }: { onCreated: () => void }) {
   const t = useTranslations("settings");
   const tCommon = useTranslations("common");
-  const tRegions = useTranslations("regions");
   const [actionError, setActionError] = React.useState<
     "actionError" | "legalEntityRequired" | null
   >(null);
@@ -35,7 +35,10 @@ export function CreateLocationDialog({ onCreated }: { onCreated: () => void }) {
   const [legalEntitiesLoading, setLegalEntitiesLoading] = React.useState(false);
   const [locName, setLocName] = React.useState("");
   const [city, setCity] = React.useState("");
-  const [region, setRegion] = React.useState("CT");
+  const [zone, setZone] = React.useState({
+    region: "CT",
+    timezone: "Europe/Madrid",
+  });
   const [submitting, setSubmitting] = React.useState(false);
 
   const loadLegalEntities = React.useCallback(async () => {
@@ -67,9 +70,9 @@ export function CreateLocationDialog({ onCreated }: { onCreated: () => void }) {
       await apiClient.createLocation({
         name: locName,
         city,
-        region,
+        region: zone.region,
         country: "ES",
-        timezone: "Europe/Madrid",
+        timezone: zone.timezone,
         legalEntityId,
       });
       setLocName("");
@@ -185,26 +188,12 @@ export function CreateLocationDialog({ onCreated }: { onCreated: () => void }) {
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="loc-region"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("region")}
-            </label>
-            <select
-              id="loc-region"
-              className="flex h-10 w-full rounded-input border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
-              value={region}
-              onChange={(e) => setRegion(e.target.value)}
-            >
-              {["CT", "MD", "AN", "VC", "PV", "GA", "IB"].map((code) => (
-                <option key={code} value={code}>
-                  {tRegions(code)} ({code})
-                </option>
-              ))}
-            </select>
-          </div>
+          <LocationZoneFields
+            idPrefix="loc"
+            region={zone.region}
+            timezone={zone.timezone}
+            onChange={setZone}
+          />
 
           <DialogFooter>
             <Button

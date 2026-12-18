@@ -44,6 +44,7 @@ import {
   LegalEntityOptionSchema,
   CreateLegalEntityRequestSchema,
   CreateLocationRequestSchema,
+  UpdateLocationRequestSchema,
   SetupWizardRequestSchema,
 } from "../src/org.js";
 import {
@@ -245,6 +246,7 @@ registry.register("Location", LocationSchema);
 registry.register("LegalEntityOption", LegalEntityOptionSchema);
 registry.register("CreateLegalEntityRequest", CreateLegalEntityRequestSchema);
 registry.register("CreateLocationRequest", CreateLocationRequestSchema);
+registry.register("UpdateLocationRequest", UpdateLocationRequestSchema);
 registry.register("SetupWizardRequest", SetupWizardRequestSchema);
 registry.register("EmployeeListItem", EmployeeListItemSchema);
 registry.register("ListEmployeesResponse", ListEmployeesResponseSchema);
@@ -1380,6 +1382,31 @@ registry.registerPath({
       description: "Legal entity not found",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
+  },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/v1/org/locations/{id}",
+  summary:
+    "Correct a work center's name, region, city or time zone (org.write, audited)",
+  request: {
+    params: z.object({ id: z.guid() }),
+    body: {
+      content: { "application/json": { schema: UpdateLocationRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Location updated",
+      content: { "application/json": { schema: LocationSchema } },
+    },
+    400: problem(
+      "Invalid location details, e.g. a time zone that is not an IANA name",
+    ),
+    401: problem("Unauthorized"),
+    403: problem("Forbidden"),
+    404: problem("Location not found"),
   },
 });
 
@@ -3627,6 +3654,7 @@ import type {
   LegalEntityOption,
   CreateLegalEntityRequest,
   CreateLocationRequest,
+  UpdateLocationRequest,
   SetupWizardRequest,
 } from '../src/org.js';
 import type {
@@ -4063,6 +4091,10 @@ export class LibreHrApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async updateLocation(id: string, data: UpdateLocationRequest): Promise<Location> {
+    return this.request<Location>('/v1/org/locations/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) });
   }
 
   // ORG-001: the operator's setup token travels in a header, not the body.

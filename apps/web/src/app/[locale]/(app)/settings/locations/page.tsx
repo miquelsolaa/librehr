@@ -9,6 +9,7 @@ import { PageHeader } from "@librehr/ui";
 import type { Location } from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
 import { CreateLocationDialog } from "./create-location-dialog";
+import { EditLocationDialog } from "./edit-location-dialog";
 import { HolidaysPanel } from "./holidays-panel";
 import { LocationsList } from "./locations-list";
 
@@ -23,6 +24,7 @@ export default function LocationsSettingsPage() {
   const [loadError, setLoadError] = React.useState(false);
   // Manage Location Holidays (LEA-003)
   const [holidayLoc, setHolidayLoc] = React.useState<Location | null>(null);
+  const [editLoc, setEditLoc] = React.useState<Location | null>(null);
 
   const loadLocations = React.useCallback(async () => {
     try {
@@ -67,6 +69,13 @@ export default function LocationsSettingsPage() {
         loadError={loadError}
         onRetry={() => void loadLocations()}
         onManageHolidays={setHolidayLoc}
+        onEdit={setEditLoc}
+      />
+
+      <EditLocationDialog
+        location={editLoc}
+        onClose={() => setEditLoc(null)}
+        onSaved={() => void loadLocations()}
       />
 
       <HolidaysPanel

@@ -102,7 +102,7 @@ the README use fictional data and do not demonstrate a live integration.
 - **Departments** (`/settings/departments`): Add departments and configure a minimum team-presence
   percentage.
 
-- **Locations** (`/settings/locations`): Create legal entities and locations; holiday configuration
+- **Locations** (`/settings/locations`): Create legal entities and locations, edit a location's name, city, region and IANA time zone (audited; Canary Islands default to `Atlantic/Canary`); holiday configuration
   actions.
 
 - **Custom fields** (`/settings/custom-fields`): Manage custom employee-field definitions.

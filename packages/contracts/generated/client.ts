@@ -37,6 +37,7 @@ import type {
   LegalEntityOption,
   CreateLegalEntityRequest,
   CreateLocationRequest,
+  UpdateLocationRequest,
   SetupWizardRequest,
 } from '../src/org.js';
 import type {
@@ -473,6 +474,10 @@ export class LibreHrApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async updateLocation(id: string, data: UpdateLocationRequest): Promise<Location> {
+    return this.request<Location>('/v1/org/locations/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) });
   }
 
   // ORG-001: the operator's setup token travels in a header, not the body.

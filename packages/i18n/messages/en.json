@@ -656,7 +656,12 @@
     "leadVisibilityCalendar": "Absences in the team calendar, without their type",
     "leadVisibilityProfile": "Absences and the directory profile",
     "leadVisibilityLoadError": "This setting could not be loaded. Reload the page to try again.",
-    "twoFactorDisableBreakGlass": "You are the only administrator with two-factor authentication in an organization that requires single sign-on. Turn it on for another administrator first."
+    "twoFactorDisableBreakGlass": "You are the only administrator with two-factor authentication in an organization that requires single sign-on. Turn it on for another administrator first.",
+    "locationTimezone": "Time zone",
+    "locationTimezoneHelp": "Decides which day a clock-in or leave day falls on at this work center. Canary Islands centers use Atlantic/Canary.",
+    "editLocation": "Edit",
+    "editLocationFor": "Edit {location}",
+    "editLocationDescription": "Correct the name, city, region or time zone of this work center. The change is recorded in the audit log."
   },
   "setup": {
     "title": "Welcome to LibreHR",
@@ -1507,7 +1512,8 @@
     "VC": "Valencian Community",
     "PV": "Basque Country",
     "GA": "Galicia",
-    "IB": "Balearic Islands"
+    "IB": "Balearic Islands",
+    "CN": "Canary Islands"
   },
   "app": {
     "description": "Open-source, self-hostable HRIS for European SMBs",

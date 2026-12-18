@@ -656,7 +656,12 @@
     "leadVisibilityCalendar": "Ausencias en el calendario del equipo, sin su tipo",
     "leadVisibilityProfile": "Ausencias y la ficha del directorio",
     "leadVisibilityLoadError": "No se ha podido cargar este ajuste. Recarga la página para volver a intentarlo.",
-    "twoFactorDisableBreakGlass": "Eres el único administrador con verificación en dos pasos de una organización que exige inicio de sesión único. Actívala antes para otro administrador."
+    "twoFactorDisableBreakGlass": "Eres el único administrador con verificación en dos pasos de una organización que exige inicio de sesión único. Actívala antes para otro administrador.",
+    "locationTimezone": "Zona horaria",
+    "locationTimezoneHelp": "Determina a qué día corresponde un fichaje o un día de ausencia en este centro. Los centros de Canarias usan Atlantic/Canary.",
+    "editLocation": "Editar",
+    "editLocationFor": "Editar {location}",
+    "editLocationDescription": "Corrige el nombre, la ciudad, la región o la zona horaria de este centro de trabajo. El cambio queda registrado en el registro de auditoría."
   },
   "setup": {
     "title": "Bienvenido a LibreHR",
@@ -1507,7 +1512,8 @@
     "VC": "Comunitat Valenciana",
     "PV": "País Vasco / Euskadi",
     "GA": "Galicia",
-    "IB": "Illes Balears"
+    "IB": "Illes Balears",
+    "CN": "Canarias"
   },
   "app": {
     "description": "Software de RRHH de código abierto y autoalojable para pymes europeas",

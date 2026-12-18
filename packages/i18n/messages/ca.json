@@ -656,7 +656,12 @@
     "leadVisibilityCalendar": "Absències al calendari de l'equip, sense el seu tipus",
     "leadVisibilityProfile": "Absències i la fitxa del directori",
     "leadVisibilityLoadError": "No s'ha pogut carregar aquest ajust. Torna a carregar la pàgina per tornar-ho a provar.",
-    "twoFactorDisableBreakGlass": "Ets l'únic administrador amb verificació en dos passos d'una organització que exigeix inici de sessió únic. Activa-la abans per a un altre administrador."
+    "twoFactorDisableBreakGlass": "Ets l'únic administrador amb verificació en dos passos d'una organització que exigeix inici de sessió únic. Activa-la abans per a un altre administrador.",
+    "locationTimezone": "Zona horària",
+    "locationTimezoneHelp": "Determina a quin dia correspon un fitxatge o un dia d’absència en aquest centre. Els centres de Canàries fan servir Atlantic/Canary.",
+    "editLocation": "Edita",
+    "editLocationFor": "Edita {location}",
+    "editLocationDescription": "Corregeix el nom, la ciutat, la regió o la zona horària d’aquest centre de treball. El canvi queda enregistrat al registre d’auditoria."
   },
   "setup": {
     "title": "Benvingut a LibreHR",
@@ -1507,7 +1512,8 @@
     "VC": "Comunitat Valenciana",
     "PV": "País Basc / Euskadi",
     "GA": "Galícia",
-    "IB": "Illes Balears"
+    "IB": "Illes Balears",
+    "CN": "Canàries"
   },
   "app": {
     "description": "Programari de RRHH de codi obert i autoallotjable per a pimes europees",

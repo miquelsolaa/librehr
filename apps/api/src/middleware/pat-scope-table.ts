@@ -76,6 +76,7 @@ const TABLE: readonly (readonly [string, string, PatRouteScope])[] = [
   ["POST", "/v1/org/groups/:id/archive", "admin"],
   ["POST", "/v1/org/legal-entities", "admin"],
   ["POST", "/v1/org/locations", "admin"],
+  ["PATCH", "/v1/org/locations/:id", "admin"],
   ["POST", "/v1/custom-fields", "admin"],
   ["DELETE", "/v1/custom-fields/:id", "admin"],
   ["POST", "/v1/org/setup-wizard", "none"],
