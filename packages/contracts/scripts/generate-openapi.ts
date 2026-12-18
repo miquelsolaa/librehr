@@ -3292,7 +3292,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/audit/export",
   summary:
-    "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export with filter ids, dates and row count only",
+    "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export (inspector.audit_log_export for an auditor) with filter ids, dates and row count only",
   request: { query: ExportAuditLogQuerySchema },
   responses: {
     200: {

@@ -492,7 +492,8 @@
     "chainVerified": "La cadena de hashes del registro de auditoría se verificó el {date}: {count, plural, one {# entrada comprobada} other {# entradas comprobadas}}.",
     "chainTampered": "La cadena de hashes del registro de auditoría no se pudo verificar el {date}: {count, plural, one {# problema encontrado} other {# problemas encontrados}}. Puede que se hayan modificado o eliminado entradas fuera de la aplicación. Contacta con el administrador del sistema.",
     "chainNever": "La cadena de hashes del registro de auditoría aún no se ha comprobado. La comprobación se hace cada día.",
-    "chainError": "No se ha podido cargar el resultado de la comprobación de integridad."
+    "chainError": "No se ha podido cargar el resultado de la comprobación de integridad.",
+    "chainStale": "La última comprobación de integridad se hizo el {date}, hace más de {hours} horas, así que no cubre las entradas recientes. La comprobación debería hacerse cada día: pide al administrador del sistema que confirme que el proceso en segundo plano (worker) está en marcha."
   },
   "settings": {
     "coverageLabel": "Presencia mínima (%)",

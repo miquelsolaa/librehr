@@ -705,6 +705,29 @@ downloaded by its requester for `TIME_EXPORT_FILE_TTL_HOURS` (default 168,
 any backup taken while they exist. They are not encrypted by LibreHR, so keep
 the database and its backups on encrypted storage.
 
+### Audit log and autovacuum
+
+The `audit_log` table is append-only for the application, but each entry is
+written twice inside the database: inserted without its hash-chain link, then
+updated once by the link that runs when its transaction commits (migration
+0080). Every audit entry therefore leaves one dead row version, plus dead
+index entries, that only `VACUUM` reclaims. Migration 0086 makes autovacuum
+process `audit_log` once about 2% of it has changed
+(`autovacuum_vacuum_scale_factor = 0.02`, `autovacuum_vacuum_threshold = 1000`)
+instead of the Postgres default of 20%. Keep `autovacuum` on (the default). On
+a busy instance, check that it keeps up:
+
+```sql
+SELECT n_live_tup, n_dead_tup, last_autovacuum
+FROM pg_stat_user_tables WHERE relname = 'audit_log';
+```
+
+If `n_dead_tup` stays well above 2% of `n_live_tup`, lower the scale factor
+further (`ALTER TABLE audit_log SET (autovacuum_vacuum_scale_factor = 0.01)`,
+as the table owner) or raise `autovacuum_vacuum_cost_limit` in
+`postgresql.conf`. A manual `VACUUM (ANALYZE) audit_log;` is always safe; avoid
+`VACUUM FULL` while the API runs, as it locks the table.
+
 ## 4. Upgrading from Postgres 16 to Postgres 18
 
 > [!WARNING]

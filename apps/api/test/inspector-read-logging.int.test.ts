@@ -7,14 +7,15 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
-import { withTenant } from "@librehr/db";
+import { AuditRepository, withTenant } from "@librehr/db";
 import { createApp } from "../src/app.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
 
 // TIM-008 full access logging (audit findings 15 and 34): every read an
 // auditor (labour inspector) makes of other people's time bank, corrections,
-// roster, swaps or the audit log writes one inspector.* entry with ids,
-// filters and counts only. Other roles' reads are not logged.
+// roster, swaps or the audit log (list, export, integrity check) writes one
+// inspector.* entry with ids, filters and counts only. Other roles' reads are
+// not logged.
 const READS = [
   {
     action: "inspector.time_bank_access",
@@ -37,6 +38,14 @@ const READS = [
   {
     action: "inspector.audit_log_access",
     path: () => "/v1/audit?resourceType=employee&limit=10",
+  },
+  {
+    action: "inspector.audit_chain_status_access",
+    path: () => "/v1/audit/chain-status",
+  },
+  {
+    action: "inspector.audit_log_export",
+    path: () => "/v1/audit/export?resourceType=employee",
   },
 ] as const;
 
@@ -73,6 +82,19 @@ describe("inspector read logging (TIM-008)", () => {
     await runMigrations(db.connectionString);
     a = await seedScopedOrg(db.sql, "insp-a");
     b = await seedScopedOrg(db.sql, "insp-b");
+    // Records of two employees in each list an auditor reads unfiltered.
+    for (const person of [a.report, a.peer]) {
+      await db.sql`
+        INSERT INTO time_corrections
+          (organization_id, employee_id, proposed_event_type, proposed_occurred_at, reason)
+        VALUES (${a.orgId}, ${person.employeeId}, 'clock_in', '2026-11-03T08:00:00Z', 'Fixture')`;
+      await db.sql`
+        INSERT INTO shift_assignments (organization_id, employee_id, date)
+        VALUES (${a.orgId}, ${person.employeeId}, '2026-11-03')`;
+    }
+    await db.sql`
+      INSERT INTO shift_swaps (organization_id, requester_id, target_employee_id, requester_date, target_date)
+      VALUES (${a.orgId}, ${a.report.employeeId}, ${a.peer.employeeId}, '2026-11-04', '2026-11-05')`;
     app = createApp({
       sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin, a.auditor, b.auditor]),
@@ -93,6 +115,7 @@ describe("inspector read logging (TIM-008)", () => {
     for (const read of READS) {
       const res = await get(read.path(a), a.auditor);
       expect(res.status, read.action).toBe(200);
+      await res.text();
       const rows = await entries(a.orgId, read.action);
       expect(rows, read.action).toHaveLength(1);
       expect(rows[0]?.actorId).toBe(a.auditor.id);
@@ -111,10 +134,54 @@ describe("inspector read logging (TIM-008)", () => {
     ).toMatchObject({ resourceType: "employee", paged: false });
   });
 
+  it("names the employees an unfiltered read returned, ids only", async () => {
+    const expected = [a.report.employeeId, a.peer.employeeId].sort();
+    for (const action of [
+      "inspector.time_corrections_access",
+      "inspector.shift_roster_access",
+      "inspector.shift_swaps_access",
+    ]) {
+      const [entry] = await entries(a.orgId, action);
+      expect(entry?.metadata, action).toMatchObject({
+        employeeIds: expected,
+        employeeIdsTruncated: false,
+      });
+    }
+    // GDPR art. 15: the subject's export attributes those reads to them.
+    const about = await withTenant(db.sql, { organizationId: a.orgId }, (tx) =>
+      new AuditRepository().listAboutSubject(tx, {
+        employeeId: a.peer.employeeId,
+        userId: a.peer.id,
+      }),
+    );
+    const actions = about.map((row) => row.action);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        "inspector.time_corrections_access",
+        "inspector.shift_roster_access",
+        "inspector.shift_swaps_access",
+      ]),
+    );
+  });
+
+  it("logs an auditor's audit-log export instead of a plain audit.export", async () => {
+    const plain = await entries(a.orgId, "audit.export");
+    expect(plain.filter((r) => r.actorId === a.auditor.id)).toEqual([]);
+    expect(
+      (await entries(a.orgId, "inspector.audit_log_export"))[0]?.metadata,
+    ).toMatchObject({ resourceType: "employee", rowCount: expect.any(Number) });
+    expect(
+      (await entries(a.orgId, "inspector.audit_chain_status_access"))[0]
+        ?.metadata,
+    ).toEqual({ found: false });
+  });
+
   it("does not log an administrator's reads", async () => {
     for (const read of READS) {
       const before = (await entries(a.orgId, read.action)).length;
-      expect((await get(read.path(a), a.admin)).status, read.action).toBe(200);
+      const res = await get(read.path(a), a.admin);
+      expect(res.status, read.action).toBe(200);
+      await res.text();
       expect(await entries(a.orgId, read.action)).toHaveLength(before);
     }
   });

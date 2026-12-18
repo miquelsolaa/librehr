@@ -84,14 +84,23 @@ describe("GET /v1/audit/export (ADM-002 audit export)", () => {
     expect(rows[0]).toContain("'=cmd1203");
     expect(rows.at(-1)).toContain("'=cmd1,");
 
-    const [exported] = await ctx.db.sql`
-      SELECT metadata FROM audit_log
-      WHERE action = 'audit.export' AND actor_id = ${ctx.a.auditor.id}`;
-    expect(exported?.["metadata"]).toEqual({
-      rowCount: 1203,
-      from: "2025-06-01",
-      to: "2025-06-01",
-    });
+    // TIM-008: an auditor's export is an inspector access entry, which the
+    // four-year purge floor keeps (migration 0080), not a plain audit.export.
+    const exported = await ctx.db.sql`
+      SELECT action, metadata FROM audit_log
+      WHERE action IN ('audit.export', 'inspector.audit_log_export')
+        AND actor_id = ${ctx.a.auditor.id}`;
+    expect(exported).toEqual([
+      {
+        action: "inspector.audit_log_export",
+        metadata: {
+          rowCount: 1203,
+          resourceType: "bulk",
+          from: "2025-06-01",
+          to: "2025-06-01",
+        },
+      },
+    ]);
   });
 
   it("exports the filtered log for an admin and audits the export with ids only", async () => {

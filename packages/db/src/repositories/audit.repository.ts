@@ -122,7 +122,12 @@ export class AuditRepository {
     await tx`SELECT set_config('app.current_org', ${tx.__tenantContext.organizationId}, true)`;
   }
 
-  /** Newest entry of the current tenant with this action, if any. */
+  /**
+   * Newest entry of the current tenant with this action, if any. Newest
+   * means highest chain position: entries of one transaction share
+   * created_at (now()), and the chain order is the commit order. An entry
+   * of the caller's own transaction, not linked yet, sorts last.
+   */
   async latestByAction(
     tx: TenantTx,
     action: string,
@@ -134,7 +139,7 @@ export class AuditRepository {
       FROM audit_log
       WHERE organization_id = ${tx.__tenantContext.organizationId}
         AND action = ${action}
-      ORDER BY created_at DESC, id DESC
+      ORDER BY chain_seq DESC NULLS LAST, created_at DESC, id DESC
       LIMIT 1
     `;
     const row = rows[0];
@@ -145,9 +150,10 @@ export class AuditRepository {
    * Entries whose subject is the given employee record or user account
    * (GDPR art. 15 export): the employee or user itself, the employee's
    * timesheet or time bank (including inspector access to them), and
-   * entries whose ids name the employee as their subject (`employeeId`, or
-   * either side of a shift swap), such as document downloads, time
-   * corrections and checklists. Free-text details are never searched.
+   * entries whose ids name the employee as their subject (`employeeId`,
+   * either side of a shift swap, or one of the `employeeIds` an inspector
+   * read returned), such as document downloads, time corrections and
+   * checklists. Free-text details are never searched.
    */
   async listAboutSubject(
     tx: TenantTx,
@@ -167,6 +173,7 @@ export class AuditRepository {
           OR metadata->>'employeeId' = ${subject.employeeId}
           OR metadata->>'requesterId' = ${subject.employeeId}
           OR metadata->>'targetEmployeeId' = ${subject.employeeId}
+          OR metadata->'employeeIds' @> jsonb_build_array(${subject.employeeId}::text)
         )
       ORDER BY created_at ASC, id ASC
     `;

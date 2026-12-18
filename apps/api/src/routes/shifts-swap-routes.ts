@@ -62,6 +62,10 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
         action: "inspector.shift_swaps_access",
         resourceType: "shift_swap",
         metadata: { status: status ?? null, count: visible.length },
+        subjectEmployeeIds: visible.flatMap((s) => [
+          s.requesterId,
+          s.targetEmployeeId,
+        ]),
       });
       return visible;
     });

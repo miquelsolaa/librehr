@@ -492,7 +492,8 @@
     "chainVerified": "The audit log hash chain verified on {date}: {count, plural, one {# entry} other {# entries}} checked.",
     "chainTampered": "The audit log hash chain did not verify on {date}: {count, plural, one {# problem} other {# problems}} found. Entries may have been altered or removed outside the application. Contact your system administrator.",
     "chainNever": "The audit log hash chain has not been checked yet. The check runs daily.",
-    "chainError": "The integrity check result could not be loaded."
+    "chainError": "The integrity check result could not be loaded.",
+    "chainStale": "The last integrity check ran on {date}, more than {hours} hours ago, so recent entries are not covered. The check should run daily: ask your system administrator to make sure the background worker is running."
   },
   "settings": {
     "coverageLabel": "Minimum presence (%)",

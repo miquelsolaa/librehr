@@ -12,7 +12,8 @@ import { withTenant } from "../src/with-tenant.js";
 
 // ADM-002, migration 0080 (audit findings 22 and 45): entries are linked at
 // commit, so a long transaction holds the organization's audit lock only
-// while it commits, and verification takes no lock at all.
+// while it commits, and verification takes no lock at all. 0086 takes the
+// locks of all organizations a transaction wrote for in sorted order.
 describe("ADM-002 audit chain linked at commit (0080)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
@@ -127,6 +128,74 @@ describe("ADM-002 audit chain linked at commit (0080)", () => {
     });
     expect(await verify(first)).toEqual([]);
     expect(await verify(second)).toEqual([]);
+  });
+
+  it("does not deadlock two transactions that insert in opposite organization order", async () => {
+    const [low, high] = [await newOrg(), await newOrg()].sort() as [
+      string,
+      string,
+    ];
+    const writeBoth = async (
+      tx: Parameters<Parameters<typeof withTenant>[2]>[0],
+      order: readonly [string, string],
+    ) => {
+      for (const org of order) {
+        await tx`SELECT set_config('app.current_org', ${org}, true)`;
+        await tx`INSERT INTO audit_log (action) VALUES ('test.cross')`;
+      }
+      await tx`SELECT set_config('app.current_org', ${order[0]}, true)`;
+    };
+    const waitingForLock = async () => {
+      for (let i = 0; i < 500; i++) {
+        const [row] = await owner<{ waiting: number }[]>`
+          SELECT count(*)::int AS waiting FROM pg_locks
+          WHERE locktype = 'advisory' AND NOT granted`;
+        if (row && row.waiting > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error("the committing transaction never waited for a lock");
+    };
+
+    // The second transaction wrote low then high and already holds low's
+    // audit lock, as it does while it links low at commit.
+    let ready!: () => void;
+    const holding = new Promise<void>((resolve) => (ready = resolve));
+    let go!: () => void;
+    const released = new Promise<void>((resolve) => (go = resolve));
+    const second = withTenant(
+      db.appSql,
+      { organizationId: low },
+      async (tx) => {
+        await writeBoth(tx, [low, high]);
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended('librehr-audit:' || ${low}, 0))`;
+        ready();
+        await released;
+      },
+    );
+    await holding;
+    // The first wrote high then low. Linking in insertion order took high's
+    // lock and then waited for low, while the second waited for high.
+    const first = withTenant(db.appSql, { organizationId: high }, (tx) =>
+      writeBoth(tx, [high, low]),
+    );
+    await waitingForLock();
+    go();
+    await expect(Promise.all([first, second])).resolves.toBeDefined();
+    expect(await verify(low)).toEqual([]);
+    expect(await verify(high)).toEqual([]);
+  });
+
+  it("vacuums audit_log more often than the default (0086)", async () => {
+    // Every entry leaves one dead tuple once the commit-time link updates it.
+    const [row] = await owner<{ options: string[] }[]>`
+      SELECT reloptions AS options FROM pg_class
+      WHERE oid = 'public.audit_log'::regclass`;
+    expect(row?.options).toEqual(
+      expect.arrayContaining([
+        "autovacuum_vacuum_scale_factor=0.02",
+        "autovacuum_vacuum_threshold=1000",
+      ]),
+    );
   });
 
   it("verifies seq windows and reports a break at a window boundary", async () => {

@@ -85,6 +85,7 @@ export function createTimeCorrectionRoutes(
           status: status ?? null,
           count: visible.length,
         },
+        subjectEmployeeIds: visible.map((r) => r.employeeId),
       });
       return visible;
     });
