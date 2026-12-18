@@ -840,7 +840,8 @@
     "calendarFiltersError": "Filters could not be loaded.",
     "calendarFiltersRetry": "Try again",
     "calendarLoadError": "The team calendar could not be loaded. Check your connection and try again.",
-    "calendarFilterTeams": "Teams"
+    "calendarFilterTeams": "Teams",
+    "calendarAway": "Absent"
   },
   "approvals": {
     "title": "Approvals",

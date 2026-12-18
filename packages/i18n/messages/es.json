@@ -840,7 +840,8 @@
     "calendarFiltersError": "No se han podido cargar los filtros.",
     "calendarFiltersRetry": "Reintentar",
     "calendarLoadError": "No se ha podido cargar el calendario del equipo. Comprueba la conexión e inténtalo de nuevo.",
-    "calendarFilterTeams": "Equipos"
+    "calendarFilterTeams": "Equipos",
+    "calendarAway": "Ausente"
   },
   "approvals": {
     "title": "Aprobaciones",

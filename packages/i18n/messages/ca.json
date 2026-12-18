@@ -840,7 +840,8 @@
     "calendarFiltersError": "No s’han pogut carregar els filtres.",
     "calendarFiltersRetry": "Torna-ho a provar",
     "calendarLoadError": "No s'ha pogut carregar el calendari de l'equip. Comprova la connexió i torna-ho a provar.",
-    "calendarFilterTeams": "Equips"
+    "calendarFilterTeams": "Equips",
+    "calendarAway": "Absent"
   },
   "approvals": {
     "title": "Aprovacions",
