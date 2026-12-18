@@ -76,7 +76,7 @@ import type {
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
-import type { AuditLogListResponse } from '../src/audit.js';
+import type { AuditChainStatusResponse, AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -1261,6 +1261,10 @@ export class LibreHrApiClient {
   async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<AuditLogListResponse> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<AuditLogListResponse>(`/v1/audit?${params}`);
+  }
+
+  async getAuditChainStatus(): Promise<AuditChainStatusResponse> {
+    return this.request<AuditChainStatusResponse>('/v1/audit/chain-status');
   }
 
   async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string } = {}): Promise<string> {

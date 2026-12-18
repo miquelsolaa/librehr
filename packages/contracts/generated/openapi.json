@@ -31630,6 +31630,202 @@
         }
       }
     },
+    "/v1/audit/chain-status": {
+      "get": {
+        "summary": "Newest daily verification of the organization's audit-log hash chain (ADM-002): status, links checked and problem counts per kind, or null before the first run. Admins and auditors only (audit.read)",
+        "responses": {
+          "200": {
+            "description": "Newest verification result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lastRun": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "runDate": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "verifiedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "tampered"
+                          ]
+                        },
+                        "linksChecked": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "problemCount": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "problems": {
+                          "type": "object",
+                          "properties": {
+                            "broken_link": {
+                              "type": "integer"
+                            },
+                            "purged_row_present": {
+                              "type": "integer"
+                            },
+                            "missing_row": {
+                              "type": "integer"
+                            },
+                            "row_mismatch": {
+                              "type": "integer"
+                            },
+                            "unlinked_row": {
+                              "type": "integer"
+                            },
+                            "tail_rewound": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "runDate",
+                        "verifiedAt",
+                        "status",
+                        "linksChecked",
+                        "problemCount",
+                        "problems"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "lastRun"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: requires audit.read (admin or auditor)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/audit/export": {
       "get": {
         "summary": "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export with filter ids, dates and row count only",

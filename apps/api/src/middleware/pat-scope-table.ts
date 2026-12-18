@@ -168,6 +168,7 @@ const TABLE: readonly (readonly [string, string, PatRouteScope])[] = [
 
   // Administration.
   ["GET", "/v1/audit", "admin"],
+  ["GET", "/v1/audit/chain-status", "admin"],
   ["GET", "/v1/audit/export", "admin"],
   // Reports need an administrator session until report scopes exist.
   ["GET", "/v1/reports/summary", "none"],

@@ -1,5 +1,11 @@
 import type { TenantTx } from "../with-tenant.js";
 
+/**
+ * Action of the entry each daily ADM-002 verification run writes (worker
+ * audit.verify-chain); GET /v1/audit/chain-status reads the newest one.
+ */
+export const AUDIT_CHAIN_VERIFIED_ACTION = "audit.chain_verified";
+
 /** One broken link reported by the ADM-002 audit-chain verifier. */
 export interface AuditChainProblem {
   seq: number;

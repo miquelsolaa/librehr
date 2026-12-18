@@ -1,14 +1,12 @@
 import { z } from "zod";
 import {
   withTenant,
+  AUDIT_CHAIN_VERIFIED_ACTION,
   AuditChainRepository,
   AuditRepository,
   type AuditChainProblem,
   type Sql,
 } from "@librehr/db";
-
-/** Action of the entry each run writes (read back by GET /v1/audit/chain-status). */
-export const AUDIT_CHAIN_VERIFIED_ACTION = "audit.chain_verified";
 
 /** Issues kept in the job output; the counts always cover every link. */
 const MAX_REPORTED_ISSUES = 100;
