@@ -11,6 +11,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export function createEmploymentHistoryRoutes(sql: Sql) {
   const router = new Hono();
   const repository = new EmploymentHistoryRepository();
@@ -122,6 +123,7 @@ export function createEmploymentHistoryRoutes(sql: Sql) {
         resourceType: "employee",
         resourceId: id,
       });
+      await queueWebhookEvent(tx, "employee.updated", { employeeId: id });
       return { kind: "created" as const, period };
     });
     if (result.kind === "missing")
