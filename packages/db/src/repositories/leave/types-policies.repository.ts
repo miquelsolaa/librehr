@@ -65,6 +65,32 @@ export class LeaveTypesRepository {
     return new Set(rows.map((r) => r.leaveTypeId));
   }
 
+  /**
+   * Whether the employee's policy in force on `onDate` for this leave type
+   * lets the balance go negative (LEA-004): the assignment with the latest
+   * `effective_from` on or before that date. False when no policy is in
+   * force yet, the conservative default.
+   */
+  async policyAllowsNegativeBalance(
+    tx: TenantTx,
+    input: { employeeId: string; leaveTypeId: string; onDate: string },
+  ): Promise<boolean> {
+    const orgId = tx.__tenantContext.organizationId;
+    const rows = await tx<{ allowNegativeBalance: boolean }[]>`
+      SELECT p.allow_negative_balance AS "allowNegativeBalance"
+      FROM leave_policy_assignments a
+      JOIN leave_policies p ON p.id = a.leave_policy_id
+      WHERE a.organization_id = ${orgId}
+        AND p.organization_id = ${orgId}
+        AND a.employee_id = ${input.employeeId}
+        AND p.leave_type_id = ${input.leaveTypeId}
+        AND a.effective_from <= ${input.onDate}::date
+      ORDER BY a.effective_from DESC, a.created_at DESC, a.id DESC
+      LIMIT 1
+    `;
+    return rows[0]?.allowNegativeBalance ?? false;
+  }
+
   async createLeaveType(
     tx: TenantTx,
     data: {

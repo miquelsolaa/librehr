@@ -14,6 +14,13 @@ export const LEAVE_REQUESTS_MAX_PAGE_SIZE = 100;
 
 export const ListLeaveRequestsQuerySchema = z.object({
   employeeId: optionalFilter(z.guid()),
+  /**
+   * "true" lists only the caller's own requests, whatever their role, so an
+   * admin's or manager's own list never shows other people's requests.
+   */
+  mine: optionalFilter(
+    z.enum(["true", "false"]).transform((v) => v === "true"),
+  ),
   status: optionalFilter(LeaveRequestStatusSchema),
   year: optionalFilter(z.coerce.number().int().min(2000).max(2100)),
   /** 1-based page, newest start date first. Defaults to the first. */

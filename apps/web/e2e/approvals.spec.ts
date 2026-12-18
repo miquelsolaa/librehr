@@ -246,6 +246,36 @@ test.describe("approvals page", () => {
     });
   }
 
+  test("keeps a request the balance no longer covers and says why", async ({
+    page,
+  }) => {
+    await mockRoute(page, "**/v1/approvals/pending", (route) =>
+      route.fulfill({ json: fullInbox() }),
+    );
+    await mockRoute(page, "**/decide", (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: "application/problem+json",
+        json: {
+          type: "about:blank",
+          title: "Conflict",
+          status: 409,
+          code: "INSUFFICIENT_BALANCE",
+        },
+      }),
+    );
+    await page.goto("/en/approvals");
+
+    await page.getByRole("button", { name: /^Approve: Alex Example/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Approve" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "This request no longer fits the employee's balance, so it was not approved. It is still pending.",
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Family trip")).toBeVisible();
+  });
+
   test("moves focus to the next request after a decision, then to the list", async ({
     page,
   }) => {

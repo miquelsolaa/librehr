@@ -160,7 +160,7 @@ test("an unavailable policy endpoint is reported without hiding balances", async
 test("a cancellation failure is visible and retains the request", async ({
   page,
 }) => {
-  await mockRoute(page, "**/v1/leave/requests", async (route) => {
+  await mockRoute(page, "**/v1/leave/requests?mine=true", async (route) => {
     return route.fulfill({
       json: [
         {
@@ -196,7 +196,7 @@ test("a cancellation failure is visible and retains the request", async ({
 test("leave that has already started offers no cancel action", async ({
   page,
 }) => {
-  await mockRoute(page, "**/v1/leave/requests", async (route) => {
+  await mockRoute(page, "**/v1/leave/requests?mine=true", async (route) => {
     return route.fulfill({
       json: [
         {
@@ -223,7 +223,7 @@ test("leave that has already started offers no cancel action", async ({
 test("a cancel the API refuses because the leave has started says so", async ({
   page,
 }) => {
-  await mockRoute(page, "**/v1/leave/requests", async (route) => {
+  await mockRoute(page, "**/v1/leave/requests?mine=true", async (route) => {
     return route.fulfill({
       json: [
         {
@@ -267,7 +267,7 @@ test("a cancel the API refuses because the leave has started says so", async ({
 test("a pending request whose dates have passed can still be withdrawn", async ({
   page,
 }) => {
-  await mockRoute(page, "**/v1/leave/requests", async (route) => {
+  await mockRoute(page, "**/v1/leave/requests?mine=true", async (route) => {
     return route.fulfill({
       json: [
         {
@@ -295,7 +295,7 @@ test("an employee can cancel a leave request using the keyboard", async ({
 }) => {
   let cancelled = false;
   let cancellationCount = 0;
-  await mockRoute(page, "**/v1/leave/requests", (route) =>
+  await mockRoute(page, "**/v1/leave/requests?mine=true", (route) =>
     route.fulfill({
       json: [
         {

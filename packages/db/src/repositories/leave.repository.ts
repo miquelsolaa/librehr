@@ -30,6 +30,8 @@ export class LeaveRepository {
   readonly listPolicyLeaveTypeIds = this.typesPart.listPolicyLeaveTypeIds.bind(
     this.typesPart,
   );
+  readonly policyAllowsNegativeBalance =
+    this.typesPart.policyAllowsNegativeBalance.bind(this.typesPart);
   readonly createLeaveType = this.typesPart.createLeaveType.bind(
     this.typesPart,
   );

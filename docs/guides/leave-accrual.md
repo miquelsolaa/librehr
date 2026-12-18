@@ -318,6 +318,27 @@ days taken instead of a balance. Before 0033 every request was checked
 against one pooled balance, so an installation with no policies assigned no
 longer limits requests at all: assign policies to enforce entitlements.
 
+### Pending requests and approval (LEA-004)
+
+A pending request writes nothing to the ledger, so on its own the ledger
+would let an employee split one long absence into several requests that
+each fit. A new request of a balance-limited type is therefore checked
+against the balance left once the employee's other **pending** requests of
+balance-limited types are treated as already used (`availableAfterPending`
+in `packages/core`); it is refused with `400 INSUFFICIENT_BALANCE` when it
+does not fit. Rejecting or cancelling a pending request frees its days.
+
+Approval re-checks the balance under the employee's request lock, against
+booked usage only (other pending requests are not counted, so the order of
+approvals is the approver's choice). If the request no longer fits, for
+example because HR reduced the balance meanwhile, the approval is refused
+with `409 INSUFFICIENT_BALANCE` and the request stays pending.
+
+Both checks honour the policy's `allowNegativeBalance`: the policy in force
+today for the employee and leave type (the assignment with the latest
+`effective_from` on or before today) decides. With it, a request may take
+the balance below zero; without a policy in force yet, it may not.
+
 ## Known limitations
 
 - **Scheduling is opt-in.** When `SCHEDULER_JOBS` lists `leave.accrue`, the

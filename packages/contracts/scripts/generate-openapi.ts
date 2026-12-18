@@ -1857,7 +1857,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/leave/requests",
   summary:
-    "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more)",
+    "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more). mine=true lists only the caller's own requests, whatever their role",
   request: { query: ListLeaveRequestsQuerySchema },
   responses: {
     200: {
@@ -1882,10 +1882,11 @@ registry.registerPath({
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
     400: problem(
-      "Validation error, or INVALID_DATES for an inverted or impossible date range",
+      "Validation error, INVALID_DATES for an inverted or impossible date range, ZERO_DAYS, or INSUFFICIENT_BALANCE when the request does not fit the balance left after the employee's pending requests and the policy does not allow a negative balance",
     ),
     409: {
-      description: "Overlapping request or coverage policy not configured",
+      description:
+        "OVERLAPPING_REQUEST, or coverage policy not configured or unverifiable",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1905,6 +1906,9 @@ registry.registerPath({
       description: "Leave request status updated",
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
+    409: problem(
+      "ALREADY_DECIDED, or INSUFFICIENT_BALANCE when approving would overdraw a balance whose policy does not allow a negative balance",
+    ),
   },
 });
 
@@ -4133,9 +4137,10 @@ export class LibreHrApiClient {
     return this.request<LeaveBalanceSummary>(\`/v1/leave/balance\${qs}\`);
   }
 
-  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number; page?: number; pageSize?: number }): Promise<LeaveRequest[]> {
+  async listLeaveRequests(params?: { employeeId?: string; mine?: boolean; status?: string; year?: number; page?: number; pageSize?: number }): Promise<LeaveRequest[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
+    if (params?.mine) searchParams.set('mine', 'true');
     if (params?.status) searchParams.set('status', params.status);
     if (params?.year) searchParams.set('year', String(params.year));
     if (params?.page) searchParams.set('page', String(params.page));
