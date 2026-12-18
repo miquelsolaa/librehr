@@ -440,4 +440,22 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     expect(msg).toContain("SESSION_SECRET");
     expect(msg).not.toContain('"short"');
   });
+
+  it("requires STARTTLS by default in production unless SMTP_TLS opts out (audit 30)", () => {
+    expect(loadEnv({ NODE_ENV: "development" }).SMTP_TLS).toBe("none");
+    expect(loadEnv({ ...strongProdEnv, SMTP_PORT: "587" }).SMTP_TLS).toBe(
+      "starttls",
+    );
+    expect(loadEnv({ ...strongProdEnv, SMTP_PORT: "465" }).SMTP_TLS).toBe(
+      "implicit",
+    );
+    expect(loadEnv({ ...strongProdEnv, SMTP_TLS: "none" }).SMTP_TLS).toBe(
+      "none",
+    );
+    const msg = errorMessage(() =>
+      loadEnv({ NODE_ENV: "development", SMTP_TLS: "maybe-tls" }),
+    );
+    expect(msg).toContain("SMTP_TLS");
+    expect(msg).not.toContain("maybe-tls");
+  });
 });

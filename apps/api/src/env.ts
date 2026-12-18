@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { type EnvelopeKeyInput } from "@librehr/db/crypto/envelope-keys";
+import {
+  resolveSmtpTlsMode,
+  type SmtpTlsMode,
+} from "@librehr/db/outbound/smtp";
 import type { S3StorageConfig } from "./adapters/storage-s3.js";
 import { s3ConfigFrom } from "./env-storage.js";
 import type { ClamAvConfig } from "./adapters/malware-scanner-clamav.js";
@@ -49,6 +53,8 @@ export interface ApiEnv {
   SMTP_USER?: string | undefined;
   SMTP_PASS?: string | undefined;
   SMTP_FROM: string;
+  /** Effective SMTP_TLS (see packages/db/src/outbound/smtp.ts). */
+  SMTP_TLS: SmtpTlsMode;
   LOG_LEVEL: string;
   CORS_ORIGINS: string[];
   WEBHOOKS_ALLOW_PRIVATE: boolean;
@@ -126,6 +132,11 @@ export function loadEnv(envInput?: Record<string, string | undefined>): ApiEnv {
     ...(parsed.SMTP_USER ? { SMTP_USER: parsed.SMTP_USER } : {}),
     ...(parsed.SMTP_PASS ? { SMTP_PASS: parsed.SMTP_PASS } : {}),
     SMTP_FROM: parsed.SMTP_FROM,
+    SMTP_TLS: resolveSmtpTlsMode({
+      explicit: parsed.SMTP_TLS,
+      port: parsed.SMTP_PORT,
+      production: parsed.NODE_ENV === "production",
+    }),
     LOG_LEVEL: parsed.LOG_LEVEL,
     CORS_ORIGINS: parsed.CORS_ORIGINS,
     WEBHOOKS_ALLOW_PRIVATE: parsed.WEBHOOKS_ALLOW_PRIVATE,

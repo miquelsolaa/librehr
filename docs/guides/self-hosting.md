@@ -73,6 +73,7 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    | `POSTGRES_DB`                | no                   | Database name (default `librehr`)                                                                                                                                                                                                                          |
    | `POSTGRES_USER`              | no                   | Bootstrap superuser name (default `librehr`); the API refuses a `DATABASE_URL` that connects as it                                                                                                                                                         |
    | `SMTP_HOST`                  | yes                  | Your SMTP relay (`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are optional)                                                                                                                                                                          |
+   | `SMTP_TLS`                   | no                   | `starttls`, `implicit` or `none`. Unset: implicit TLS on port 465, otherwise STARTTLS is required in production. `none` only for a relay on the same host or a private network; see [Outbound mail](#outbound-mail-smtp)                                   |
    | `MALWARE_SCAN_UNSCANNED_ACK` | yes, unless `clamav` | Set to `true` to accept uploads unscanned. With `MALWARE_SCANNER=none` (the default) the API refuses to start in production without it; see [Malware scan](#malware-scan)                                                                                  |
    | `MALWARE_SCANNER`            | no                   | `none` (default) or `clamav` with your own clamd; see [Malware scan](#malware-scan)                                                                                                                                                                        |
    | `CORS_ORIGINS`               | no                   | Further browser origins allowed to call the API with credentials, comma-separated. `APP_URL` is always allowed. Not needed with the bundled Caddyfile                                                                                                      |
@@ -352,7 +353,7 @@ your `.env`. When you configure a provider:
 - [ ] Ensure database port 5432 is not exposed to the public internet (bind to internal Docker network only).
 - [ ] Check owners, grants and forced row-level security with `infra/scripts/verify-restore.sql` (see [Backup and Restore](backup-restore.md#5-restoring)).
 - [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
-- [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets.
+- [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets. Keep `SMTP_TLS` unset (or `starttls`/`implicit`) for any relay outside this host or private network (see [Outbound mail](#outbound-mail-smtp)).
 - [ ] If the API or worker host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
 - [ ] Give the worker the same `ENVELOPE_MASTER_KEY`, `ENVELOPE_KEY_ID` and `ENVELOPE_PREVIOUS_KEYS` as the API (the bundled compose file does): it signs webhook deliveries with each webhook's encrypted secret ([webhooks](webhooks.md)).
 
@@ -510,6 +511,28 @@ Event deliveries are sent by the **worker** container and test pings by the **AP
 By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a proxy would resolve the hostname again and could reach an address that was never checked. If your network only allows egress through a proxy, open direct outbound HTTPS (port 443) from the API and worker containers to your webhook receivers, or webhook deliveries will fail.
 
 `WEBHOOKS_ALLOW_PRIVATE=true` (development only, refused in production) also allows `http://` and private addresses; the connection is still pinned to the address resolved before sending.
+
+### Outbound mail (SMTP)
+
+The API (invitations, email verification, password resets) and the worker
+(queued email and NOT-001 notices) use the same SMTP settings and the same
+transport rules:
+
+- **`SMTP_TLS=starttls`** (the production default on every port but 465): the
+  connection must be upgraded with STARTTLS before credentials or mail are
+  sent. A relay that does not offer STARTTLS, or an attacker on the path who
+  strips the offer, makes every send fail (`ETLS` or a STARTTLS error in the
+  logs) instead of falling back to plaintext.
+- **`SMTP_TLS=implicit`** (the default on port 465): TLS from the first byte.
+- **`SMTP_TLS=none`**: STARTTLS only when offered, otherwise plaintext. This is
+  the development default (Mailpit offers no TLS). In production, set it only
+  for a relay on the same host or a private network, such as a local Postfix
+  container; the API and worker log a warning at start when it is set.
+
+TLS 1.2 or newer is required whenever TLS is used, and the relay's certificate
+is verified. A try gives up after 10 seconds without a connection or greeting,
+or 30 seconds of silence on an open connection; failed notice emails are
+retried with backoff (see [notice email delivery](notice-email-delivery.md)).
 
 ### Rotating the encryption key
 

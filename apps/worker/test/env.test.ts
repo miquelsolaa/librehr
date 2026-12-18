@@ -17,6 +17,7 @@ describe("worker env", () => {
     expect(env.SMTP).toEqual({
       host: "localhost",
       port: 1025,
+      tls: "none",
       from: "LibreHR <noreply@librehr.local>",
     });
   });
@@ -153,6 +154,42 @@ describe("worker env", () => {
   it("leaves SMTP unconfigured in production when SMTP_HOST is absent", () => {
     const env = loadWorkerEnv(PROD);
     expect(env.SMTP).toBeNull();
+  });
+
+  it("requires STARTTLS by default for a production relay (audit finding 30)", () => {
+    const relay = { ...PROD, SMTP_HOST: "smtp.example.invalid" };
+    expect(loadWorkerEnv({ ...relay, SMTP_PORT: "587" }).SMTP?.tls).toBe(
+      "starttls",
+    );
+    expect(loadWorkerEnv({ ...relay, SMTP_PORT: "465" }).SMTP?.tls).toBe(
+      "implicit",
+    );
+    expect(loadWorkerEnv({ ...relay, SMTP_TLS: "" }).SMTP?.tls).toBe(
+      "starttls",
+    );
+  });
+
+  it("accepts an explicit SMTP_TLS=none opt-out for a local relay", () => {
+    const env = loadWorkerEnv({
+      ...PROD,
+      SMTP_HOST: "postfix",
+      SMTP_PORT: "25",
+      SMTP_TLS: "none",
+    });
+    expect(env.SMTP?.tls).toBe("none");
+  });
+
+  it("rejects an unknown SMTP_TLS value, naming the variable only", () => {
+    let message = "";
+    try {
+      loadWorkerEnv({ NODE_ENV: "development", SMTP_TLS: "maybe-tls" });
+    } catch (err) {
+      message = String(err);
+    }
+    expect(message).toContain(
+      "SMTP_TLS must be one of starttls, implicit, none",
+    );
+    expect(message).not.toContain("maybe-tls");
   });
 
   it("requires a real TIME_CHAIN_KEY in production", () => {

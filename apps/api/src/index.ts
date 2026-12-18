@@ -77,7 +77,13 @@ async function bootstrap() {
     user: env.SMTP_USER,
     pass: env.SMTP_PASS,
     from: env.SMTP_FROM,
+    tls: env.SMTP_TLS,
   });
+  if (env.SMTP_TLS === "none" && env.NODE_ENV === "production") {
+    logger.warn({
+      msg: "SMTP_TLS=none: mail and SMTP credentials can travel unencrypted; use it only for a relay on this host or a private network",
+    });
+  }
 
   // 3. Resolve the edition offline (LIC-001/002); Community without a key.
   const edition = await loadEdition({
