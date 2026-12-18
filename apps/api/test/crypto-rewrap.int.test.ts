@@ -193,7 +193,11 @@ describe("crypto rewrap command (EMP-004)", () => {
 
   it("--dry-run decrypts and counts but writes nothing", async () => {
     const before = await snapshot();
-    const result = await runCryptoRewrap(owner, { dryRun: true, logger });
+    const result = await runCryptoRewrap(owner, {
+      dryRun: true,
+      logger,
+      storage: null,
+    });
     expect(result.failed).toBe(0);
     expect(result.counts["employees.national_id_encrypted"]).toMatchObject({
       rewrapped: 2,
@@ -220,7 +224,11 @@ describe("crypto rewrap command (EMP-004)", () => {
 
   it("leaves every value as version 2 under the active key, readable by the API", async () => {
     const before = await snapshot();
-    const result = await runCryptoRewrap(owner, { dryRun: false, logger });
+    const result = await runCryptoRewrap(owner, {
+      dryRun: false,
+      logger,
+      storage: null,
+    });
     expect(result.failed).toBe(0);
     const after = await snapshot();
 
@@ -278,7 +286,11 @@ describe("crypto rewrap command (EMP-004)", () => {
 
   it("is idempotent: a second run rewrites nothing", async () => {
     const before = await snapshot();
-    const result = await runCryptoRewrap(owner, { dryRun: false, logger });
+    const result = await runCryptoRewrap(owner, {
+      dryRun: false,
+      logger,
+      storage: null,
+    });
     expect(
       Object.values(result.counts).reduce((n, c) => n + c.rewrapped, 0),
     ).toBe(0);

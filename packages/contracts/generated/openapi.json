@@ -7,7 +7,8 @@
   },
   "servers": [
     {
-      "url": "http://localhost:3001"
+      "url": "/",
+      "description": "The LibreHR instance serving this document"
     }
   ],
   "components": {
@@ -5647,11 +5648,88 @@
             "type": "object",
             "additionalProperties": {}
           },
+          "account": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "accessTokens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "ssoIdentities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
           "leaveSummary": {
             "type": "object",
             "additionalProperties": {}
           },
+          "leavePolicyAssignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
           "timeRecords": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "timeCorrections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "timeBankRecords": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "timesheetClosures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "shiftAssignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "shiftSwaps": {
             "type": "array",
             "items": {
               "type": "object",
@@ -5665,7 +5743,70 @@
               "additionalProperties": {}
             }
           },
+          "documentAcknowledgements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
           "memberships": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "leadRoles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "approvalDelegations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "employmentPeriods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "customFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "emergencyContacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "checklistTasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "auditEntries": {
             "type": "array",
             "items": {
               "type": "object",
@@ -5676,10 +5817,30 @@
         "required": [
           "exportedAt",
           "employee",
+          "account",
+          "accessTokens",
+          "ssoIdentities",
+          "invitations",
           "leaveSummary",
+          "leavePolicyAssignments",
           "timeRecords",
+          "timeCorrections",
+          "timeBankRecords",
+          "timesheetClosures",
+          "schedules",
+          "shiftAssignments",
+          "shiftSwaps",
           "documents",
-          "memberships"
+          "documentAcknowledgements",
+          "memberships",
+          "leadRoles",
+          "approvalDelegations",
+          "employmentPeriods",
+          "customFields",
+          "emergencyContacts",
+          "notifications",
+          "checklistTasks",
+          "auditEntries"
         ]
       },
       "ReportsSummaryResponse": {
@@ -27751,11 +27912,88 @@
                       "type": "object",
                       "additionalProperties": {}
                     },
+                    "account": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "accessTokens": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "ssoIdentities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "invitations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
                     "leaveSummary": {
                       "type": "object",
                       "additionalProperties": {}
                     },
+                    "leavePolicyAssignments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
                     "timeRecords": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "timeCorrections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "timeBankRecords": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "timesheetClosures": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "shiftAssignments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "shiftSwaps": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -27769,7 +28007,70 @@
                         "additionalProperties": {}
                       }
                     },
+                    "documentAcknowledgements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
                     "memberships": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "leadRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "approvalDelegations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "employmentPeriods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "customFields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "emergencyContacts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "notifications": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "checklistTasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "auditEntries": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -27780,10 +28081,30 @@
                   "required": [
                     "exportedAt",
                     "employee",
+                    "account",
+                    "accessTokens",
+                    "ssoIdentities",
+                    "invitations",
                     "leaveSummary",
+                    "leavePolicyAssignments",
                     "timeRecords",
+                    "timeCorrections",
+                    "timeBankRecords",
+                    "timesheetClosures",
+                    "schedules",
+                    "shiftAssignments",
+                    "shiftSwaps",
                     "documents",
-                    "memberships"
+                    "documentAcknowledgements",
+                    "memberships",
+                    "leadRoles",
+                    "approvalDelegations",
+                    "employmentPeriods",
+                    "customFields",
+                    "emergencyContacts",
+                    "notifications",
+                    "checklistTasks",
+                    "auditEntries"
                   ]
                 }
               }

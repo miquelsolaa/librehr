@@ -17,6 +17,13 @@ concurrency:
 permissions:
   contents: read
 
+# No build telemetry: Next.js and Turborepo would otherwise report anonymous
+# usage to their vendors from CI (PRD: no telemetry by default).
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+
 jobs:
   commits:
     # DCO sign-off and Conventional Commits are also enforced by local husky

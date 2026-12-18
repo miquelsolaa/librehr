@@ -93,8 +93,11 @@ Until document purging is enabled (issue #191, gated on counsel):
 - Documents deleted by users are soft-deleted (DOC-001): rows, versions and
   stored files are kept and hidden from the app, but never purged. This
   includes payslips and other sensitive documents.
-- Soft-deleted documents still held are included in data-subject access
-  exports (ADM-004), because GDPR art. 15 covers all data held.
+- Soft-deleted documents still held, with every stored version, are included
+  in data-subject access exports (ADM-004), because GDPR art. 15 covers all
+  data held. The export is JSON metadata; files are downloaded separately.
+  Which tables it covers, and why some columns are left out, is recorded in
+  `packages/db/src/repositories/dsr-coverage.ts`.
 
 The only deletion that runs without these switches is instance-wide:
 `retention.sweep-global` deletes password reset links

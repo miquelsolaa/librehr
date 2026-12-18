@@ -477,67 +477,35 @@ backup (values entered since the upgrade are then lost).
 
 ## Re-encrypting stored secrets (`crypto-rewrap`)
 
-A new operator command rewrites every stored national id, IBAN, SSO client
+An operator command rewrites every stored national id, IBAN, SSO client
 secret and two-factor secret as a version 2 envelope under the active key
-(webhook signing secrets are sealed with `WEBHOOK_SECRET_KEY` instead):
-values written by earlier releases (version 1), values under a rotated-out key
-and legacy plaintext SSO client secrets and two-factor secrets. Run it once
-after upgrading, and after every key rotation, from the API container:
+(webhook signing secrets are sealed with `WEBHOOK_SECRET_KEY` instead), and
+re-encrypts every stored document file under the active key. Run it after
+every key rotation, from the API container:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts --dry-run
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts
 ```
 
-It connects with `DATABASE_MIGRATION_URL`, is safe to run while the API
-serves traffic and to run again, and logs counts and row ids only. See
+It connects with `DATABASE_MIGRATION_URL` and the API's document storage, is
+safe to run while the API serves traffic and to run again, and logs counts and
+row ids only. See
 [Rotating the encryption key](self-hosting.md#rotating-the-encryption-key) for
-what it does and what a failure means. A later release removes the API's
-fallback that still reads plaintext SSO client secrets, so run it before
-that release.
+what it does, what a failure means and when a previous key may be removed.
 
 ## Encryption keys must be 32 bytes in production (`ENVELOPE_MASTER_KEY`)
 
-The API now refuses to start, in every environment, unless
-`ENVELOPE_MASTER_KEY` and every key in `ENVELOPE_PREVIOUS_KEYS` is base64 of
-exactly 32 bytes, the shape `openssl rand -base64 32` gives and the documented
-setup always asked for. Builds from `main` before this release accepted any
-value of 32 or more characters and silently stretched it with SHA-256. That
-fallback is gone, and so is the `ENVELOPE_LEGACY_DERIVED_KEY` switch that kept
-it working in production: this release ignores the variable, and it refuses a
-passphrase in `ENVELOPE_PREVIOUS_KEYS` too. The error names the variable, never
-its value.
+`ENVELOPE_MASTER_KEY` and every key in `ENVELOPE_PREVIOUS_KEYS` must be base64
+of exactly 32 bytes, the shape `openssl rand -base64 32` gives. The API
+refuses to start otherwise, in every environment; a passphrase is never
+stretched into a key, and the error names the variable, never its value.
+Development builds from `main` before 1.0 accepted a passphrase: a development
+database encrypted under one must be reset (`pnpm db:reset`). No released
+version accepted passphrase keys, so there is nothing to migrate.
 
-If the API refuses your key, the values stored so far are encrypted under the
-stretched key and this release cannot read them. Do not set a fresh key to get
-the API up: national ids, IBANs, SSO client secrets and two-factor secrets
-would stay unreadable. Move to a strict key first, **on the
-version you run now** (if you already upgraded, go back to the images you ran
-before, with the same `.env`):
-
-1. If that version needed `ENVELOPE_LEGACY_DERIVED_KEY=true` to start, keep it
-   set for these steps.
-2. Rotate to a new key: put the old value in `ENVELOPE_PREVIOUS_KEYS` (for
-   example `v1:<old key>`; that version still accepts a passphrase there), set
-   a new `ENVELOPE_MASTER_KEY` from `openssl rand -base64 32` and
-   `ENVELOPE_KEY_ID=v2`, and restart. See
-   [Rotating the encryption key](self-hosting.md#rotating-the-encryption-key).
-3. Run the `crypto-rewrap` command on that version until it reports no
-   failures (see
-   [Re-encrypting stored secrets](#re-encrypting-stored-secrets-crypto-rewrap)).
-4. Only then upgrade, with the old passphrase removed from
-   `ENVELOPE_PREVIOUS_KEYS` and `ENVELOPE_LEGACY_DERIVED_KEY` removed from
-   `.env`.
-
-`crypto-rewrap` rewrites database fields only. Uploaded document files stay
-sealed under the key that was active when they were uploaded, and this release
-cannot open files sealed under a passphrase key. If documents were uploaded
-while your passphrase key was active, do not upgrade yet: stay on your current
-version and open an issue, so the files are not left unreadable.
-
-`ENVELOPE_KEY_ID` is now used: new values record it. Values written before
-this release all say `v1`; the API still decrypts them with whichever
-configured key matches.
+`ENVELOPE_KEY_ID` names the active key and is recorded in every new value and
+document file, which is what lets a rotation keep older ones readable.
 
 ## Worker database role `librehr_worker` (migration 0051)
 

@@ -6,7 +6,6 @@ import {
 } from "./employee.repository.js";
 import { LeaveRepository } from "./leave.repository.js";
 import { TimeRepository } from "./time.repository.js";
-import { DocumentRepository } from "./document.repository.js";
 import { EmployeeMembershipRepository } from "./employee-membership.repository.js";
 import { NotificationRepository } from "./notification.repository.js";
 import { TimeCorrectionRepository } from "./time-correction.repository.js";
@@ -14,6 +13,7 @@ import { EmploymentHistoryRepository } from "./employment-history.repository.js"
 import { CustomFieldRepository } from "./custom-field.repository.js";
 import { EmergencyContactRepository } from "./emergency-contact.repository.js";
 import { AuditRepository } from "./audit.repository.js";
+import { readDsrSections, type DsrSectionsDump } from "./dsr-work-sections.js";
 import type {
   DataSubjectAuditEntry,
   DataSubjectChecklistTask,
@@ -25,7 +25,12 @@ import type {
 } from "./dsr-subject-types.js";
 export * from "./dsr-subject-types.js";
 
-export interface DataSubjectExportDump {
+/**
+ * ADM-004 export. Every table column that holds data about a person is
+ * classified as exported here or deliberately left out in dsr-coverage.ts
+ * (checked by dsr-coverage.int.test.ts).
+ */
+export interface DataSubjectExportDump extends DsrSectionsDump {
   exportedAt: string;
   employee: DataSubjectEmployee;
   leaveSummary: {
@@ -34,7 +39,6 @@ export interface DataSubjectExportDump {
     requests: unknown[];
   };
   timeRecords: unknown[];
-  documents: unknown[];
   /** ORG-007: secondary memberships, current and past. */
   memberships: DataSubjectMembership[];
   /** In-app notifications addressed to the person's user account. */
@@ -123,7 +127,6 @@ export class DsrRepository {
   private empRepo = new EmployeeRepository();
   private leaveRepo = new LeaveRepository();
   private timeRepo = new TimeRepository();
-  private docRepo = new DocumentRepository();
   private membershipRepo = new EmployeeMembershipRepository();
   private notificationRepo = new NotificationRepository();
   private timeCorrectionRepo = new TimeCorrectionRepository();
@@ -190,7 +193,7 @@ export class DsrRepository {
       ledgerEntries,
       leaveRequests,
       timeEvents,
-      documents,
+      sections,
       memberships,
       notifications,
       checklistTasks,
@@ -204,9 +207,11 @@ export class DsrRepository {
       this.leaveRepo.getLedgerEntries(tx, employeeId),
       this.leaveRepo.getLeaveRequests(tx, { employeeId }),
       this.timeRepo.getEventsForEmployee(tx, employeeId),
-      // Soft-deleted documents are still held until purged, so they are
-      // part of what the subject is entitled to see (marked by deletedAt).
-      this.docRepo.list(tx, { employeeId, includeDeleted: true }),
+      readDsrSections(tx, {
+        employeeId,
+        userId: employee.userId,
+        emails: employee.email ? [employee.email] : [],
+      }),
       this.membershipRepo.listForEmployee(tx, employeeId),
       employee.userId
         ? this.notificationRepo.listAllForUser(tx, employee.userId)
@@ -231,7 +236,7 @@ export class DsrRepository {
         requests: leaveRequests,
       },
       timeRecords: timeEvents,
-      documents,
+      ...sections,
       memberships: memberships.map((m) => ({
         id: m.id,
         targetType: m.targetType,

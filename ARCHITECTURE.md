@@ -58,7 +58,7 @@ Only Postgres is stateful besides object storage. No Redis, no message broker, n
 
 ### 3.3 apps/worker (pg-boss)
 
-Registered queues include `email.send`, `leave.accrue`, `time.close-day`, `retention.enforce`, `retention.sweep-global`, `audit.verify-chain`, `scheduler.tick`, `time.export`, `time.export.dispatch`, and `time.export.cleanup`. The scheduler and singleton keys are described in `docs/guides/job-scheduler.md`; handlers must be safe to retry. Document malware scanning happens before storage in the API when configured, not in a `documents.scan` worker queue.
+Registered queues include `email.send`, `leave.accrue`, `time.close-day`, `retention.enforce`, `retention.sweep-global`, `audit.verify-chain`, `scheduler.tick`, `time.export`, `time.export.dispatch`, `time.export.cleanup`, `notice.email.dispatch` (outbox of notice emails, migration 0077) and `webhook.dispatch` (outbox of webhook deliveries, migration 0079). The scheduler and singleton keys are described in `docs/guides/job-scheduler.md`; handlers must be safe to retry. Document malware scanning happens before storage in the API when configured, not in a `documents.scan` worker queue.
 
 ### 3.4 packages/core (domain)
 

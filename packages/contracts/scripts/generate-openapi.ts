@@ -3774,12 +3774,21 @@ registry.registerPath({
   },
 });
 
+// The API version is the product version, which `pnpm release:prepare` sets
+// in every package.json; reading it here keeps the document in step.
+const contractsPackage: unknown = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf-8"),
+);
+const apiVersion = z
+  .object({ version: z.string().min(1) })
+  .parse(contractsPackage).version;
+
 const generator = new OpenApiGeneratorV31(registry.definitions);
 const openApiDoc = generator.generateDocument({
   openapi: "3.1.0",
   info: {
     title: "LibreHR REST API",
-    version: "0.1.0",
+    version: apiVersion,
     description:
       "LibreHR REST API contracts generated from Zod schemas. When an organization requires " +
       "two-factor authentication (AUTH-003), every authenticated route except GET /v1/me, " +
@@ -3787,7 +3796,11 @@ const openApiDoc = generator.generateDocument({
       "for an account without TOTP; a personal access token of such an account is refused " +
       "on every route.",
   },
-  servers: [{ url: "http://localhost:3001" }],
+  // Relative: each self-hosted instance serves this document from its own
+  // origin, so there is no fixed server address to advertise.
+  servers: [
+    { url: "/", description: "The LibreHR instance serving this document" },
+  ],
 });
 
 const generatedDir = path.resolve(__dirname, "../generated");
