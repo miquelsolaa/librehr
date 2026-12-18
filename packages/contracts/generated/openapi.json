@@ -7,7 +7,8 @@
   },
   "servers": [
     {
-      "url": "http://localhost:3001"
+      "url": "/",
+      "description": "The LibreHR instance serving this document"
     }
   ],
   "components": {

@@ -7,7 +7,9 @@ certification, or release approval.
 
 ## Release and verification
 
-- The repository version is `0.1.0`; there is no tagged v1.0 release candidate.
+- The repository version is `0.1.0` until `pnpm release:prepare` sets the
+  release version. v1.0 is in release-candidate hardening (December 2026) and
+  is not tagged yet.
 - At `37f3ca9`, `pnpm verify` passed locally on the same source tree. GitHub CI
   on that commit passed the Community build without `ee/`, the production
   Compose smoke test, real-API E2E, and verification including Playwright.

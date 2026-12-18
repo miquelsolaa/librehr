@@ -75,9 +75,11 @@ export function createApp(deps: AppDependencies) {
     } catch {
       // Fallback if path resolution varies in test environment
     }
+    // Stub when the generated document is missing; a hard-coded version
+    // here would go stale at the next release.
     return c.json({
       openapi: "3.1.0",
-      info: { title: "LibreHR API", version: "0.1.0" },
+      info: { title: "LibreHR API", version: "unknown" },
     });
   });
 
