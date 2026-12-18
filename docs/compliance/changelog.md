@@ -4,6 +4,12 @@ Historical entries record what was understood at the time and are not legal sign
 
 All legal and regulatory revisions affecting LibreHR are tracked here.
 
+## [2026-12-18] - ROPA and DPIA templates match LibreHR 1.0
+
+- **Retention stated as it is:** the templates no longer claim automated deletion after 4-5 years. They say that every retention category except the audit log is report only, that time records are kept at least 4 years and never purged in 1.0, and give the default reporting periods (pending counsel) and the short-lived data that is purged automatically.
+- **Security measures corrected:** WebAuthn (never implemented) is replaced by TOTP two-factor authentication; salary tier is removed from the data categories; the pre-filled "deemed compliant" conclusion and risk ratings are replaced by fields for the controller.
+- **Missing processing added:** documents and payslips, shift planning, kiosk clocking, accounts and audit logs, notifications and webhook receivers (listed as recipients), and emergency contacts as data subjects.
+
 ## [2026-12-18] - Complete data-subject access export (`ADM-004`, GDPR art. 15)
 
 - **Every personal-data table is exported:** `GET /v1/employees/:id/dsr-export` now also returns the login account and role, personal access tokens (names, scopes and dates), SSO identities, invitations, leave policy assignments, schedules, shift assignments and swaps, time bank records, monthly timesheet closures, approval delegations, departments and groups the person leads, and document acknowledgements. Documents list every stored version, not only the latest, and no longer carry storage keys or uploader ids.
