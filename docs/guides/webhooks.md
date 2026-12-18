@@ -25,16 +25,16 @@ Every request body is JSON:
   retries.
 - `data` carries identifiers and a few coarse facts only:
 
-| Event                 | Sent when                                                                                                                    | `data`                                                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `employee.created`    | An employee record is created: by HR, by a CSV import (one per row), or when an invitation that creates a record is accepted | `employeeId`                                                                                                                           |
-| `employee.updated`    | An employee record is edited by HR, or by the employee through self-service                                                  | `employeeId`                                                                                                                           |
-| `employee.terminated` | HR terminates an employee                                                                                                    | `employeeId`, `terminationDate` (last day, `YYYY-MM-DD`; may be in the future)                                                         |
-| `leave.requested`     | A leave request is submitted                                                                                                 | `leaveRequestId`, `employeeId`                                                                                                         |
-| `leave.approved`      | A leave request is approved                                                                                                  | `leaveRequestId`, `employeeId`                                                                                                         |
-| `leave.rejected`      | A leave request is rejected                                                                                                  | `leaveRequestId`, `employeeId`                                                                                                         |
-| `time.clocked`        | A time event is recorded: web punch, kiosk punch, or an approved correction                                                  | `timeEventId`, `employeeId`, `eventType`, `occurredAt` (ISO instant), `source` (`web`, `kiosk`, `manual`), `correctsEventId` (or null) |
-| `document.uploaded`   | A document is uploaded, stored from a template, uploaded as a bulk payslip, or gets a new version                            | `documentId`, `employeeId` (null for company, department or location documents), `version`                                             |
+| Event                 | Sent when                                                                                                                                                                          | `data`                                                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `employee.created`    | An employee record is created: by HR, by a CSV import (one per row), or when an invitation that creates a record is accepted                                                       | `employeeId`                                                                                                                           |
+| `employee.updated`    | An employee record is edited by HR or through self-service, or HR adds an employment period, adds, edits or ends a department or group membership, or sets or clears a kiosk badge | `employeeId`                                                                                                                           |
+| `employee.terminated` | HR terminates an employee                                                                                                                                                          | `employeeId`, `terminationDate` (last day, `YYYY-MM-DD`; may be in the future)                                                         |
+| `leave.requested`     | A leave request is submitted                                                                                                                                                       | `leaveRequestId`, `employeeId`                                                                                                         |
+| `leave.approved`      | A leave request is approved                                                                                                                                                        | `leaveRequestId`, `employeeId`                                                                                                         |
+| `leave.rejected`      | A leave request is rejected                                                                                                                                                        | `leaveRequestId`, `employeeId`                                                                                                         |
+| `time.clocked`        | A time event is recorded: web punch, kiosk punch, or an approved correction                                                                                                        | `timeEventId`, `employeeId`, `eventType`, `occurredAt` (ISO instant), `source` (`web`, `kiosk`, `manual`), `correctsEventId` (or null) |
+| `document.uploaded`   | A document is uploaded, stored from a template, uploaded as a bulk payslip, or gets a new version                                                                                  | `documentId`, `employeeId` (null for company, department or location documents), `version`                                             |
 
 Payloads never contain names, email addresses or other contact data, national ids, bank details,
 leave types, absence or termination reasons, notes or comments, document titles, filenames or
@@ -90,7 +90,11 @@ function verify(rawBody, header, secret, toleranceSeconds = 300) {
 
 ## Delivery, retries and failures
 
-The worker checks for due deliveries every minute and sends them from the worker container.
+The worker checks for due deliveries every minute and sends them from the worker container. A
+sweep keeps going, a few requests at a time, until nothing is due or about 50 seconds have passed;
+whatever is left goes out in the next sweep. Organizations take turns, and one webhook gets at
+most 20 tries per sweep, so a slow or dead endpoint with a long backlog does not hold back the
+other endpoints or organizations.
 
 - **Success** is any `2xx` answer within 5 seconds. The response body is ignored.
 - **Failures** are any other status, a redirect (never followed), a timeout, a connection or TLS
@@ -101,13 +105,21 @@ The worker checks for due deliveries every minute and sends them from the worker
   recorded, the delivery is sent again with the same `id`. Deduplicate on it.
 - **Ordering** is not guaranteed, especially across retries. Use `timestamp` and, if needed, read
   the current state through the API.
+- **Unreadable signing secret.** If the worker cannot open a webhook's signing secret (its
+  `WEBHOOK_SECRET_KEY` differs from the API's, or the key was replaced), nothing is sent and no
+  try is used: the delivery waits 5 minutes and is looked at again, as long as the problem lasts.
+  The worker logs one warning per sweep (`webhook signing secrets could not be opened`) with the
+  webhook ids and the number of deliveries postponed. Give the worker the API's key, or rotate
+  the webhook's secret.
+- **Malformed rows.** A stored delivery the worker cannot read is marked failed (and logged with
+  its id) instead of being retried, so it cannot block the deliveries behind it.
 - **Last delivery** on the webhook card shows the HTTP status of the most recent try, real or
   test ping (`0` when no HTTP answer was received).
 
 Each failed try is logged by the worker as a JSON warning (`webhook delivery failed; will retry`
 or `webhook delivery failed permanently`) with the delivery id, webhook id, organization id,
-event, attempt number, status code and a reason (`http_status`, `redirect`, `unreachable`,
-`target_not_allowed` or `secret_unreadable`). The URL, payload and response are never logged.
+event, attempt number, status code and a reason (`http_status`, `redirect`, `timeout`,
+`unreachable` or `target_not_allowed`). The URL, payload and response are never logged.
 
 ## Outbound guard
 
@@ -120,11 +132,22 @@ addresses, TLS certificates are always verified, and redirects are never followe
 
 ## Operator settings
 
-| Setting                                                            | Where       | Purpose                                                                                                                                                                                            |
-| ------------------------------------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ENVELOPE_MASTER_KEY`, `ENVELOPE_KEY_ID`, `ENVELOPE_PREVIOUS_KEYS` | api, worker | The worker opens each webhook's encrypted signing secret with the same keys as the API. In production, without them the worker logs a warning at start and every try fails as `secret_unreadable`. |
-| `WEBHOOK_DELIVERY_RETENTION_DAYS`                                  | worker      | Finished deliveries (delivered, failed, dropped) are kept this many days as a delivery log, then removed. Default 7, range 1-90.                                                                   |
-| `WEBHOOKS_ALLOW_PRIVATE`                                           | api, worker | Development only, refused in production: allows `http://` and private addresses.                                                                                                                   |
+| Setting                                         | Where       | Purpose                                                                                                                                                                                                                         |
+| ----------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_SECRET_KEY`, `WEBHOOK_SECRET_KEY_FILE` | api, worker | Seals webhook signing secrets, and nothing else. Same value in both (base64 of 32 bytes, `openssl rand -base64 32`; the file wins). Production refuses to start without it; the API also refuses `ENVELOPE_MASTER_KEY`'s value. |
+| `WEBHOOK_DELIVERY_RETENTION_DAYS`               | worker      | Finished deliveries (delivered, failed, dropped) are kept this many days as a delivery log, then removed. Default 7, range 1-90.                                                                                                |
+| `WEBHOOKS_ALLOW_PRIVATE`                        | api, worker | Development only, refused in production: allows `http://` and private addresses.                                                                                                                                                |
+
+The worker must open each signing secret to sign deliveries. Because the secrets are sealed with
+their own key, the worker never holds `ENVELOPE_MASTER_KEY` and cannot decrypt national ids,
+IBANs, SSO client secrets or two-factor secrets. Do not give it any `ENVELOPE_*` variable.
+
+`WEBHOOK_SECRET_KEY` is not rotated with `ENVELOPE_MASTER_KEY` and has no previous-key list.
+If it is lost or must be replaced, set the new key on the API and the worker, then rotate the
+signing secret of each webhook (`PATCH /v1/webhooks/:id` with `rotateSecret: true`, as an
+admin, or delete and recreate the webhook in Settings) and give the new secrets to your
+receivers. Until a webhook's secret is rotated, its deliveries wait (see above); editing,
+disabling and deleting it keep working.
 
 Pending and logged deliveries live in the `webhook_delivery_outbox` table (migration 0079), with
 row-level security per organization. They hold the event payload described above and no other

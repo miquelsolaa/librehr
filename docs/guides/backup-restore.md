@@ -54,8 +54,8 @@ verifies the time-record chain (TIM-002). Without them a backup is
 unreadable or unverifiable; stored **with** it, they hand the
 special-category data to whoever gets the backup. So:
 
-- Keep a copy of `.env` (at least these two keys and the database role
-  passwords) in a password manager or secrets vault, **separate** from the
+- Keep a copy of `.env` (at least these two keys, `WEBHOOK_SECRET_KEY` and
+  the database role passwords) in a password manager or secrets vault, **separate** from the
   backups and off the LibreHR host.
 - Never store `.env` next to the backup archives.
 - `restore.sh` refuses to restore when the keys configured for the `api`
@@ -115,7 +115,9 @@ a backup on the same disk does not survive losing that disk.
 > is lost. Back up the current state first if it may be needed.
 
 1. Make sure `.env` has the **same** `ENVELOPE_MASTER_KEY` and
-   `TIME_CHAIN_KEY` as when the backup was taken. On a new host, also bring
+   `TIME_CHAIN_KEY` as when the backup was taken (and the same
+   `WEBHOOK_SECRET_KEY`, or every webhook's secret must be rotated; it is not
+   fingerprinted or checked). On a new host, also bring
    back the database role passwords, and start Postgres first:
 
    ```bash
