@@ -18,6 +18,7 @@ import {
   FolderKanban,
   Archive,
   ScrollText,
+  Timer,
 } from "lucide-react";
 import { Badge } from "@librehr/ui";
 
@@ -37,6 +38,7 @@ export default function SettingsPage() {
   const tAuditExport = useTranslations("auditExport");
 
   const tRetention = useTranslations("retention");
+  const tWorkingTime = useTranslations("workingTimePolicy");
 
   const settingsCards = [
     {
@@ -44,6 +46,12 @@ export default function SettingsPage() {
       description: tSchedule("linkDescription"),
       href: `/${locale}/settings/time`,
       icon: <Clock className="h-5 w-5 text-primary" />,
+    },
+    {
+      title: tWorkingTime("title"),
+      description: tWorkingTime("linkDescription"),
+      href: `/${locale}/settings/working-time`,
+      icon: <Timer className="h-5 w-5 text-primary" />,
     },
     {
       title: tPolicies("title"),

@@ -384,6 +384,40 @@
     "periodClosed": "Aquesta data cau en un mes ja tancat per a aquesta persona. Reobre el mes o tria una data posterior.",
     "savedReplacing": "Horari assignat. L'horari anterior ara acaba el {date}."
   },
+  "workingTimePolicy": {
+    "title": "Límits de jornada",
+    "linkDescription": "Configura el descans i les hores màximes que comproven els avisos del quadrant.",
+    "description": "Els límits que comproven els avisos del quadrant (TIM-005). Parteixen dels valors legals espanyols; ajusta'ls al teu conveni col·lectiu.",
+    "limits": "Límits",
+    "warningsOnly": "Aquests límits només generen avisos. No es bloqueja res: el quadrant es desa encara que superi un límit.",
+    "fields": {
+      "minimumDailyRestHours": "Descans mínim entre jornades (hores)",
+      "maximumDailyHours": "Màxim d'hores ordinàries al dia",
+      "maximumWeeklyHours": "Màxim d'hores a la setmana"
+    },
+    "hint": "Valor legal {statutory} h. Entre {min} i {max} h, en trams de 0,25.",
+    "averaging": "Com es mesura el màxim setmanal",
+    "averagingModes": {
+      "iso_week": "Cada setmana",
+      "annual": "Mitjana anual"
+    },
+    "averagingHints": {
+      "iso_week": "Cada setmana de dilluns a diumenge es compara amb el màxim. És l'opció més estricta: una sola setmana llarga genera un avís.",
+      "annual": "Les hores del quadrant de cada any natural es comparen amb el màxim setmanal multiplicat per les setmanes d'aquell any, com permet l'art. 34.1 de l'Estatut dels Treballadors. No es descompten festius ni vacances."
+    },
+    "restNote": "L'horari de treball d'una persona pot fixar el seu propi descans mínim, que preval sobre aquest valor.",
+    "save": "Desa els límits",
+    "saving": "S'està desant…",
+    "saved": "S'han desat els límits de jornada.",
+    "useDefaults": "Utilitza els valors legals",
+    "invalid": "Introdueix cada valor dins del seu interval, en trams de 0,25 hores.",
+    "dailyOverWeekly": "El màxim diari no pot superar el màxim setmanal.",
+    "saveError": "No s'han pogut desar els límits. Torna-ho a provar.",
+    "loading": "S'estan carregant els límits de jornada…",
+    "loadError": "No s'han pogut carregar els límits de jornada.",
+    "forbidden": "Només les persones administradores poden veure els límits de jornada.",
+    "retry": "Torna-ho a provar"
+  },
   "retention": {
     "title": "Conservació de dades",
     "description": "Configura els terminis de conservació i consulta l'últim informe.",
@@ -1163,6 +1197,7 @@
     "rosterWarningRest": "{name}: el torn del {date} comença {rest} després que acabi l'anterior (cal un descans de {required}).",
     "rosterWarningDaily": "{name}: el torn del {date} té {worked} de feina (màxim {limit}).",
     "rosterWarningWeekly": "{name}: la setmana que comença el {date} té {worked} de feina (màxim {limit}).",
+    "rosterWarningAnnual": "{name}: l'any que comença el {date} té {worked} de feina (màxim anual {limit}).",
     "rosterWarningsMore": "{count, plural, one {No es mostra # avís més.} other {No es mostren # avisos més.}}",
     "rosterWarningsDismiss": "Descarta els avisos",
     "rosterWarningUnknownEmployee": "Una persona"
