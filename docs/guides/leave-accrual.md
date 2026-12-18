@@ -390,8 +390,8 @@ The audit entry of the request records which source applied
   worker's scheduler enqueues it for each organization once a month has ended
   in its local time, with `runDate` set to the month's last day
   ([job scheduler](job-scheduler.md)). It is off by default because a first
-  run does not subtract manual `adjustment` entries; see
-  [upgrading](upgrading.md#job-scheduler-migration-0035). It catches up
+  run does not subtract manual `adjustment` entries (review opening balances
+  booked as adjustments first; see [job scheduler](job-scheduler.md)). It catches up
   the last 2 days only; a run missed for longer must be enqueued by hand.
   Carry-over and expiry run inside `leave.accrue`, so they are opt-in too.
 - **The year is closed once, by the January run.** If that run is missed
