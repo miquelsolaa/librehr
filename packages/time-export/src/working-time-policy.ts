@@ -1,5 +1,6 @@
 // TIM-005: the organization's working-time policy, read by every check that
-// warns about rest or maximum hours (roster changes, timesheet).
+// warns about rest or maximum hours (roster changes, timesheet, month close,
+// TIM-006 export). Here, not in apps/api, so the worker reads it the same way.
 import {
   STATUTORY_WORKING_TIME_POLICY,
   type WorkingTimePolicy,

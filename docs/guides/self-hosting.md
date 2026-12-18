@@ -90,6 +90,27 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    | `STORAGE_LOCAL_DIR`          | no                   | Directory for uploaded document files. The compose file sets `/data/storage`, the `librehr_storage` volume; back it up                                                                                                                                     |
    | `LOG_LEVEL`                  | no                   | pino log level of the API and worker (default `info`). Not passed by the bundled compose file: add it to the `api` and `worker` environment to change it                                                                                                   |
 
+   **Mail relay without TLS.** In production the API and the worker require
+   STARTTLS on every SMTP port but 465 (implicit TLS there). The stack still
+   starts with a relay that offers no TLS, but every invitation, verification,
+   password reset and notice email then fails (`ETLS` or a STARTTLS error in
+   the logs). If your relay offers no TLS and runs on the same host or a
+   private network, such as a local Postfix container or a Mailpit you run
+   to catch mail while trying LibreHR out, say so explicitly:
+
+   ```bash
+   SMTP_HOST=mailpit     # the relay's name on the compose network, not localhost
+   SMTP_PORT=1025
+   SMTP_TLS=none         # plaintext only for a relay on this host or a private network
+   ```
+
+   The production compose file bundles no relay (Mailpit is only in
+   `docker-compose.dev.yml`): add the service yourself, for example in an
+   override file passed with a second `-f`, so it joins the stack's network.
+   Inside a container `localhost` is the container itself.
+   Never set `SMTP_TLS=none` for a relay reached over the internet; see
+   [Outbound mail](#outbound-mail-smtp).
+
    In production the API also refuses a `DATABASE_URL` that connects as
    `librehr_owner`, as the migration role, or as the bootstrap superuser
    (`postgres` or `POSTGRES_USER`): requests must run as `librehr_app`.
@@ -561,7 +582,10 @@ transport rules:
 - **`SMTP_TLS=none`**: STARTTLS only when offered, otherwise plaintext. This is
   the development default (Mailpit offers no TLS). In production, set it only
   for a relay on the same host or a private network, such as a local Postfix
-  container; the API and worker log a warning at start when it is set.
+  container or a Mailpit you run to catch mail; the API and worker log a
+  warning at start when it is set. The CI stacks that start the production
+  compose file (`infra/scripts/ci/write-smoke-env.sh`) set it for the same
+  reason: no TLS relay runs there.
 
 TLS 1.2 or newer is required whenever TLS is used, and the relay's certificate
 is verified. A try gives up after 10 seconds without a connection or greeting,

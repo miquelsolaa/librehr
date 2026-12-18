@@ -13,6 +13,7 @@ import {
   type CollectedEmployee,
   type ExportSubject,
 } from "./collect-employee.js";
+import { loadWorkingTimePolicy } from "./working-time-policy.js";
 import { createZoneResolver, type ZoneResolver } from "./zone-resolver.js";
 
 const employeeRepo = new EmployeeRepository();
@@ -99,6 +100,8 @@ export async function buildOfficialExport(
     period.startDate,
     period.endDate,
   );
+  // TIM-005: rest required on days no schedule covers, the same for all.
+  const { minimumDailyRestHours } = await loadWorkingTimePolicy(tx);
   const employees: CollectedEmployee[] = [];
   for (const subject of subjects) {
     // Every subject was just read in this transaction: a missing entry is a
@@ -118,6 +121,7 @@ export async function buildOfficialExport(
         period,
         periods,
         request.timeChainKey,
+        minimumDailyRestHours,
       ),
     );
   }

@@ -78,7 +78,8 @@ export interface CollectedEmployee {
  * employed day), the corrected dates and the chain status. Days outside
  * `employmentPeriods` (null: unknown, employed every day) expect nothing
  * and need no schedule, so an employee with no employed day in the period
- * is exported with every day flagged, never as absent.
+ * is exported with every day flagged, never as absent. `restHours` is the
+ * working-time policy's minimum rest (TIM-005), read once per export.
  *
  * Cost per employee: one bounded events query (the period plus a day on each
  * side, and the corrections linked to those events), one query for the
@@ -92,6 +93,7 @@ export async function collectExportEmployee(
   period: { startDate: string; endDate: string },
   employmentPeriods: readonly EmploymentPeriod[] | null,
   timeChainKey: string,
+  restHours: number,
 ): Promise<CollectedEmployee> {
   const timeZone = await zones(subject.locationId);
   const chainStatus = await verifyEmployeeChain(tx, timeChainKey, subject.id);
@@ -104,6 +106,7 @@ export async function collectExportEmployee(
       endDate: period.endDate,
       timeZone,
       employmentPeriods,
+      defaultMinimumDailyRestHours: restHours,
     },
     zones,
   );

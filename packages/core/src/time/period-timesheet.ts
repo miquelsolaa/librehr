@@ -34,7 +34,10 @@ export interface ScheduleSpan {
   /** Last day (inclusive); null when open-ended. */
   effectiveTo: string | null;
   rules: readonly Pick<ScheduleRule, "dayOfWeek" | "expectedHours">[];
-  /** TIM-005 rest before a workday; omitted: the statutory 12 h. */
+  /**
+   * TIM-005 rest before a workday; omitted: the input's
+   * `defaultMinimumDailyRestHours`.
+   */
   minimumDailyRestHours?: number | undefined;
 }
 
@@ -93,6 +96,11 @@ export interface LocalPeriodTimesheetInput {
   daysOff?: ReadonlyMap<string, number> | undefined;
   /** Clock-outs that closed no session (`foldSessionsWithUnmatched`). */
   unmatchedClockOuts?: readonly string[] | undefined;
+  /**
+   * TIM-005 rest required before a workday no schedule covers: the
+   * organization's working-time policy. Omitted: the statutory 12 h.
+   */
+  defaultMinimumDailyRestHours?: number | undefined;
 }
 
 /**
@@ -107,8 +115,11 @@ export interface LocalPeriodTimesheetInput {
  * recorded on them still counts.
  *
  * Anomalies: a missing clock-out, a clock-out that closed no session, and a
- * workday that starts less than the schedule's minimum daily rest after the
- * previous one (TIM-005), measured in real time in `timeZone`.
+ * workday that starts less than the minimum daily rest after the previous
+ * one (TIM-005), measured in real time in `timeZone`. The rest required is
+ * the one of the schedule in force on the day (explicit assignment, else the
+ * organization default), else `defaultMinimumDailyRestHours`: the same
+ * precedence as the roster warnings.
  *
  * @example
  * buildLocalPeriodTimesheet({
@@ -197,7 +208,9 @@ function periodAnomalies(
   };
   const rest = findClockedRestWarnings(input.sessions, {
     timeZone: input.timeZone,
-    defaultRestHours: STATUTORY_WORKING_TIME_LIMITS.minimumDailyRestHours,
+    defaultRestHours:
+      input.defaultMinimumDailyRestHours ??
+      STATUTORY_WORKING_TIME_LIMITS.minimumDailyRestHours,
     restHoursOn: (date) =>
       resolveScheduleForDate(input.schedules, date)?.minimumDailyRestHours,
   });

@@ -1,7 +1,7 @@
 /**
  * Instance-wide time-tracking knobs (TIM-003, TIM-010) with named defaults,
  * overridable through `createApp({ timeTracking })`. Working-time limits
- * (TIM-005) are per organization: see lib/working-time-policy.ts.
+ * (TIM-005) are per organization: see packages/time-export/src/working-time-policy.ts.
  */
 export interface TimeTrackingConfig {
   /**
