@@ -45,8 +45,9 @@ export const documents = pgTable(
     index("documents_org_idx").on(table.organizationId),
     index("documents_employee_idx").on(table.employeeId),
     index("documents_category_idx").on(table.category),
-    index("documents_live_org_idx")
-      .on(table.organizationId)
+    // GET /documents pages (migration 0087).
+    index("documents_live_org_created_id_idx")
+      .on(table.organizationId, table.createdAt.desc(), table.id.desc())
       .where(sql`${table.deletedAt} IS NULL`),
   ],
 );

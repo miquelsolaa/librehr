@@ -149,6 +149,16 @@ export class DocumentRepository extends DocumentTemplateRepository {
             ${v.personalOf === "all"} OR d.employee_id = ANY(${ids(v.personalOf)}::uuid[])
         END`
       : tx``;
+    // Optional filters are left out of the statement rather than switched
+    // off with a bound flag: a cached generic plan then still sees
+    // `deleted_at IS NULL` and the page order, and pages through
+    // documents_live_org_created_id_idx (migration 0087) without a sort.
+    const companyWide =
+      filters.isCompanyWide === undefined
+        ? tx``
+        : filters.isCompanyWide
+          ? tx`AND d.employee_id IS NULL`
+          : tx`AND d.employee_id IS NOT NULL`;
     return tx<DocumentRow[]>`
       SELECT d.id, d.organization_id as "organizationId", d.employee_id as "employeeId",
              CONCAT(e.first_name, ' ', e.last_name) as "employeeName",
@@ -172,14 +182,10 @@ export class DocumentRepository extends DocumentTemplateRepository {
         LIMIT 1
       ) v ON true
       WHERE d.organization_id = ${tx.__tenantContext.organizationId}
-        AND (${filters.includeDeleted ?? false} = true OR d.deleted_at IS NULL)
-        AND (${filters.employeeId ?? null}::uuid IS NULL OR d.employee_id = ${filters.employeeId ?? null})
-        AND (${filters.category ?? null}::text IS NULL OR d.category = ${filters.category ?? null})
-        AND (
-          ${filters.isCompanyWide ?? null}::boolean IS NULL
-          OR (${filters.isCompanyWide ?? false} = true AND d.employee_id IS NULL)
-          OR (${filters.isCompanyWide ?? false} = false AND d.employee_id IS NOT NULL)
-        )
+        ${filters.includeDeleted ? tx`` : tx`AND d.deleted_at IS NULL`}
+        ${filters.employeeId ? tx`AND d.employee_id = ${filters.employeeId}` : tx``}
+        ${filters.category ? tx`AND d.category = ${filters.category}` : tx``}
+        ${companyWide}
         ${visible}
       -- id breaks ties: a bulk upload creates many rows with one created_at,
       -- and pages must neither repeat nor skip them.
