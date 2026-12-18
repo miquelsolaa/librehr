@@ -23,6 +23,8 @@ export function AddHolidayForm({
   const [newName, setNewName] = React.useState("");
   const [newScope, setNewScope] = React.useState<"local" | "company">("local");
   const [addingHoliday, setAddingHoliday] = React.useState(false);
+  // Several work centers can be open at once: ids must stay unique.
+  const id = React.useId();
 
   const handleAddHoliday = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,14 +52,19 @@ export function AddHolidayForm({
   return (
     <form
       onSubmit={handleAddHoliday}
+      aria-labelledby={`${id}-title`}
       className="rounded-lg border border-border p-3 space-y-3 bg-surface/50"
     >
-      <h4 className="text-xs font-semibold text-foreground">
+      <h4 id={`${id}-title`} className="text-xs font-semibold text-foreground">
         {t("addCustomHoliday")}
       </h4>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
+          <label htmlFor={`${id}-date`} className="sr-only">
+            {t("holidayDate")}
+          </label>
           <Input
+            id={`${id}-date`}
             type="date"
             required
             value={newDate}
@@ -66,7 +73,11 @@ export function AddHolidayForm({
           />
         </div>
         <div>
+          <label htmlFor={`${id}-name`} className="sr-only">
+            {t("holidayName")}
+          </label>
           <Input
+            id={`${id}-name`}
             required
             placeholder={t("holidayName")}
             value={newName}
@@ -75,7 +86,11 @@ export function AddHolidayForm({
           />
         </div>
         <div className="flex gap-2">
+          <label htmlFor={`${id}-scope`} className="sr-only">
+            {t("holidayScope")}
+          </label>
           <select
+            id={`${id}-scope`}
             value={newScope}
             onChange={(e) => setNewScope(e.target.value as "local" | "company")}
             className="flex-1 rounded-input border border-border bg-background px-2 text-xs text-foreground"
@@ -88,8 +103,9 @@ export function AddHolidayForm({
             size="sm"
             disabled={addingHoliday}
             className="h-8 text-xs"
+            aria-label={t("addCustomHoliday")}
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>

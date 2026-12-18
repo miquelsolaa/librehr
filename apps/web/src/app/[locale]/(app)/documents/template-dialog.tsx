@@ -45,10 +45,14 @@ export function TemplateDialog({ tpl }: { tpl: TemplatesState }) {
         <form onSubmit={handleCreateTemplate} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
+              <label
+                htmlFor="template-name"
+                className="block text-xs font-medium text-foreground mb-1"
+              >
                 {t("templateNameLabel")} *
               </label>
               <input
+                id="template-name"
                 type="text"
                 required
                 value={newTemplateName}
@@ -58,10 +62,14 @@ export function TemplateDialog({ tpl }: { tpl: TemplatesState }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
+              <label
+                htmlFor="template-category"
+                className="block text-xs font-medium text-foreground mb-1"
+              >
                 {t("category")} *
               </label>
               <select
+                id="template-category"
                 value={newTemplateCategory}
                 onChange={(e) => setNewTemplateCategory(e.target.value)}
                 className="w-full rounded-input border border-border bg-surface px-3 py-2 text-sm text-foreground focus:ring-1 focus:ring-primary"
@@ -80,14 +88,22 @@ export function TemplateDialog({ tpl }: { tpl: TemplatesState }) {
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-medium text-foreground">
+              <label
+                htmlFor="template-content"
+                className="block text-xs font-medium text-foreground"
+              >
                 {t("templateContentMarkdown")} *
               </label>
-              <span className="text-xs text-muted-foreground">
+              <span
+                id="template-content-hint"
+                className="text-xs text-muted-foreground"
+              >
                 {t("markdownHint")}
               </span>
             </div>
             <textarea
+              id="template-content"
+              aria-describedby="template-content-hint"
               required
               rows={8}
               value={newTemplateContent}

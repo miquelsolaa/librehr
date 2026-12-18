@@ -60,35 +60,39 @@ export default function DocumentsPage() {
           <>
             <Button
               variant={activeTab === "list" ? "default" : "outline"}
+              aria-pressed={activeTab === "list"}
               size="sm"
               onClick={() => setActiveTab("list")}
             >
-              <FileText className="h-4 w-4 mr-1.5" />
+              <FileText className="h-4 w-4 mr-1.5" aria-hidden="true" />
               {t("title")}
             </Button>
             <Button
               variant={activeTab === "upload" ? "default" : "outline"}
+              aria-pressed={activeTab === "upload"}
               size="sm"
               onClick={() => setActiveTab("upload")}
             >
-              <Upload className="h-4 w-4 mr-1.5" />
+              <Upload className="h-4 w-4 mr-1.5" aria-hidden="true" />
               {t("upload")}
             </Button>
             <Button
               variant={activeTab === "bulk" ? "default" : "outline"}
+              aria-pressed={activeTab === "bulk"}
               size="sm"
               onClick={() => setActiveTab("bulk")}
             >
-              <FileSpreadsheet className="h-4 w-4 mr-1.5" />
+              <FileSpreadsheet className="h-4 w-4 mr-1.5" aria-hidden="true" />
               {t("bulkPayslips")}
             </Button>
             {canManageDocuments && (
               <Button
                 variant={activeTab === "templates" ? "default" : "outline"}
+                aria-pressed={activeTab === "templates"}
                 size="sm"
                 onClick={() => setActiveTab("templates")}
               >
-                <FileSignature className="h-4 w-4 mr-1.5" />
+                <FileSignature className="h-4 w-4 mr-1.5" aria-hidden="true" />
                 {t("templatesTab")}
               </Button>
             )}
