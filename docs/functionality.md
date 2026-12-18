@@ -36,8 +36,9 @@ the README use fictional data and do not demonstrate a live integration.
   move through results. Changing a filter returns to the first page.
 
 - **Employee** (`/people/[id]`): Profile and selected actions including self-service, emergency
-  contacts, custom fields, termination, sensitive-field reveal, kiosk PIN, and a kiosk badge that
-  only admins assign (`PUT`/`DELETE /v1/people/:id/badge`, unique per organization; a PIN reset
+  contacts, custom fields, termination (refused with `409 LAST_ADMIN` for the organization's last
+  active administrator, also when dated in the future), sensitive-field reveal, kiosk PIN, and a
+  kiosk badge that only admins assign (`PUT`/`DELETE /v1/people/:id/badge`, unique per organization; a PIN reset
   never changes it). Profile and emergency-contact load failures are shown explicitly. Does not
   implement every target profile tab.
 

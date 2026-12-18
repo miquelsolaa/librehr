@@ -332,6 +332,7 @@
       "notFound": "No s'ha trobat aquesta persona. Pot ser que s'hagi eliminat o que no tinguis accés al seu perfil.",
       "revealError": "No s'ha pogut mostrar el valor. Torna-ho a provar.",
       "terminateError": "No s'ha pogut donar de baixa la persona. Revisa la data i torna-ho a provar.",
+      "terminateLastAdmin": "Aquesta persona és l'única administradora activa de l'organització. Primer fes administradora una altra persona.",
       "selfSaveError": "No s'han pogut desar els canvis. Torna-ho a provar.",
       "contactSaveError": "No s'ha pogut desar el contacte. Torna-ho a provar.",
       "contactDeleteError": "No s'ha pogut eliminar el contacte. Torna-ho a provar.",

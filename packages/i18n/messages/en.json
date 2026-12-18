@@ -332,6 +332,7 @@
       "notFound": "This employee was not found. They may have been removed, or you may not have access to their profile.",
       "revealError": "The value could not be revealed. Try again.",
       "terminateError": "The employee could not be offboarded. Check the date and try again.",
+      "terminateLastAdmin": "This person is the organization's only active administrator. Make someone else an administrator first.",
       "selfSaveError": "Your changes could not be saved. Try again.",
       "contactSaveError": "The contact could not be saved. Try again.",
       "contactDeleteError": "The contact could not be deleted. Try again.",

@@ -6,9 +6,14 @@ import {
   isDeviceRole,
   roleHasEmployeeRecord,
 } from "@librehr/contracts";
-import { AuditorAccessRepository, withTenant } from "@librehr/db";
+import {
+  AuditorAccessRepository,
+  LastAdminRepository,
+  withTenant,
+} from "@librehr/db";
 import {
   AppError,
+  LastAdminError,
   SsoBreakGlassRequiredError,
   SsoRequiredError,
   UnauthorizedError,
@@ -177,14 +182,15 @@ export function registerInvitationAcceptRoute(
           });
         }
 
-        // AUTH-004: accepting a non-admin invitation demotes an existing
-        // admin; it must not remove the last break-glass admin of an
-        // organization that requires SSO. Throwing rolls the acceptance back.
-        if (
-          invite.role !== "admin" &&
-          (await ssoRepo.isLastBreakGlassAdmin(tx, user.id))
-        ) {
-          throw new SsoBreakGlassRequiredError();
+        // Accepting a non-admin invitation demotes an existing admin: never
+        // the last break-glass admin of an organization that requires SSO
+        // (AUTH-004), nor the organization's last active admin. Throwing
+        // rolls the acceptance back.
+        if (invite.role !== "admin") {
+          if (await ssoRepo.isLastBreakGlassAdmin(tx, user.id))
+            throw new SsoBreakGlassRequiredError();
+          if (await new LastAdminRepository().isLastActiveAdmin(tx, user.id))
+            throw new LastAdminError();
         }
 
         // TIM-010 (ADR 0005): a kiosk account is a device, never a person.

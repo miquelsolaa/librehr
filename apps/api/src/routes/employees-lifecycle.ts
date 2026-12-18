@@ -4,8 +4,12 @@ import {
   TerminateEmployeeRequestSchema,
   RevealFieldRequestSchema,
 } from "@librehr/contracts";
-import {} from "@librehr/db";
-import { NotFoundError, SsoBreakGlassRequiredError } from "../errors/index.js";
+import { LastAdminRepository } from "@librehr/db";
+import {
+  LastAdminError,
+  NotFoundError,
+  SsoBreakGlassRequiredError,
+} from "../errors/index.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
 import { clientIp } from "../lib/client-ip.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -16,6 +20,9 @@ import type { EmployeeRoutesContext } from "./employees-context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 import { queueWebhookEvent } from "../lib/webhook-outbox.js";
+
+const lastAdmin = new LastAdminRepository();
+
 export function registerLifecycleRoutes(
   router: Hono,
   ctx: EmployeeRoutesContext,
@@ -75,6 +82,14 @@ export function registerLifecycleRoutes(
         (await ssoRepo.isLastBreakGlassAdmin(tx, target.userId))
       ) {
         throw new SsoBreakGlassRequiredError();
+      }
+      // Every organization keeps an active admin, whatever the date: a
+      // termination cannot be undone and nobody else could invite one.
+      if (
+        target.userId &&
+        (await lastAdmin.isLastActiveAdmin(tx, target.userId))
+      ) {
+        throw new LastAdminError();
       }
       const result = await employeeRepo.terminate(tx, id, input);
       // EMP-007: when the date is today or past (org time zone) the user's

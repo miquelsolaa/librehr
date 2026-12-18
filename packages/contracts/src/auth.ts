@@ -336,3 +336,9 @@ export const SSO_REQUIRED_CODE = "SSO_REQUIRED";
  * keeps password sign-in if the identity provider fails (AUTH-004).
  */
 export const SSO_BREAK_GLASS_REQUIRED_CODE = "SSO_BREAK_GLASS_REQUIRED";
+
+/**
+ * problem+json `code` (409) when terminating or demoting a member would leave
+ * the organization without an active administrator.
+ */
+export const LAST_ADMIN_CODE = "LAST_ADMIN";

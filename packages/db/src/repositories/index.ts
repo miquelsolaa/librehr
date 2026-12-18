@@ -34,6 +34,7 @@ export * from "./report.repository.js";
 export * from "./custom-field.repository.js";
 export * from "./emergency-contact.repository.js";
 export * from "./sso.repository.js";
+export * from "./last-admin.repository.js";
 export * from "./webhook.repository.js";
 export * from "./shift.repository.js";
 export * from "./working-time.repository.js";

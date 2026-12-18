@@ -332,6 +332,7 @@
       "notFound": "No se ha encontrado a esta persona. Puede que se haya eliminado o que no tengas acceso a su perfil.",
       "revealError": "No se ha podido mostrar el valor. Inténtalo de nuevo.",
       "terminateError": "No se ha podido dar de baja a la persona. Revisa la fecha e inténtalo de nuevo.",
+      "terminateLastAdmin": "Esta persona es la única administradora activa de la organización. Primero haz administradora a otra persona.",
       "selfSaveError": "No se han podido guardar los cambios. Inténtalo de nuevo.",
       "contactSaveError": "No se ha podido guardar el contacto. Inténtalo de nuevo.",
       "contactDeleteError": "No se ha podido eliminar el contacto. Inténtalo de nuevo.",
