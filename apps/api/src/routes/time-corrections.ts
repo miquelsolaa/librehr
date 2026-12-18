@@ -43,6 +43,8 @@ import {
 } from "../policies/context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { assertCorrectionNotInFuture } from "../lib/correction-time.js";
+import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 import { queueTimeClocked } from "../lib/webhook-outbox.js";
 export function createTimeCorrectionRoutes(
   sql: Sql,
@@ -52,6 +54,8 @@ export function createTimeCorrectionRoutes(
     mailPort?: MailPort | undefined;
     /** Absolute links in emails; without it no email is sent. */
     appUrl?: string | undefined;
+    /** Clock tolerance: how far ahead of now a corrected time may lie. */
+    config: Pick<TimeTrackingConfig, "clockToleranceMs">;
   },
 ) {
   const router = new Hono();
@@ -96,6 +100,10 @@ export function createTimeCorrectionRoutes(
     }
     const data = await parseJsonBody(c, CreateTimeCorrectionSchema);
     requireMatchingClockActor(user, data.expectedActor);
+    assertCorrectionNotInFuture(
+      new Date(data.proposedOccurredAt),
+      options.config.clockToleranceMs,
+    );
 
     // NOT-001 (a): approvers are those `/v1/approvals/pending` lists this
     // correction to. Notices and mail go out only when this request created it,
@@ -249,6 +257,11 @@ export function createTimeCorrectionRoutes(
             detail: "The correction references an invalid time event",
           });
         }
+
+        assertCorrectionNotInFuture(
+          corr.proposedOccurredAt,
+          options.config.clockToleranceMs,
+        );
 
         // The correction is a new event that references the original; the
         // original stays in the chain untouched (TIM-003).

@@ -92,6 +92,7 @@ export function mountWorkRoutes(app: Hono, ctx: AppContext): void {
       sign: signTimeEvent,
       mailPort: deps.mailPort,
       appUrl: config.appUrl,
+      config: timeTracking,
     }),
   );
   app.route("/v1", createTimeClosureRoutes(deps.sql));

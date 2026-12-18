@@ -14,6 +14,10 @@ export type Item =
 export const isInsufficientBalance = (error: unknown) =>
   problemOf(error)?.code === "INSUFFICIENT_BALANCE";
 
+/** TIM-003: the correction's time is in the future; reject it instead. */
+export const isCorrectionInFuture = (error: unknown) =>
+  problemOf(error)?.code === "CORRECTION_IN_FUTURE";
+
 /**
  * 403 / 404 / 409: decided elsewhere or no longer ours to decide. A refusal
  * for lack of balance is not: the request is still pending.

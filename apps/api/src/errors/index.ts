@@ -19,5 +19,6 @@ export {
 export {
   InvalidClockTransitionError,
   TIME_EVENT_OUT_OF_WINDOW_TYPE,
+  TimeCorrectionInFutureError,
   TimeEventOutOfWindowError,
 } from "./time-errors.js";

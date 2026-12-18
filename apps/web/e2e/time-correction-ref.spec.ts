@@ -14,6 +14,7 @@ const CLOCK_OUT = "30000000-0000-4000-8000-000000000002";
 interface Options {
   eventsFail?: boolean;
   createStatus?: number;
+  createCode?: string;
 }
 
 async function mockTime(page: Page, options: Options = {}) {
@@ -63,7 +64,7 @@ async function mockTime(page: Page, options: Options = {}) {
             type: "about:blank",
             title: "Not Found",
             status,
-            code: "REF_EVENT_NOT_FOUND",
+            code: options.createCode ?? "REF_EVENT_NOT_FOUND",
           },
         });
       }
@@ -155,4 +156,24 @@ test("adds a missing punch without a reference when the day cannot be loaded", a
       reason: "Forgot to clock out",
     },
   ]);
+});
+
+test("explains that a correction cannot record a future time", async ({
+  page,
+}) => {
+  const api = await mockTime(page, {
+    createStatus: 422,
+    createCode: "CORRECTION_IN_FUTURE",
+  });
+  await page.goto("/en/time/corrections?date=2026-11-09");
+  // A mistyped year: the API refuses it (TIM-003).
+  await page.locator("#correction-time").fill("2027-11-09T17:00");
+  await page.getByLabel("Mandatory Reason").fill("Forgot to clock out");
+  await page.getByRole("button", { name: "Submit Correction Request" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "in the future" }),
+  ).toHaveText(
+    "The time is in the future. A correction can only record a time that has already passed.",
+  );
+  expect(api.sent).toHaveLength(1);
 });

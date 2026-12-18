@@ -20,3 +20,23 @@ export function isWithinClockWindow(
   const skew = Math.abs(occurredAt.getTime() - serverNow.getTime());
   return Number.isFinite(skew) && skew <= toleranceMs;
 }
+
+/**
+ * Whether a time lies in the future beyond the clock tolerance (TIM-003). A
+ * correction may move or add a punch in the past, never ahead of the
+ * server clock: a future punch would stay the employee's latest event, and
+ * so decide their clock status, until that time comes.
+ *
+ * @example
+ * const now = new Date("2026-11-02T08:00:00Z");
+ * isFutureBeyondClockWindow(new Date("2026-11-02T08:01:00Z"), now, 120_000); // false
+ * isFutureBeyondClockWindow(new Date("2027-11-02T08:00:00Z"), now, 120_000); // true
+ */
+export function isFutureBeyondClockWindow(
+  occurredAt: Date,
+  serverNow: Date,
+  toleranceMs: number,
+): boolean {
+  const ahead = occurredAt.getTime() - serverNow.getTime();
+  return !Number.isFinite(ahead) || ahead > toleranceMs;
+}
