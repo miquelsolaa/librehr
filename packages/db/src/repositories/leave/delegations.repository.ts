@@ -2,6 +2,14 @@
 import type { TenantTx } from "../../with-tenant.js";
 import type { LeaveDeciderCandidate } from "./types.js";
 
+/** An approval delegation active on a given date (LEA-008). */
+export interface ActiveDelegationRow {
+  delegateEmployeeId: string;
+  managerEmployeeId: string;
+  /** Null when the delegator can no longer sign in or approve. */
+  managerRole: string | null;
+}
+
 export class LeaveDelegationsRepository {
   async createApprovalDelegation(
     tx: TenantTx,
@@ -125,8 +133,34 @@ export class LeaveDelegationsRepository {
     delegateEmployeeId: string,
     onDate: string,
   ): Promise<{ managerEmployeeId: string; managerRole: string | null }[]> {
-    return tx<{ managerEmployeeId: string; managerRole: string | null }[]>`
-      SELECT ad.manager_employee_id as "managerEmployeeId",
+    const rows = await this.activeDelegations(tx, onDate, delegateEmployeeId);
+    return rows.map(({ managerEmployeeId, managerRole }) => ({
+      managerEmployeeId,
+      managerRole,
+    }));
+  }
+
+  /**
+   * Every delegation of the organization active on `onDate`, with the
+   * delegate and the delegator's role under the same rule as
+   * `getActiveDelegationsForDelegate`. One query, so a notice can find all
+   * delegates without a lookup per member.
+   */
+  async getActiveDelegationsOn(
+    tx: TenantTx,
+    onDate: string,
+  ): Promise<ActiveDelegationRow[]> {
+    return this.activeDelegations(tx, onDate, null);
+  }
+
+  private async activeDelegations(
+    tx: TenantTx,
+    onDate: string,
+    delegateEmployeeId: string | null,
+  ): Promise<ActiveDelegationRow[]> {
+    return tx<ActiveDelegationRow[]>`
+      SELECT ad.delegate_employee_id as "delegateEmployeeId",
+             ad.manager_employee_id as "managerEmployeeId",
              CASE
                WHEN ms.access_expires_at IS NOT NULL
                     AND ms.access_expires_at <= now() THEN NULL
@@ -142,7 +176,9 @@ export class LeaveDelegationsRepository {
       LEFT JOIN memberships ms
         ON ms.user_id = m.user_id
        AND ms.organization_id = ad.organization_id
-      WHERE ad.delegate_employee_id = ${delegateEmployeeId}
+      WHERE ad.organization_id = ${tx.__tenantContext.organizationId}
+        AND (${delegateEmployeeId}::uuid IS NULL
+             OR ad.delegate_employee_id = ${delegateEmployeeId}::uuid)
         AND ad.start_date <= ${onDate}
         AND ad.end_date >= ${onDate}
     `;
