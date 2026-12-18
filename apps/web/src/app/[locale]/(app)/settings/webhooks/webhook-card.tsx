@@ -13,6 +13,10 @@ import {
 } from "lucide-react";
 import { Button, Badge } from "@librehr/ui";
 import type { WebhookItem } from "@librehr/contracts";
+import {
+  isLabelledWebhookEvent,
+  WEBHOOK_EVENT_LABEL_KEYS,
+} from "./event-labels";
 
 export interface WebhookTestState {
   testing: boolean;
@@ -160,9 +164,12 @@ export function WebhookCard({
           ).map((ev: string) => (
             <span
               key={ev}
-              className="px-2 py-0.5 rounded-full bg-surface-raised border border-border text-xs font-mono text-foreground"
+              title={ev}
+              className="px-2 py-0.5 rounded-full bg-surface-raised border border-border text-xs text-foreground"
             >
-              {ev}
+              {isLabelledWebhookEvent(ev)
+                ? t(WEBHOOK_EVENT_LABEL_KEYS[ev])
+                : ev}
             </span>
           ))}
         </div>

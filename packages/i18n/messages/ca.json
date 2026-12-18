@@ -1583,7 +1583,18 @@
     "deleteWebhook": "Eliminar el webhook {name}",
     "networkError": "error de xarxa",
     "eventsLabel": "Esdeveniments",
-    "copySecret": "Copiar la clau secreta de signatura"
+    "copySecret": "Copiar la clau secreta de signatura",
+    "eventLabels": {
+      "employeeCreated": "Alta de persona empleada",
+      "employeeUpdated": "Dades de persona empleada actualitzades",
+      "employeeTerminated": "Baixa de persona empleada",
+      "leaveRequested": "Absència sol·licitada",
+      "leaveApproved": "Absència aprovada",
+      "leaveRejected": "Absència rebutjada",
+      "leaveCancelled": "Absència cancel·lada o retirada",
+      "timeClocked": "Fitxatge registrat",
+      "documentUploaded": "Document pujat"
+    }
   },
   "regions": {
     "CT": "Catalunya",

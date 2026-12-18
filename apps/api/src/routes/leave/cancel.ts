@@ -7,6 +7,7 @@ import { ConflictError } from "../../errors/index.js";
 import { can, roleContext } from "../../policies/can.js";
 import { businessToday } from "../../lib/business-date.js";
 import { IdParamSchema, parseParams } from "../../lib/validate.js";
+import { queueWebhookEvent } from "../../lib/webhook-outbox.js";
 import type { LeaveRouteDeps } from "./shared.js";
 
 import { withUserTenant } from "../../lib/with-user-tenant.js";
@@ -103,6 +104,11 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
           previousStatus: req.status,
           reversalLedgerEntryId: cancelled.reversalLedgerEntryId,
         },
+      });
+      // Withdrawn or cancelled, same event; ids only (no type or dates).
+      await queueWebhookEvent(tx, "leave.cancelled", {
+        leaveRequestId: cancelled.id,
+        employeeId: cancelled.employeeId,
       });
 
       return { request: cancelled };

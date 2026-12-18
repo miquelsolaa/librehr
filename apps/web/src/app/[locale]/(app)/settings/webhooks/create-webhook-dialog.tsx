@@ -19,6 +19,7 @@ import {
   WEBHOOK_SUBSCRIBABLE_EVENTS,
   type WebhookSubscribableEvent,
 } from "@librehr/contracts";
+import { WEBHOOK_EVENT_LABEL_KEYS } from "./event-labels";
 
 const AVAILABLE_EVENTS = WEBHOOK_SUBSCRIBABLE_EVENTS;
 const DEFAULT_EVENTS: WebhookSubscribableEvent[] = [
@@ -155,7 +156,12 @@ export function CreateWebhookDialog({
                       onChange={() => toggleEvent(ev)}
                       className="rounded-sm border-border text-primary focus:ring-primary"
                     />
-                    <span className="font-mono text-xs">{ev}</span>
+                    <span className="flex flex-col">
+                      <span>{t(WEBHOOK_EVENT_LABEL_KEYS[ev])}</span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {ev}
+                      </span>
+                    </span>
                   </label>
                 );
               })}

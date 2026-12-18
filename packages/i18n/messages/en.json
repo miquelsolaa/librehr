@@ -1583,7 +1583,18 @@
     "deleteWebhook": "Delete webhook {name}",
     "networkError": "network error",
     "eventsLabel": "Events",
-    "copySecret": "Copy signing secret"
+    "copySecret": "Copy signing secret",
+    "eventLabels": {
+      "employeeCreated": "Employee added",
+      "employeeUpdated": "Employee details updated",
+      "employeeTerminated": "Employee terminated",
+      "leaveRequested": "Leave requested",
+      "leaveApproved": "Leave approved",
+      "leaveRejected": "Leave rejected",
+      "leaveCancelled": "Leave cancelled or withdrawn",
+      "timeClocked": "Time punch recorded",
+      "documentUploaded": "Document uploaded"
+    }
   },
   "regions": {
     "CT": "Catalonia",
