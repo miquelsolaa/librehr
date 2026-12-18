@@ -241,6 +241,25 @@ describe("backup and restore keep owners, grants and RLS (NFR-8)", () => {
     }
   });
 
+  it("rejects runtime reads of the webhook outbox and a missing INSERT grant", async () => {
+    const admin = adminPool(source);
+    await admin`GRANT SELECT ON webhook_delivery_outbox TO librehr_app`;
+    await admin`REVOKE INSERT ON webhook_delivery_outbox FROM librehr_app`;
+    try {
+      const result = await verify(source);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toMatch(
+        /librehr_app can SELECT from webhook_delivery_outbox/,
+      );
+      expect(result.stderr).toMatch(
+        /librehr_app cannot INSERT into webhook_delivery_outbox/,
+      );
+    } finally {
+      await admin`REVOKE SELECT ON webhook_delivery_outbox FROM librehr_app`;
+      await admin`GRANT INSERT ON webhook_delivery_outbox TO librehr_app`;
+    }
+  });
+
   it("the old --no-owner --no-privileges dump loses owners and grants (negative control)", async () => {
     await dumpAndRestore("restored_old_flags", "old");
 

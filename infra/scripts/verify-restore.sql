@@ -111,9 +111,9 @@ BEGIN
       AND c.relname <> 'sso_login_requests'
       -- 0057 (TEN-1): sessions is reached only through functions as well.
       AND c.relname <> 'sessions'
-      -- 0077/0078: the API inserts outbox messages and triggers maintain
-      -- audit links; neither table is directly readable by the API role.
-      AND c.relname NOT IN ('notice_email_outbox', 'audit_chain_links')
+      -- 0077/0078/0079: the API inserts outbox messages and triggers
+      -- maintain audit links; none is directly readable by the API role.
+      AND c.relname NOT IN ('notice_email_outbox', 'audit_chain_links', 'webhook_delivery_outbox')
       AND NOT has_table_privilege(app_role, c.oid, 'SELECT')
     ORDER BY 1
   LOOP
@@ -138,7 +138,9 @@ BEGIN
       ('audit_chain_links', 'UPDATE'), ('audit_chain_links', 'DELETE'),
       ('audit_chain_links', 'TRUNCATE'), ('notice_email_outbox', 'SELECT'),
       ('notice_email_outbox', 'UPDATE'), ('notice_email_outbox', 'DELETE'),
-      ('notice_email_outbox', 'TRUNCATE')
+      ('notice_email_outbox', 'TRUNCATE'), ('webhook_delivery_outbox', 'SELECT'),
+      ('webhook_delivery_outbox', 'UPDATE'), ('webhook_delivery_outbox', 'DELETE'),
+      ('webhook_delivery_outbox', 'TRUNCATE')
     ) AS t(tbl, priv)
     WHERE to_regclass('public.' || t.tbl) IS NOT NULL
       AND has_table_privilege(app_role, ('public.' || t.tbl)::regclass, t.priv)
@@ -148,6 +150,10 @@ BEGIN
   IF to_regclass('public.notice_email_outbox') IS NOT NULL
      AND NOT has_table_privilege(app_role, 'public.notice_email_outbox', 'INSERT') THEN
     problems := problems || format('%s cannot INSERT into notice_email_outbox', app_role);
+  END IF;
+  IF to_regclass('public.webhook_delivery_outbox') IS NOT NULL
+     AND NOT has_table_privilege(app_role, 'public.webhook_delivery_outbox', 'INSERT') THEN
+    problems := problems || format('%s cannot INSERT into webhook_delivery_outbox', app_role);
   END IF;
 
   -- 4. ...but cannot rewrite the append-only tables.
