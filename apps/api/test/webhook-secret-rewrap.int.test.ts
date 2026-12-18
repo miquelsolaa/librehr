@@ -65,7 +65,11 @@ describe("webhook signing secrets are sealed by the rewrap (SEC-5)", () => {
 
   it("seals the stored secret, and a second run leaves it alone", async () => {
     const logger = { info: () => {}, warn: () => {} };
-    const first = await runCryptoRewrap(owner, { dryRun: false, logger });
+    const first = await runCryptoRewrap(owner, {
+      dryRun: false,
+      logger,
+      storage: null,
+    });
     expect(first.failed).toBe(0);
     expect(first.counts["webhooks.secret"]?.rewrapped).toBe(1);
 
@@ -78,7 +82,11 @@ describe("webhook signing secrets are sealed by the rewrap (SEC-5)", () => {
     );
     expect(after?.secret).toBe(legacy);
 
-    const second = await runCryptoRewrap(owner, { dryRun: false, logger });
+    const second = await runCryptoRewrap(owner, {
+      dryRun: false,
+      logger,
+      storage: null,
+    });
     expect(second.counts["webhooks.secret"]?.rewrapped).toBe(0);
     expect(await storedSecret()).toBe(sealed);
   });

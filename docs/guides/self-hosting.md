@@ -528,8 +528,8 @@ By design, webhook delivery **does not use `HTTP_PROXY` / `HTTPS_PROXY`**: a pro
 
 ### Rotating the encryption key
 
-Every encrypted value names the id of the key that wrapped it, so you can
-replace `ENVELOPE_MASTER_KEY` without losing data:
+Every encrypted value and every stored document file names the id of the key
+that wrapped it, so you can replace `ENVELOPE_MASTER_KEY` without losing data:
 
 1. Generate a new key (`openssl rand -base64 32`) and back it up with the old one.
 2. Move the old key to `ENVELOPE_PREVIOUS_KEYS` under its current id, for
@@ -538,15 +538,19 @@ replace `ENVELOPE_MASTER_KEY` without losing data:
    (for example `v2`), then restart the API and the worker (the worker opens
    webhook signing secrets with the same keys).
 
-New values are encrypted under the new key; values under a previous key keep
-decrypting. Keep every previous key until all values have been re-encrypted
-under the active key; until then, removing it makes those values unreadable.
+New values and uploads are encrypted under the new key; values and document
+files under a previous key keep decrypting. Keep every previous key until all
+values and files have been re-encrypted under the active key (step 4); until
+then, removing it makes those values, and every payslip, contract or other
+document uploaded under it, unreadable.
 A key id is 1-32 letters, digits, `.`, `_` or `-`, and a key in the list must
 not contain a comma.
 
-4. Re-encrypt the stored values under the new key. Take a backup first, then
-   preview and run the rewrap command in the API container (it uses the
-   container's `DATABASE_MIGRATION_URL`, the owner role, and its keys):
+4. Re-encrypt the stored values and document files under the new key. Take
+   a database backup and a storage backup first, then preview and run the
+   rewrap command in the API container (it uses the container's
+   `DATABASE_MIGRATION_URL`, the owner role, its keys and its document
+   storage settings):
 
    ```bash
    docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/crypto-rewrap.ts --dry-run
@@ -556,26 +560,45 @@ not contain a comma.
    From a source checkout, run `pnpm --filter @librehr/api crypto:rewrap`
    (add `-- --dry-run` to preview) with the same environment.
 
-5. When the run reports `failed: 0` for every column, remove the old key from
-   `ENVELOPE_PREVIOUS_KEYS` and restart the API and the worker.
+5. When the run reports `failed: 0` for every column and for
+   `document_versions.file`, and prints that everything is under the active
+   key, the old key is no longer needed to run LibreHR. Remove it from
+   `ENVELOPE_PREVIOUS_KEYS` and restart the API and the worker. Keep a copy
+   of the old key, stored as carefully as the active one, for as long as you
+   keep database or storage backups taken before the run: restoring one of
+   them needs it. If you rotated because the old key leaked, also expire
+   those backups (and, on an S3 bucket with versioning, the old object
+   versions), since they are still readable with the leaked key.
 
-The command rewrites national ids, IBANs, SSO client secrets and two-factor
-secrets that are version 1 envelopes, version 2 envelopes under a key other
-than the active one, or legacy plaintext (SSO client secrets and two-factor
-secrets written before encryption) as version 2 under the active key. Values
-already current are not touched, so a second run changes nothing. It works one
-organization at a time under Row-Level Security, then the users' two-factor
-secrets, in batches; a value saved by the API while it runs is never
-overwritten. It logs counts, table and column names and row ids, never
-values, and writes one `crypto.rewrap` audit entry with the counts for each
-organization where it rewrote or failed to read something. `--dry-run` reads
-and decrypts everything and writes nothing.
+The command rewrites national ids, IBANs, SSO client secrets, webhook signing
+secrets and two-factor secrets that are version 1 envelopes, version 2
+envelopes under a key other than the active one, or legacy plaintext (SSO
+client secrets, webhook secrets and two-factor secrets written before
+encryption) as version 2 under the active key. It then reads every stored
+document file: a file sealed under another key is decrypted, checked against
+the SHA-256 recorded at upload, written to a new storage key under the active
+key, and its version row is moved to the new file before the old file is
+deleted. Values and files already current are not touched, so a second run
+changes nothing, and a run that is interrupted can simply be started again.
+It works one organization at a time under Row-Level Security, then the users'
+two-factor secrets, in batches; a value or document saved by the API while it
+runs is never overwritten. A download that starts just as its file is moved
+can fail once and succeeds when retried. The document pass reads every file
+on each run, so on a large instance it takes a while. It logs counts, table
+and column names, row ids and document version ids, never values, file names
+or contents, and writes one `crypto.rewrap` audit entry with the counts for
+each organization (and one for its documents) where it rewrote or failed to
+read something. `--dry-run` reads and decrypts everything and writes nothing.
 
-A value it cannot decrypt (its key is not configured, or it was copied from
-another row) is left unchanged, logged as a warning with its table, column and
-row id, and makes the command exit with status 1. Find the key it was written
-under before removing any previous key. Uploaded document files are not
-rewrapped yet.
+A value or file it cannot decrypt (its key is not configured, it was copied
+from another row, the file is missing from storage, or its contents no longer
+match the recorded SHA-256) is left unchanged, logged as a warning with its
+table, column and row id or its document version id and a code
+(`ENVELOPE_AUTH_FAILED`, `FILE_MISSING`, `HASH_MISMATCH`, ...), and makes the
+command exit with status 1. Removing a previous key while any value or file
+under it remains makes it unreadable for good: find the key it was written
+under, or restore the missing file, and run the command again before removing
+any previous key.
 
 ## 2a. Editions and licence key
 

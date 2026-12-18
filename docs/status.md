@@ -54,10 +54,11 @@ physical-device installed-app behavior still needs verification. See the
 - **Independent assessment:** security, legal/compliance, accessibility and
   usability decisions need appropriate human evidence. An internal test run
   cannot itself establish independent review or counsel sign-off.
-- **Instance keys:** the open [CodeQL alert #11](https://github.com/miquelsolaa/librehr/security/code-scanning/11)
-  concerns legacy passphrase-derived keys. Operators with affected data need
-  to assess and verify key rotation and rewrapping for their own instance; see
-  [upgrading](guides/upgrading.md) and [self-hosting](guides/self-hosting.md).
+- **Instance keys:** every envelope key must be base64 of 32 bytes; the
+  passphrase derivation behind [CodeQL alert #11](https://github.com/miquelsolaa/librehr/security/code-scanning/11)
+  was removed before any release. Key rotation re-encrypts stored secrets and
+  document files with `crypto-rewrap`; see
+  [self-hosting](guides/self-hosting.md#rotating-the-encryption-key).
 - **Release operations:** review current configuration, recovery and restore
   evidence, the changelog and open issues before cutting a release. The
   [release guide](guides/releasing.md) documents the mechanics; it is not a
