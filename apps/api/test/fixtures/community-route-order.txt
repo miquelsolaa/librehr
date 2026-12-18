@@ -206,6 +206,8 @@ GET /v1/time/time-bank
 GET /v1/time/time-bank
 POST /v1/time/time-bank/entries
 POST /v1/time/time-bank/entries
+GET /v1/time/events
+GET /v1/time/events
 GET /v1/time/export
 GET /v1/time/export
 GET /v1/time/export

@@ -14,6 +14,7 @@ export * from "./leave.js";
 export * from "./leave-queries.js";
 export * from "./time.js";
 export * from "./time-queries.js";
+export * from "./time-day-events.js";
 export * from "./kiosk-badge.js";
 export * from "./time-export-jobs.js";
 export * from "./time-closures.js";

@@ -131,6 +131,7 @@ import type {
   TimeBankSummary,
   CreateTimeBankEntry,
 } from '../src/time.js';
+import type { DayTimeEventsResponse } from '../src/time-day-events.js';
 import type {
   SetEmployeeBadge,
   EmployeeBadgeResponse,
@@ -844,6 +845,10 @@ export class LibreHrApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async getDayTimeEvents(date: string): Promise<DayTimeEventsResponse> {
+    return this.request<DayTimeEventsResponse>(`/v1/time/events?date=${encodeURIComponent(date)}`);
   }
 
   async listTimeCorrections(params?: { employeeId?: string; status?: string }): Promise<TimeCorrectionItem[]> {

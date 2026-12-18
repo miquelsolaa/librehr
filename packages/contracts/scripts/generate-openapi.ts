@@ -144,6 +144,10 @@ import {
   CreateTimeBankEntrySchema,
 } from "../src/time.js";
 import {
+  DayTimeEventsQuerySchema,
+  DayTimeEventsResponseSchema,
+} from "../src/time-day-events.js";
+import {
   SetEmployeeBadgeSchema,
   EmployeeBadgeResponseSchema,
 } from "../src/kiosk-badge.js";
@@ -2567,6 +2571,34 @@ registry.registerPath({
 });
 registry.registerPath({
   method: "get",
+  path: "/v1/time/events",
+  summary: "The caller's own punches on one local day (TIM-003)",
+  description:
+    "Effective punches (earlier corrections applied) of the signed-in employee on `date` in their business time zone, so a correction request can reference the punch it replaces through `refEventId`. Self only; auditors have no time record.",
+  request: { query: DayTimeEventsQuerySchema },
+  responses: {
+    200: {
+      description: "The day's punches in time order",
+      content: {
+        "application/json": { schema: DayTimeEventsResponseSchema },
+      },
+    },
+    400: {
+      description: "Invalid date",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Role without an own time record",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "EMPLOYEE_NOT_FOUND: no employee record for the caller",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+registry.registerPath({
+  method: "get",
   path: "/v1/time/export",
   summary:
     "Labour Inspectorate working-time record (TIM-006) for one employee or the organization, as JSON, CSV or PDF",
@@ -3668,6 +3700,7 @@ import type {
   TimeBankSummary,
   CreateTimeBankEntry,
 } from '../src/time.js';
+import type { DayTimeEventsResponse } from '../src/time-day-events.js';
 import type {
   SetEmployeeBadge,
   EmployeeBadgeResponse,
@@ -4381,6 +4414,10 @@ export class LibreHrApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  async getDayTimeEvents(date: string): Promise<DayTimeEventsResponse> {
+    return this.request<DayTimeEventsResponse>(\`/v1/time/events?date=\${encodeURIComponent(date)}\`);
   }
 
   async listTimeCorrections(params?: { employeeId?: string; status?: string }): Promise<TimeCorrectionItem[]> {
