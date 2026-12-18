@@ -157,9 +157,10 @@ describe("leave type rules and holiday fallback at submission", () => {
     expect(inbox.status).toBe(200);
     expect(JSON.stringify(await inbox.json())).not.toContain(created.id);
 
+    // One transaction: both rows share created_at, so order by action.
     const audit = await db.sql<{ action: string; automatic: string | null }[]>`
       SELECT action, metadata->>'automatic' AS automatic FROM audit_log
-      WHERE resource_id = ${created.id} ORDER BY created_at, id
+      WHERE resource_id = ${created.id} ORDER BY action DESC
     `;
     expect(audit).toEqual([
       { action: "leave.request.create", automatic: null },
