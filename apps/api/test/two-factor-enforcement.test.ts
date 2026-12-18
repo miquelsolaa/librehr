@@ -17,6 +17,7 @@ describe("organization 2FA enforcement", () => {
       ["POST", "/v1/auth/password-reset/confirm"],
       ["POST", "/v1/auth/email-verification/confirm"],
       ["GET", "/v1/auth/sessions"],
+      ["DELETE", "/v1/auth/sessions"],
       ["DELETE", "/v1/auth/sessions/abc"],
       ["GET", "/v1/tokens"],
       ["DELETE", "/v1/tokens/abc"],

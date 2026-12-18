@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { MonitorX } from "lucide-react";
+import { LogOut, MonitorX } from "lucide-react";
 import type { UserSession } from "@librehr/contracts";
 import { Button, ConfirmDialog } from "@librehr/ui";
 import { getApiClient } from "@/lib/api-client";
@@ -15,8 +15,9 @@ interface ActiveSessionsProps {
 }
 
 /**
- * AUTH-002: the signed-in user's own sessions, each with an end button.
- * Ending the current session signs this browser out. The list shows no token
+ * AUTH-002: the signed-in user's own sessions, each with an end button, and
+ * "sign out everywhere" for all but this one. Ending the current session
+ * signs this browser out. The list shows no token
  * or address; the server returns only ids, times and the current flag.
  */
 export function ActiveSessions({ locale }: ActiveSessionsProps) {
@@ -26,6 +27,7 @@ export function ActiveSessions({ locale }: ActiveSessionsProps) {
   const [sessions, setSessions] = React.useState<UserSession[] | null>(null);
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [target, setTarget] = React.useState<UserSession | null>(null);
+  const [confirmOthers, setConfirmOthers] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [status, setStatus] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -68,6 +70,24 @@ export function ActiveSessions({ locale }: ActiveSessionsProps) {
       setBusy(false);
     }
   };
+
+  // AUTH-002 "sign out everywhere": every session but this one.
+  const handleRevokeOthers = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { revoked } = await getApiClient().revokeOtherSessions();
+      setSessions((prev) => prev?.filter((s) => s.isCurrent) ?? prev);
+      setStatus(t("sessionsRevokedOthers", { count: revoked }));
+    } catch {
+      setError(t("sessionsRevokeOthersError"));
+    } finally {
+      setConfirmOthers(false);
+      setBusy(false);
+    }
+  };
+
+  const hasOthers = sessions?.some((s) => !s.isCurrent) ?? false;
 
   return (
     <section
@@ -152,6 +172,23 @@ export function ActiveSessions({ locale }: ActiveSessionsProps) {
         </ul>
       )}
 
+      {hasOthers && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={(e) => {
+            opener.current = e.currentTarget;
+            setStatus(null);
+            setError(null);
+            setConfirmOthers(true);
+          }}
+        >
+          <LogOut className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          {t("sessionsRevokeOthers")}
+        </Button>
+      )}
+
       <ConfirmDialog
         open={target !== null}
         onOpenChange={(open) => {
@@ -169,6 +206,22 @@ export function ActiveSessions({ locale }: ActiveSessionsProps) {
         isLoading={busy}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
+          if (opener.current?.isConnected) opener.current.focus();
+          else heading.current?.focus();
+        }}
+      />
+      <ConfirmDialog
+        open={confirmOthers}
+        onOpenChange={setConfirmOthers}
+        title={t("sessionsRevokeOthersTitle")}
+        description={t("sessionsRevokeOthersDescription")}
+        confirmText={t("sessionsRevokeOthers")}
+        cancelText={tCommon("cancel")}
+        onConfirm={handleRevokeOthers}
+        isLoading={busy}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          // The button is gone once the other sessions are.
           if (opener.current?.isConnected) opener.current.focus();
           else heading.current?.focus();
         }}

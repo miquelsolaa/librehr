@@ -200,7 +200,10 @@ import {
   CreatePersonalAccessTokenSchema,
   TokenCreatedResponseSchema,
 } from "../src/tokens.js";
-import { ListSessionsResponseSchema } from "../src/sessions.js";
+import {
+  ListSessionsResponseSchema,
+  RevokeOtherSessionsResponseSchema,
+} from "../src/sessions.js";
 import {
   CustomFieldDefinitionSchema,
   CreateCustomFieldDefinitionSchema,
@@ -3252,6 +3255,29 @@ registry.registerPath({
 
 registry.registerPath({
   method: "delete",
+  path: "/v1/auth/sessions",
+  summary:
+    "Sign out everywhere: revoke every session of the user except the current one, in every organization (AUTH-002, audit-logged)",
+  responses: {
+    200: {
+      description: "Number of sessions revoked",
+      content: {
+        "application/json": { schema: RevokeOtherSessionsResponseSchema },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "A personal access token cannot manage sessions",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
   path: "/v1/auth/sessions/{id}",
   summary:
     "Revoke one of the user's own sessions by id (AUTH-002, audit-logged). Revoking the current session signs the user out.",
@@ -3773,7 +3799,7 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
-import type { ListSessionsResponse } from '../src/sessions.js';
+import type { ListSessionsResponse, RevokeOtherSessionsResponse } from '../src/sessions.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -4674,6 +4700,12 @@ export class LibreHrApiClient {
   // Sessions (AUTH-002)
   async listSessions(): Promise<ListSessionsResponse> {
     return this.request<ListSessionsResponse>('/v1/auth/sessions');
+  }
+
+  async revokeOtherSessions(): Promise<RevokeOtherSessionsResponse> {
+    return this.request<RevokeOtherSessionsResponse>('/v1/auth/sessions', {
+      method: 'DELETE',
+    });
   }
 
   async revokeSession(id: string): Promise<{ success: boolean }> {

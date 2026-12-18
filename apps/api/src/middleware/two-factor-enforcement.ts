@@ -25,9 +25,10 @@ type Verb = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  *   sign-in, invitations): a blocked cookie must not stop anyone from
  *   signing in again on the same browser;
  * - enrolling (2FA setup and enable) and signing out;
- * - listing and ending the account's own sessions, and listing and revoking
- *   its own personal access tokens, so a blocked member can still cut off a
- *   leaked session or token. Creating a token stays closed.
+ * - listing and ending the account's own sessions (one, or all others), and
+ *   listing and revoking its own personal access tokens, so a blocked member
+ *   can still cut off a leaked session or token. Creating a token stays
+ *   closed.
  *
  * Not here on purpose: the SSO configuration routes (admin settings), 2FA
  * disable, asking for an email verification link, and everything else.
@@ -43,6 +44,7 @@ export const ENROLMENT_ALLOWED_ROUTES: readonly (readonly [Verb, string])[] = [
   ["POST", "/v1/auth/2fa/enable"],
   ["POST", "/v1/auth/sign-out"],
   ["GET", "/v1/auth/sessions"],
+  ["DELETE", "/v1/auth/sessions"],
   ["DELETE", "/v1/auth/sessions/:id"],
   ["GET", "/v1/tokens"],
   ["DELETE", "/v1/tokens/:id"],
