@@ -138,7 +138,7 @@ async function submitSetupCode(page: Page, code: string): Promise<void> {
   await page.getByRole("button", { name: "Enable Two-Factor" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await dialog.locator("#verificationCode").fill(code);
+  await dialog.getByLabel("Enter the 6-Digit Code to Verify").fill(code);
   await dialog.getByRole("button", { name: "Verify & Activate" }).click();
 }
 
@@ -176,13 +176,19 @@ test.describe("organization 2FA enforcement (AUTH-003)", () => {
 
     await page.goto("/en/settings/security");
     await submitSetupCode(page, "000000");
-    // The dialog stays open; the page reports the error once it is closed.
+    // The dialog stays open and says why, inside the dialog, where focus
+    // and screen readers are; the code field points at the error.
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "The 6-digit code entered is not valid.",
+    );
+    const codeField = dialog.getByLabel("Enter the 6-Digit Code to Verify");
+    await expect(codeField).toHaveAttribute("aria-invalid", "true");
+    await expect(codeField).toHaveAccessibleDescription(/not valid/);
+    await expectNoAxeViolations(page);
     await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(
-      page.getByRole("alert").filter({ hasText: "not valid" }),
-    ).toBeVisible();
+    await expect(dialog).toHaveCount(0);
     await expect(page.getByRole("heading", { name: NOTICE })).toBeVisible();
     await page.goto("/en/time-off");
     await expect(page).toHaveURL(/\/en\/settings\/security$/);
