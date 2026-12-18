@@ -8,6 +8,7 @@ import {
 } from "@librehr/testing";
 import { hashBearerToken, withTenant } from "@librehr/db";
 import { runMigrations } from "@librehr/db/migrate";
+import { insertWebhookFixture } from "@librehr/db/test-support/webhook-fixtures";
 import { createApp } from "../src/app.js";
 import { BetterAuthAdapter } from "../src/adapters/better-auth.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
@@ -58,11 +59,13 @@ describe("employee.created on invitation acceptance (ADM-006)", () => {
     await runMigrations(db.ownerConnectionString);
     await db.adminSql`INSERT INTO organizations (id, name, slug)
       VALUES (${org}, 'Hooks', ${`hooks-${org.slice(0, 8)}`})`;
-    const [hook] = await db.adminSql<{ id: string }[]>`
-      INSERT INTO webhooks (organization_id, name, url, secret, events)
-      VALUES (${org}, 'Receiver', 'https://hooks.example.com', 's',
-        '["employee.created"]'::jsonb) RETURNING id`;
-    hookId = hook!.id;
+    hookId = (
+      await insertWebhookFixture(db.adminSql, {
+        organizationId: org,
+        url: "https://hooks.example.com",
+        events: ["employee.created"],
+      })
+    ).id;
     app = createApp({
       sql: db.appSql,
       rateLimitStore: isolatedRateLimitStore(db.appSql),

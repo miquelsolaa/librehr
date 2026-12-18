@@ -11,7 +11,7 @@ import {
 
 describe("webhook delivery rules (ADM-006)", () => {
   it("lists every subscribable event and never test.ping", () => {
-    expect(WEBHOOK_DELIVERY_EVENTS).toHaveLength(8);
+    expect(WEBHOOK_DELIVERY_EVENTS).toHaveLength(9);
     expect(WEBHOOK_DELIVERY_EVENTS).not.toContain("test.ping");
   });
 

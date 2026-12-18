@@ -385,7 +385,7 @@ your `.env`. When you configure a provider:
 - [ ] Set `TRUST_PROXY` to the exact number of reverse proxies in front of the API (`1` with the bundled Caddy).
 - [ ] Ensure database port 5432 is not exposed to the public internet (bind to internal Docker network only).
 - [ ] Check owners, grants and forced row-level security with `infra/scripts/verify-restore.sql` (see [Backup and Restore](backup-restore.md#5-restoring)).
-- [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
+- [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`, `WEBHOOK_SECRET_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets. Keep `SMTP_TLS` unset (or `starttls`/`implicit`) for any relay outside this host or private network (see [Outbound mail](#outbound-mail-smtp)).
 - [ ] If the API or worker host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
 - [ ] Set `WEBHOOK_SECRET_KEY` (`openssl rand -base64 32`, not the same as `ENVELOPE_MASTER_KEY`) for the API and the worker (the bundled compose file passes it to both): the worker signs webhook deliveries with each webhook's sealed secret ([webhooks](webhooks.md)). Do not give the worker `ENVELOPE_MASTER_KEY`.
@@ -612,11 +612,12 @@ not contain a comma.
    those backups (and, on an S3 bucket with versioning, the old object
    versions), since they are still readable with the leaked key.
 
-The command rewrites national ids, IBANs, SSO client secrets, webhook signing
-secrets and two-factor secrets that are version 1 envelopes, version 2
-envelopes under a key other than the active one, or legacy plaintext (SSO
-client secrets, webhook secrets and two-factor secrets written before
-encryption) as version 2 under the active key. It then reads every stored
+The command rewrites national ids, IBANs, SSO client secrets and two-factor
+secrets that are version 1 envelopes, version 2 envelopes under a key other
+than the active one, or legacy plaintext (SSO client secrets and two-factor
+secrets written before encryption) as version 2 under the active key. Webhook
+signing secrets are sealed with `WEBHOOK_SECRET_KEY`, not the envelope key,
+so the command leaves them alone. It then reads every stored
 document file: a file sealed under another key is decrypted, checked against
 the SHA-256 recorded at upload, written to a new storage key under the active
 key, and its version row is moved to the new file before the old file is

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { insertWebhookFixture } from "@librehr/db/test-support/webhook-fixtures";
 import type { StoragePort } from "../src/ports/storage.js";
 import type {
   MalwareScannerPort,
@@ -71,18 +72,18 @@ describe("webhook deliveries: more employee changes, refused changes (ADM-006)",
       malwareScanner: new CleanScanner(),
     });
     await ctx.db.sql`DELETE FROM webhooks`;
-    const [hook] = await ctx.db.sql<{ id: string }[]>`
-      INSERT INTO webhooks (organization_id, name, url, secret, events)
-      VALUES (${ctx.a.orgId}, 'Receiver', 'https://hooks.example.com/in', 's',
-        ${ctx.db.sql.json([
-          "employee.updated",
-          "leave.requested",
-          "leave.approved",
-          "leave.rejected",
-          "time.clocked",
-          "document.uploaded",
-        ])}) RETURNING id`;
-    hookId = hook!.id;
+    const { id } = await insertWebhookFixture(ctx.db.sql, {
+      organizationId: ctx.a.orgId,
+      events: [
+        "employee.updated",
+        "leave.requested",
+        "leave.approved",
+        "leave.rejected",
+        "time.clocked",
+        "document.uploaded",
+      ],
+    });
+    hookId = id;
     const [dept] = await ctx.db.sql<{ id: string }[]>`
       INSERT INTO departments (organization_id, name)
       VALUES (${ctx.a.orgId}, 'Second fixture dept') RETURNING id`;

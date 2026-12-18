@@ -1584,7 +1584,18 @@
     "deleteWebhook": "Eliminar el webhook {name}",
     "networkError": "error de red",
     "eventsLabel": "Eventos",
-    "copySecret": "Copiar la clave secreta de firma"
+    "copySecret": "Copiar la clave secreta de firma",
+    "eventLabels": {
+      "employeeCreated": "Alta de persona empleada",
+      "employeeUpdated": "Datos de persona empleada actualizados",
+      "employeeTerminated": "Baja de persona empleada",
+      "leaveRequested": "Ausencia solicitada",
+      "leaveApproved": "Ausencia aprobada",
+      "leaveRejected": "Ausencia rechazada",
+      "leaveCancelled": "Ausencia cancelada o retirada",
+      "timeClocked": "Fichaje registrado",
+      "documentUploaded": "Documento subido"
+    }
   },
   "regions": {
     "CT": "Cataluña",

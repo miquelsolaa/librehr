@@ -6645,6 +6645,7 @@
                 "leave.requested",
                 "leave.approved",
                 "leave.rejected",
+                "leave.cancelled",
                 "time.clocked",
                 "document.uploaded"
               ]
@@ -6715,6 +6716,7 @@
                 "leave.requested",
                 "leave.approved",
                 "leave.rejected",
+                "leave.cancelled",
                 "time.clocked",
                 "document.uploaded"
               ]
@@ -6755,6 +6757,7 @@
                 "leave.requested",
                 "leave.approved",
                 "leave.rejected",
+                "leave.cancelled",
                 "time.clocked",
                 "document.uploaded"
               ]
@@ -37552,6 +37555,7 @@
                             "leave.requested",
                             "leave.approved",
                             "leave.rejected",
+                            "leave.cancelled",
                             "time.clocked",
                             "document.uploaded"
                           ]
@@ -37633,6 +37637,7 @@
                         "leave.requested",
                         "leave.approved",
                         "leave.rejected",
+                        "leave.cancelled",
                         "time.clocked",
                         "document.uploaded"
                       ]
@@ -37692,6 +37697,7 @@
                           "leave.requested",
                           "leave.approved",
                           "leave.rejected",
+                          "leave.cancelled",
                           "time.clocked",
                           "document.uploaded"
                         ]
@@ -37774,6 +37780,7 @@
                         "leave.requested",
                         "leave.approved",
                         "leave.rejected",
+                        "leave.cancelled",
                         "time.clocked",
                         "document.uploaded"
                       ]
@@ -37830,6 +37837,7 @@
                           "leave.requested",
                           "leave.approved",
                           "leave.rejected",
+                          "leave.cancelled",
                           "time.clocked",
                           "document.uploaded"
                         ]

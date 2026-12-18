@@ -10,6 +10,7 @@ import {
   type TestDatabase,
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
+import { sealedWebhookSecret } from "@librehr/db/test-support/webhook-fixtures";
 import { createApp, type AppDependencies } from "../../src/app.js";
 import { as, fixtureAuthPort } from "./fixture-app.js";
 import { isolatedRateLimitStore } from "./rate-limit.js";
@@ -301,8 +302,11 @@ export async function bootTwoTenantApp(
   await runMigrations(db.connectionString);
   const a = await seedScopedOrg(db.sql, "matrix-a");
   const b = await seedScopedOrg(db.sql, "matrix-b");
-  const ra = await seedTenantResources(db.sql, a);
-  const rb = await seedTenantResources(db.sql, b);
+  const seal = {
+    sealWebhookSecret: (o: string, id: string) => sealedWebhookSecret(o, id),
+  };
+  const ra = await seedTenantResources(db.sql, a, seal);
+  const rb = await seedTenantResources(db.sql, b, seal);
   const appSql = await db.appSql();
   const app = createApp({
     rateLimitStore: isolatedRateLimitStore(appSql),

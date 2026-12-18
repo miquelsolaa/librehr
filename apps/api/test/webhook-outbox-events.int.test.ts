@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hashKioskPin } from "@librehr/core";
 import { TimeCorrectionRepository, withTenant } from "@librehr/db";
+import { insertWebhookFixture } from "@librehr/db/test-support/webhook-fixtures";
 import type { StoragePort } from "../src/ports/storage.js";
 import type {
   MalwareScannerPort,
@@ -41,6 +42,7 @@ const ALL_EVENTS = [
   "leave.requested",
   "leave.approved",
   "leave.rejected",
+  "leave.cancelled",
   "time.clocked",
   "document.uploaded",
 ];
@@ -60,13 +62,14 @@ describe("webhook deliveries are queued with each event (ADM-006)", () => {
   let ctx: TwoTenantContext;
   const hooks = { all: "", disabled: "", leaveOnly: "", otherTenant: "" };
 
-  const addHook = async (org: string, events: string[], enabled = true) => {
-    const [row] = await ctx.db.sql<{ id: string }[]>`
-      INSERT INTO webhooks (organization_id, name, url, secret, events, enabled)
-      VALUES (${org}, 'Receiver', 'https://hooks.example.com/in', 's',
-        ${ctx.db.sql.json(events)}, ${enabled}) RETURNING id`;
-    return row!.id;
-  };
+  const addHook = async (org: string, events: string[], enabled = true) =>
+    (
+      await insertWebhookFixture(ctx.db.sql, {
+        organizationId: org,
+        events,
+        enabled,
+      })
+    ).id;
 
   const outbox = () =>
     ctx.db.sql<OutboxRow[]>`

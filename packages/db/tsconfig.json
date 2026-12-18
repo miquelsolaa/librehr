@@ -3,5 +3,11 @@
   "compilerOptions": {
     "rootDir": "."
   },
-  "include": ["src/**/*", "seeds/**/*", "test/**/*", "drizzle.config.ts"]
+  "include": [
+    "src/**/*",
+    "seeds/**/*",
+    "test/**/*",
+    "test-support/**/*",
+    "drizzle.config.ts"
+  ]
 }

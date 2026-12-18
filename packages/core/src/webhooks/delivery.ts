@@ -29,6 +29,8 @@ export interface WebhookEventDataMap {
   "leave.requested": { leaveRequestId: string; employeeId: string };
   "leave.approved": { leaveRequestId: string; employeeId: string };
   "leave.rejected": { leaveRequestId: string; employeeId: string };
+  /** A pending request withdrawn, or an approved one cancelled. */
+  "leave.cancelled": { leaveRequestId: string; employeeId: string };
   "time.clocked": {
     timeEventId: string;
     employeeId: string;
