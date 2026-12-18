@@ -22,14 +22,15 @@ const MeContext = React.createContext<MeValue | null>(null);
 /**
  * One `GET /v1/me` for the whole app shell. The layout, the email banner and
  * any page read the same answer through `useMe()` instead of asking again.
+ *
+ * It is also the one place that notices an expired or revoked session: a 401
+ * here forgets the cached profile and opens sign-in (the query's default),
+ * for every role including kiosk devices. Other shell queries ignore 401s so
+ * only this one navigates.
  */
 export function MeProvider({ children }: { children: React.ReactNode }) {
-  const { data, loading, error, refetch } = useApiQuery(
-    "me",
-    (client) => client.getMe(),
-    // Screens show their own signed-out state; the shell must not navigate
-    // away from them.
-    { onUnauthorized: "ignore" },
+  const { data, loading, error, refetch } = useApiQuery("me", (client) =>
+    client.getMe(),
   );
   // AUTH-003: any screen refused with TWO_FACTOR_ENROLMENT_REQUIRED makes
   // the shell ask again; the answer then routes the person to enrolment.

@@ -188,6 +188,26 @@ describe("extractReleaseNotes", () => {
     );
   });
 
+  it("keeps every group, including Known limitations and Upgrade notes", () => {
+    // The GitHub Release body is this output (release.yml); the v1.0 council
+    // requires the disclaimer and accepted limitations to reach it (D-0).
+    const body = [
+      "### Fixed",
+      "",
+      "- A fix.",
+      "",
+      "### Known limitations",
+      "",
+      "- **No independent review:** see [the council](https://example.invalid).",
+      "",
+      "### Upgrade notes",
+      "",
+      "- Set a variable.",
+    ].join("\n");
+    const text = `# Changelog\n\n## [1.0.0] - 2026-12-20\n\n${body}\n\n## [0.1.0] - 2026-12-01\n\n- First.\n`;
+    assert.equal(extractReleaseNotes(text, "1.0.0"), `${body}\n`);
+  });
+
   it("refuses a missing or empty section", () => {
     assert.throws(
       () => extractReleaseNotes(CHANGELOG, "9.9.9"),

@@ -27,6 +27,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/images.yml"
+      - "infra/scripts/ci/write-smoke-env.sh"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -203,26 +204,9 @@ jobs:
         shell: bash
         run: |
           echo "SMOKE_ENV_FILE=${RUNNER_TEMP}/smoke.env" >> "${GITHUB_ENV}"
-          SMOKE_ENV_FILE="${RUNNER_TEMP}/smoke.env"
-          umask 077
-          {
-            echo "LIBREHR_VERSION=${LIBREHR_VERSION}"
-            echo "LIBREHR_IMAGE_PREFIX=${LIBREHR_IMAGE_PREFIX}"
-            echo "DOMAIN=${SMOKE_DOMAIN}"
-            echo "APP_URL=https://${SMOKE_DOMAIN}"
-            echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
-            echo "SMTP_HOST=localhost"
-          } > "${SMOKE_ENV_FILE}"
-          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD LIBREHR_WORKER_PASSWORD; do
-            value="$(openssl rand -hex 32)"
-            echo "::add-mask::${value}"
-            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
-          done
-          for name in BETTER_AUTH_SECRET ENVELOPE_MASTER_KEY SESSION_SECRET TIME_CHAIN_KEY; do
-            value="$(openssl rand -base64 32)"
-            echo "::add-mask::${value}"
-            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
-          done
+          # Shared with ci.yml and nightly-restore-test.yml so they cannot drift.
+          ./infra/scripts/ci/write-smoke-env.sh "${RUNNER_TEMP}/smoke.env" \
+            "${LIBREHR_VERSION}" "${LIBREHR_IMAGE_PREFIX}" "${SMOKE_DOMAIN}"
 
       - name: Pull the published images and start the stack
         shell: bash
