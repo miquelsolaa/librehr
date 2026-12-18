@@ -1,8 +1,12 @@
 // POST /webhooks/:id/test: split from webhooks.ts to keep files small.
 import type { Hono } from "hono";
 import { createProblemDetails } from "@librehr/contracts";
-import {} from "@librehr/db";
-import { signWebhookPayload } from "@librehr/core";
+import { randomUUID } from "node:crypto";
+import {
+  buildWebhookRequest,
+  isWebhookSuccess,
+  WEBHOOK_REQUEST_TIMEOUT_MS,
+} from "@librehr/core";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
@@ -64,24 +68,22 @@ export function registerWebhookTestRoute(router: Hono, deps: WebhookRouteDeps) {
     // connects only to the addresses validated here (no second lookup).
     const target = await resolveOutboundTarget(webhook.url, urlPolicy);
 
-    const timestamp = Math.floor(Date.now() / 1000);
-    const testPayload = JSON.stringify({
+    // Framed and signed like a real event delivery (same headers, a fresh
+    // delivery id), so a receiver can test its verification code with it.
+    const { body, headers } = buildWebhookRequest({
+      deliveryId: randomUUID(),
       event: "test.ping",
-      timestamp: new Date().toISOString(),
       organizationId: user.organizationId,
+      occurredAt: new Date().toISOString(),
       data: {
         message:
           "This is a test event from LibreHR to verify outbound webhook delivery.",
         webhookId: webhook.id,
         webhookName: webhook.name,
       },
+      secret: webhook.secret,
+      timestamp: Math.floor(Date.now() / 1000),
     });
-
-    const { header } = signWebhookPayload(
-      testPayload,
-      webhook.secret,
-      timestamp,
-    );
 
     const startTime = performance.now();
     let statusCode = 0;
@@ -94,20 +96,14 @@ export function registerWebhookTestRoute(router: Hono, deps: WebhookRouteDeps) {
       // to an internal address that was never checked, so it is reported.
       const response = await send(target, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": "LibreHR-Webhook-Engine/1.0",
-          "X-LibreHR-Signature-256": header,
-          "X-LibreHR-Timestamp": String(timestamp),
-          "X-LibreHR-Event": "test.ping",
-        },
-        body: testPayload,
-        timeoutMs: 5000,
+        headers,
+        body,
+        timeoutMs: WEBHOOK_REQUEST_TIMEOUT_MS,
       });
 
       durationMs = Math.round(performance.now() - startTime);
       statusCode = response.status;
-      success = statusCode >= 200 && statusCode < 300;
+      success = isWebhookSuccess(statusCode);
       if (statusCode >= 300 && statusCode < 400) {
         errorMessage =
           "The endpoint answered with a redirect, which is not followed";

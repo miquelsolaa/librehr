@@ -15,6 +15,7 @@ import type { Hono } from "hono";
 import type { EmployeeRoutesContext } from "./employees-context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export function registerLifecycleRoutes(
   router: Hono,
   ctx: EmployeeRoutesContext,
@@ -92,6 +93,10 @@ export function registerLifecycleRoutes(
           sessionsRevoked: access.sessions,
           tokensRevoked: access.tokens,
         },
+      });
+      await queueWebhookEvent(tx, "employee.terminated", {
+        employeeId: id,
+        terminationDate: input.terminationDate,
       });
       return result;
     });

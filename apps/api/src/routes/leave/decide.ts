@@ -23,6 +23,7 @@ import { IdParamSchema, parseParams } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 
 import { withUserTenant } from "../../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../../lib/webhook-outbox.js";
 export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
   const { sql, leaveRepo, employeeRepo, notificationRepo, auditRepo, options } =
     deps;
@@ -181,6 +182,14 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
                 hasReason: hasDecisionReason(parsed.data.reason),
               },
             },
+      );
+
+      await queueWebhookEvent(
+        tx,
+        parsed.data.decision === "approve"
+          ? "leave.approved"
+          : "leave.rejected",
+        { leaveRequestId: requestId, employeeId: targetEmp.id },
       );
 
       // Notify employee

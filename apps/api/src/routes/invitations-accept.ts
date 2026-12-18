@@ -18,6 +18,7 @@ import { hashPassword, verifyPassword } from "../lib/password.js";
 import { setSessionCookie } from "../lib/session-cookie.js";
 import type { Hono } from "hono";
 import type { InvitationRoutesContext } from "./invitations-context.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 
 export function registerInvitationAcceptRoute(
   router: Hono,
@@ -222,13 +223,16 @@ export function registerInvitationAcceptRoute(
           const firstName = nameParts[0] ?? name;
           const lastName = nameParts.slice(1).join(" ") || "Employee";
 
-          await employeeRepo.create(tx, {
+          const created = await employeeRepo.create(tx, {
             userId: user.id,
             firstName,
             lastName,
             email: user.email,
             // Null only when the department was deleted since the invite.
             departmentId: accepted.departmentId,
+          });
+          await queueWebhookEvent(tx, "employee.created", {
+            employeeId: created.id,
           });
         }
 

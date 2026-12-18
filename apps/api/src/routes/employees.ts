@@ -43,6 +43,7 @@ import { registerOrgChartRoutes } from "./employees-org-chart.js";
 import { registerSelfServiceRoutes } from "./employees-self-service.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export interface EmployeeRouteOptions {
   /** TRUST_PROXY: hops whose X-Forwarded-For entries are believed. */
   trustProxy?: number | undefined;
@@ -201,6 +202,7 @@ export function createEmployeeRoutes(
         resourceType: "employee",
         resourceId: emp.id,
       });
+      await queueWebhookEvent(tx, "employee.created", { employeeId: emp.id });
 
       return emp;
     });

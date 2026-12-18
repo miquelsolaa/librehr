@@ -19,6 +19,7 @@ import { can, roleContext } from "../policies/can.js";
 
 /** Default import rate limit per user: dry runs are repeated while fixing a file. */
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 export const DEFAULT_EMPLOYEE_IMPORT_RATE_LIMIT = { windowMs: 60_000, max: 10 };
 
 export interface EmployeeImportRouteOptions {
@@ -113,7 +114,7 @@ export function createEmployeeImportRoutes(
         // validation pairs jobTitle with employmentType; without them no
         // employment period is created. A period without a start date
         // starts today in the employee's location (else organization) zone.
-        await empRepo.create(tx, {
+        const created = await empRepo.create(tx, {
           firstName: row.firstName,
           lastName: row.lastName,
           email: row.email,
@@ -130,6 +131,9 @@ export function createEmployeeImportRoutes(
                 startDate: row.startDate,
               }
             : {}),
+        });
+        await queueWebhookEvent(tx, "employee.created", {
+          employeeId: created.id,
         });
       }
 

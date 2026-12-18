@@ -31,6 +31,7 @@ import type { DocumentRouteOptions } from "./documents.js";
 import { createDocumentRateLimiters } from "./document-rate-limits.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 const notFound = () => new NotFoundError({ detail: "Document not found" });
 
 function userOf(c: Context): AuthUser {
@@ -146,6 +147,11 @@ export function createDocumentVersionRoutes(
             category: doc.category,
             versionNumber,
           },
+        });
+        await queueWebhookEvent(tx, "document.uploaded", {
+          documentId: id,
+          employeeId: doc.employeeId,
+          version: versionNumber,
         });
         return doc;
       }).catch(async (error: unknown) => {
