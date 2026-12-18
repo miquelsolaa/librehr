@@ -51,7 +51,7 @@ All legal and regulatory revisions affecting LibreHR are tracked here.
 - **Token Security & Scoping (`ADM-006`):** Personal Access Tokens (PATs) use high-entropy prefixing (`lhr_`), one-way SHA-256 storage, and strict scope verification, preventing credential leakage in compliance with ISO/IEC 27001 access control requirements.
 - **Continuous Tamper-Evidence Verification (`TIM-002`):** Automated background worker job runs cryptographic hash chain integrity audits across all historical time tracking events to detect and flag anomalies for Labour Inspection compliance.
 - **Gestoría Payroll Data Minimization (`RPT-002`):** Gestoría export strictly contains aggregated working days, statutory leaves, and overtime, omitting unauthorized personal and special category data.
-- **iCalendar Anonymization (`LEA-009`):** Calendar subscription feeds disclose only presence vs absence statuses and statutory holidays, protecting employee privacy from public disclosure.
+- **iCalendar Anonymization (`LEA-009`):** The iCalendar feed masks leave types per viewer as the team calendar does. It contains approved absences only, no public holidays. (Corrected in December 2026: an earlier version of this entry claimed statutory holidays. Secret subscription URLs, which always show absences as "Away", came later.)
 
 ## [2026-11-02] - Milestone M4: Documents, Payslips & GDPR Subject Access Requests
 

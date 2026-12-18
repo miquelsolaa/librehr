@@ -198,6 +198,13 @@ GET /v1/calendar/team-absences
 GET /v1/calendar/team-absences
 GET /v1/calendar/feed.ics
 GET /v1/calendar/feed.ics
+GET /v1/calendar/subscription
+GET /v1/calendar/subscription
+POST /v1/calendar/subscription
+POST /v1/calendar/subscription
+DELETE /v1/calendar/subscription
+DELETE /v1/calendar/subscription
+GET /v1/calendar/subscription/:file
 GET /v1/notifications
 GET /v1/notifications
 PATCH /v1/notifications/:id/read

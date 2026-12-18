@@ -9,6 +9,10 @@ import {
   zodToOpenAPIRegistry,
 } from "@asteasolutions/zod-to-openapi";
 import { ProblemDetailsSchema } from "../src/errors.js";
+import {
+  CalendarSubscriptionSchema,
+  CreatedCalendarSubscriptionSchema,
+} from "../src/calendar-subscription.js";
 import { EditionResponseSchema } from "../src/edition.js";
 import {
   SsoAuthorizeRequestSchema,
@@ -299,6 +303,11 @@ registry.register("DecideLeaveRequest", DecideLeaveRequestSchema);
 registry.register("AdjustBalanceRequest", AdjustBalanceRequestSchema);
 registry.register("Holiday", HolidaySchema);
 registry.register("TeamAbsence", TeamAbsenceSchema);
+registry.register("CalendarSubscription", CalendarSubscriptionSchema);
+registry.register(
+  "CreatedCalendarSubscription",
+  CreatedCalendarSubscriptionSchema,
+);
 registry.register("BlackoutPeriod", BlackoutPeriodSchema);
 registry.register("CreateBlackoutPeriod", CreateBlackoutPeriodSchema);
 registry.register("ApprovalDelegation", ApprovalDelegationSchema);
@@ -2167,6 +2176,78 @@ registry.registerPath({
   },
 });
 
+// Calendar subscription URLs (LEA-009)
+registry.registerPath({
+  method: "get",
+  path: "/v1/calendar/subscription",
+  summary:
+    "Whether the caller has a secret calendar subscription URL, when it was created and last fetched. Never returns the URL",
+  responses: {
+    200: {
+      description: "Subscription status",
+      content: {
+        "application/json": { schema: CalendarSubscriptionSchema },
+      },
+    },
+    403: problem("The role holds no leave.request.read (external auditor)"),
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/v1/calendar/subscription",
+  summary:
+    "Creates the caller's secret calendar subscription URL, revoking any previous one. The URL is returned once; only a hash is stored. Audited (calendar.subscription.create). Browser sessions only",
+  responses: {
+    201: {
+      description: "The new feed path, to make absolute with the API origin",
+      content: {
+        "application/json": { schema: CreatedCalendarSubscriptionSchema },
+      },
+    },
+    403: problem("The role holds no leave.request.read (external auditor)"),
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/v1/calendar/subscription",
+  summary:
+    "Revokes the caller's secret calendar subscription URL. Audited (calendar.subscription.revoke)",
+  responses: {
+    200: {
+      description: "Revoked",
+      content: {
+        "application/json": {
+          schema: z.object({ success: z.literal(true) }),
+        },
+      },
+    },
+    404: problem("SUBSCRIPTION_NOT_FOUND: the caller has no URL to revoke"),
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/calendar/subscription/{file}",
+  summary:
+    'iCalendar feed of a secret subscription URL, for calendar apps: no session, the secret in the path authenticates. Absences from 30 days ago to 90 days ahead that the owner\'s absence calendar shows, each as "<name> - Away". No public holidays',
+  request: {
+    params: z.object({
+      file: z.string().openapi({ example: "lhrcal_<secret>.ics" }),
+    }),
+  },
+  responses: {
+    200: {
+      description: "iCalendar (RFC 5545) feed",
+      content: { "text/calendar": { schema: z.string() } },
+    },
+    404: problem(
+      "FEED_NOT_FOUND: unknown, revoked or malformed URL, or the owner may no longer read the calendar",
+    ),
+  },
+});
+
 // Approvals inbox (LEA-004, LEA-008, TIM-003)
 registry.registerPath({
   method: "get",
@@ -3774,6 +3855,10 @@ import type {
   CreateApprovalDelegation,
 } from '../src/leave.js';
 import type {
+  CalendarSubscription,
+  CreatedCalendarSubscription,
+} from '../src/calendar-subscription.js';
+import type {
   ShiftTemplate,
   CreateShiftTemplateRequest,
   ShiftPattern,
@@ -4396,6 +4481,23 @@ export class LibreHrApiClient {
     if (params.departmentId) searchParams.set('departmentId', params.departmentId);
     if (params.groupId) searchParams.set('groupId', params.groupId);
     return this.request<TeamAbsence[]>(\`/v1/calendar/team-absences?\${searchParams.toString()}\`);
+  }
+
+  // Calendar subscription URLs (LEA-009)
+  async getCalendarSubscription(): Promise<CalendarSubscription> {
+    return this.request<CalendarSubscription>('/v1/calendar/subscription');
+  }
+
+  async createCalendarSubscription(): Promise<CreatedCalendarSubscription> {
+    return this.request<CreatedCalendarSubscription>('/v1/calendar/subscription', {
+      method: 'POST',
+    });
+  }
+
+  async revokeCalendarSubscription(): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/v1/calendar/subscription', {
+      method: 'DELETE',
+    });
   }
 
   // Blackout Periods & Coverage (LEA-007)

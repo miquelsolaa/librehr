@@ -5,23 +5,20 @@ import type { AuthUser, CreateLeaveRequest } from "@librehr/contracts";
 import {
   validateLeaveRequest,
   calculateWorkingDays,
+  chargeableLeaveDays,
   availableAfterPending,
 } from "@librehr/core";
 import {
   type TenantTx,
   LeaveRepository,
-  HolidayRepository,
   EmployeeRepository,
-  NotificationRepository,
-  AuditRepository,
 } from "@librehr/db";
 import { can } from "../policies/can.js";
-import { businessToday } from "../lib/business-date.js";
-import { notifyLeaveApprovers } from "../lib/leave-notice-dispatch.js";
 import { checkLeaveCoverage } from "../lib/leave-coverage.js";
 import { leaveSubmissionError } from "./leave-submission-error.js";
-import { queueWebhookEvent } from "./webhook-outbox.js";
 import { allowsNegativeBalance } from "./leave-balance-check.js";
+import { resolveLeaveHolidays } from "./leave-holidays.js";
+import { completeLeaveSubmission } from "./leave-submission-effects.js";
 
 /** Longest leave request, in calendar years between its first and last day. */
 const MAX_REQUEST_SPAN_YEARS = 10;
@@ -43,10 +40,7 @@ export async function submitLeaveRequest(
 ) {
   const { c, user, reqData } = input;
   const leaveRepo = new LeaveRepository();
-  const holidayRepo = new HolidayRepository();
   const employeeRepo = new EmployeeRepository();
-  const notificationRepo = new NotificationRepository();
-  const auditRepo = new AuditRepository();
   let employeeId = reqData.employeeId;
   const currentEmp = await employeeRepo.findByUserId(tx, user.id);
 
@@ -80,8 +74,11 @@ export async function submitLeaveRequest(
   await leaveRepo.lockEmployeeRequests(tx, employeeId);
 
   // The leave type must belong to this tenant: its ledger entries
-  // reference it (LEA-005, same-tenant foreign key since 0033).
-  if (!(await leaveRepo.findLeaveTypeById(tx, reqData.leaveTypeId))) {
+  // reference it (LEA-005, same-tenant foreign key since 0033). Its flags
+  // decide how days are counted, whether half days are allowed and whether
+  // it needs approval (LEA-001).
+  const leaveType = await leaveRepo.findLeaveTypeById(tx, reqData.leaveTypeId);
+  if (!leaveType) {
     throw leaveSubmissionError({
       error: "LEAVE_TYPE_NOT_FOUND",
       message: "Unknown leave type",
@@ -92,36 +89,46 @@ export async function submitLeaveRequest(
   // to January request must not count 1 and 6 January as working days.
   const startYear = Number(reqData.startDate.slice(0, 4));
   const endYear = Number(reqData.endDate.slice(0, 4));
-  // One calendar read per year, so an absurd span is refused up front.
+  // Holidays are resolved per year, so an absurd span is refused up front.
   if (endYear - startYear > MAX_REQUEST_SPAN_YEARS) {
     throw leaveSubmissionError({
       error: "INVALID_DATES",
       message: "Invalid date range",
     });
   }
-  const holidaysSet = new Set<string>();
-  if (targetEmp.locationId) {
-    // Read only (LEA-003): a location with no calendar has no holidays.
-    for (let year = startYear; year <= endYear; year++) {
-      const holidays = await holidayRepo.getHolidaysForLocation(
-        tx,
-        targetEmp.locationId,
-        year,
-      );
-      for (const h of holidays) holidaysSet.add(h.date);
-    }
+  // A year without a calendar falls back to the statutory one; a year that
+  // has neither is refused rather than charged (finding 21). Calendar-day
+  // types charge holidays anyway, so they need no calendar.
+  const holidays = await resolveLeaveHolidays(tx, {
+    locationId: targetEmp.locationId,
+    firstYear: startYear,
+    lastYear: endYear,
+  });
+  if (leaveType.countsWorkingDays && holidays.uncoveredYears.length > 0) {
+    throw leaveSubmissionError({
+      error: "HOLIDAY_CALENDAR_MISSING",
+      message: `No public holiday calendar is set up for ${holidays.uncoveredYears.join(", ")}; HR must add one before leave can be booked`,
+    });
   }
+  const holidaysSet = holidays.dates;
 
-  // Calculate working days
+  // Working days (coverage, LEA-007) and the days charged, which are
+  // calendar days for a type that does not count working days.
   let workingDaysCalc;
+  let chargedDays: number;
   try {
-    workingDaysCalc = calculateWorkingDays({
+    const range = {
       startDate: reqData.startDate,
       endDate: reqData.endDate,
       halfDayStart: reqData.halfDayStart,
       halfDayEnd: reqData.halfDayEnd,
       holidays: holidaysSet,
-    });
+    };
+    workingDaysCalc = calculateWorkingDays(range);
+    chargedDays = chargeableLeaveDays({
+      ...range,
+      countsWorkingDays: leaveType.countsWorkingDays,
+    }).totalWorkingDays;
   } catch {
     // Inverted or impossible dates (e.g. 2027-02-30). The thrown text
     // echoes input and internals, so the client gets a fixed detail.
@@ -131,7 +138,7 @@ export async function submitLeaveRequest(
     });
   }
 
-  if (workingDaysCalc.totalWorkingDays <= 0) {
+  if (chargedDays <= 0) {
     throw leaveSubmissionError({
       error: "ZERO_DAYS",
       message: "The requested period contains 0 working days",
@@ -207,6 +214,8 @@ export async function submitLeaveRequest(
       limitedTypeIds,
     ),
     allowNegativeBalance: allowNegative,
+    countsWorkingDays: leaveType.countsWorkingDays,
+    halfDaysAllowed: leaveType.halfDaysAllowed,
   });
 
   if (!validation.valid) {
@@ -224,50 +233,18 @@ export async function submitLeaveRequest(
     endDate: reqData.endDate,
     halfDayStart: reqData.halfDayStart,
     halfDayEnd: reqData.halfDayEnd,
-    workingDays: workingDaysCalc.totalWorkingDays,
+    workingDays: chargedDays,
     notes: reqData.notes ?? null,
   });
 
-  // Audit log
-  await auditRepo.log(tx, {
-    actorId: user.id,
-    action: "leave.request.create",
-    resourceType: "leave_request",
-    resourceId: newReq.id,
-    metadata: {
-      employeeId,
-      startDate: reqData.startDate,
-      endDate: reqData.endDate,
-      workingDays: workingDaysCalc.totalWorkingDays,
-    },
-  });
-  await queueWebhookEvent(tx, "leave.requested", {
-    leaveRequestId: newReq.id,
-    employeeId,
-  });
-
-  // In-app notification to manager (if designated)
-  if (targetEmp.managerId) {
-    const managerEmp = await employeeRepo.findById(tx, targetEmp.managerId);
-    if (managerEmp?.userId) {
-      await notificationRepo.create(tx, {
-        userId: managerEmp.userId,
-        title: "New Leave Request",
-        body: `${targetEmp.firstName} ${targetEmp.lastName} requested ${workingDaysCalc.totalWorkingDays} day(s) off (${reqData.startDate} to ${reqData.endDate}).`,
-        category: "leave_request",
-        link: "/approvals",
-      });
-    }
-  }
-
-  // NOT-001: approvers hear about the request by email after commit.
-  await notifyLeaveApprovers(tx, {
+  const request = await completeLeaveSubmission(tx, {
+    c,
+    user,
+    request: newReq,
     employee: targetEmp,
-    employeeName: `${targetEmp.firstName} ${targetEmp.lastName}`,
-    startDate: reqData.startDate,
-    endDate: reqData.endDate,
-    today: await businessToday(c, tx),
+    requiresApproval: leaveType.requiresApproval,
+    holidaySource: holidays.source,
     appUrl: input.appUrl,
   });
-  return { request: newReq, employee: targetEmp };
+  return { request, employee: targetEmp };
 }

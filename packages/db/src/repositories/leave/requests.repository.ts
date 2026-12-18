@@ -150,10 +150,14 @@ export class LeaveRequestsRepository {
     return rows[0]?.status ?? null;
   }
 
+  /**
+   * `approverId` is null only for a request approved at submission because
+   * its leave type requires no approval (LEA-001).
+   */
   async approveLeaveRequest(
     tx: TenantTx,
     id: string,
-    approverId: string,
+    approverId: string | null,
     reason?: string | undefined,
   ): Promise<LeaveRequestRow> {
     const req = await this.getLeaveRequestById(tx, id);
@@ -207,11 +211,14 @@ export class LeaveRequestsRepository {
   }
 
   /**
-   * `today` is the business date of the cancellation in the employee's
-   * location (or organization) time zone; a compensating reversal takes
-   * effect on it. The decision reason is kept: who cancelled is in the
-   * `leave.request.cancel` audit entry, and an approver's reason (for
-   * example a LEA-004 self-approval) must survive cancellation.
+   * A compensating reversal takes effect on the request's start date, the
+   * date of the usage it cancels, so both land in the same leave year: a
+   * future request cancelled before a year-end close must not inflate the
+   * closing year's balance (an enforced close would forfeit days never
+   * used). The ledger stays append-only. The decision reason is kept: who
+   * cancelled is in the `leave.request.cancel` audit entry, and an
+   * approver's reason (for example a LEA-004 self-approval) must survive
+   * cancellation.
    *
    * The row is locked first, so two cancellations at once cannot both
    * append a reversal. An expected refusal is a result, not a thrown
@@ -220,7 +227,6 @@ export class LeaveRequestsRepository {
   async cancelLeaveRequest(
     tx: TenantTx,
     id: string,
-    today: string,
   ): Promise<CancelLeaveRequestResult> {
     const lockedStatus = await this.lockForDecision(tx, id);
     if (lockedStatus === null) return { ok: false, reason: "NOT_FOUND" };
@@ -241,7 +247,7 @@ export class LeaveRequestsRepository {
         amount: Math.abs(req.workingDays),
         sourceRef: id,
         note: `Compensating reversal for cancelled request ${req.startDate} to ${req.endDate}`,
-        effectiveDate: today,
+        effectiveDate: req.startDate,
       });
       reversalEntryId = reversal.id;
     }

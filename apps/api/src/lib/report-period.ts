@@ -8,12 +8,12 @@ import {
 } from "@librehr/core";
 import {
   EmployeeRepository,
-  HolidayRepository,
   loadEmploymentPeriods,
   ReportRepository,
   type TenantTx,
 } from "@librehr/db";
 import { AppError } from "../errors/index.js";
+import { resolveLeaveHolidays } from "./leave-holidays.js";
 
 export interface ReportPeriod {
   startDate: string;
@@ -46,7 +46,6 @@ export interface ReportPeriodEmployee {
 }
 
 const employeeRepo = new EmployeeRepository();
-const holidayRepo = new HolidayRepository();
 const reportRepo = new ReportRepository();
 
 /**
@@ -70,33 +69,37 @@ function assertReportSize(
     });
 }
 
+/** Key of the holidays of employees without a location. */
+const NO_LOCATION = "";
+
+/**
+ * Holidays per employee location, resolved as for leave requests
+ * (`resolveLeaveHolidays`): a year without a calendar uses the statutory
+ * one, and employees without a location get the organization's only
+ * location or national holidays (finding 21). A year nothing covers adds
+ * no holidays: a report cannot refuse.
+ */
 async function holidaysByLocation(
   tx: TenantTx,
   locationIds: readonly (string | null)[],
   period: ReportPeriod,
 ): Promise<Map<string, Set<string>>> {
-  const first = Number(period.startDate.slice(0, 4));
-  const last = Number(period.endDate.slice(0, 4));
   const result = new Map<string, Set<string>>();
   for (const locationId of new Set(locationIds)) {
-    if (!locationId) continue;
-    const dates = new Set<string>();
-    for (let year = first; year <= last; year++)
-      for (const holiday of await holidayRepo.getHolidaysForLocation(
-        tx,
-        locationId,
-        year,
-      ))
-        dates.add(holiday.date);
-    result.set(locationId, dates);
+    const { dates } = await resolveLeaveHolidays(tx, {
+      locationId,
+      firstYear: Number(period.startDate.slice(0, 4)),
+      lastYear: Number(period.endDate.slice(0, 4)),
+    });
+    result.set(locationId ?? NO_LOCATION, dates);
   }
   return result;
 }
 
 /**
  * Everyone employed (or with recorded work) in the period, with their
- * planned working days and approved absences. Location holidays apply as in
- * leave requests; an employee without a location has none.
+ * planned working days and approved absences. Holidays apply as in leave
+ * requests.
  */
 export async function loadReportPeriod(
   tx: TenantTx,
@@ -134,9 +137,8 @@ export async function loadReportPeriod(
   }
   return listed.map((employee) => {
     const employmentPeriods = periods.get(employee.id) ?? null;
-    const own = employee.locationId
-      ? (holidays.get(employee.locationId) ?? new Set<string>())
-      : new Set<string>();
+    const own =
+      holidays.get(employee.locationId ?? NO_LOCATION) ?? new Set<string>();
     const plannedDates = plannedWorkingDates({
       ...period,
       holidays: own,

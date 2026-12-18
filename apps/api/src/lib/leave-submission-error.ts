@@ -48,6 +48,13 @@ export function leaveSubmissionError(result: {
         code,
         detail: message,
       });
+    case "HOLIDAY_CALENDAR_MISSING":
+      return new LeaveSubmissionError({
+        status: 409,
+        title: "Holiday calendar not set up",
+        code,
+        detail: message,
+      });
     case "OVERLAPPING_REQUEST":
       return new LeaveSubmissionError({
         status: 409,

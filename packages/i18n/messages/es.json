@@ -861,7 +861,13 @@
     "calendarFiltersError": "No se han podido cargar los filtros.",
     "calendarFiltersRetry": "Reintentar",
     "calendarLoadError": "No se ha podido cargar el calendario del equipo. Comprueba la conexión e inténtalo de nuevo.",
-    "calendarFilterTeams": "Equipos"
+    "calendarFilterTeams": "Equipos",
+    "requestHalfDaysNotAllowed": "Este tipo de ausencia solo se puede pedir por días completos.",
+    "requestHolidayCalendarMissing": "Todavía no hay calendario de festivos para estas fechas. Pide a RR. HH. que lo configure antes de solicitar esta ausencia.",
+    "leaveTypesLoadError": "No se han podido cargar los tipos de ausencia, así que todavía no se puede enviar la solicitud.",
+    "wholeDaysOnly": "Solo días completos",
+    "countsCalendarDays": "Cuenta días naturales",
+    "noApprovalNeeded": "Se aprueba al enviarla"
   },
   "approvals": {
     "title": "Aprobaciones",
@@ -901,7 +907,9 @@
     "leaveDetails": "{type} · {dates} · {days, plural, one {# día laborable} other {# días laborables}}",
     "correctionDetails": "{event} · {when}",
     "approveCorrectionTitle": "Aprobar la corrección",
-    "rejectCorrectionTitle": "Rechazar la corrección"
+    "rejectCorrectionTitle": "Rechazar la corrección",
+    "overdrawWarning": "Si apruebas esta solicitud, el saldo de la persona queda {days, plural, one {# día} other {# días}} por debajo de cero. Su política no permite saldo negativo. ¿La apruebas igualmente?",
+    "confirmOverdraw": "Aprobar igualmente"
   },
   "notifications": {
     "actionError": "No se han podido actualizar las notificaciones. Inténtalo de nuevo.",
@@ -1776,5 +1784,24 @@
     "noTeamLead": "Sin responsable del equipo",
     "selectedLead": "Responsable del equipo seleccionado",
     "teamOptionsError": "No se han podido cargar algunas opciones del equipo."
+  },
+  "calendarSubscription": {
+    "title": "Suscribirse desde una aplicación de calendario",
+    "description": "Un enlace privado al que tu aplicación de calendario se puede suscribir. Muestra quién está ausente, nunca el tipo de ausencia. Cualquiera que tenga el enlace lo puede ver: no lo compartas y revócalo si se filtra.",
+    "loadError": "No se ha podido cargar la configuración del enlace de calendario.",
+    "retry": "Reintentar",
+    "none": "No tienes ningún enlace de calendario.",
+    "active": "Enlace creado el {created}. Último uso: {used}.",
+    "neverUsed": "nunca",
+    "create": "Crear enlace",
+    "regenerate": "Crear un enlace nuevo",
+    "regenerateHint": "Un enlace nuevo hace que el actual deje de funcionar.",
+    "revoke": "Revocar enlace",
+    "revoked": "Se ha revocado el enlace de calendario. Las aplicaciones suscritas dejan de actualizarse.",
+    "linkLabel": "Tu enlace de calendario",
+    "linkShownOnce": "Cópialo ahora y pégalo en la opción \"suscribirse desde URL\" de tu aplicación de calendario. No se vuelve a mostrar.",
+    "copy": "Copiar enlace",
+    "copied": "Copiado",
+    "actionFailed": "No se ha podido guardar el cambio. Vuelve a intentarlo."
   }
 }

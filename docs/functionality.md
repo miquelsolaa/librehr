@@ -206,10 +206,13 @@ document for request and response details.
   reach active secondary members.
 
 - **Leave:** Leave types, balances, requests, decisions, cancellations, adjustments, blackouts,
-  delegations, holidays, team absences and ICS feed. A configured coverage percentage is required on
-  the primary department; secondary departments with a policy are checked too and blackouts apply
-  across all of them (`ORG-007`); half-day coverage can be unverifiable. Leave policy settings and
-  the Approvals inbox have dedicated screens.
+  delegations, holidays, team absences and ICS feed (signed-in download, or a private subscription
+  URL per user for calendar apps: created, replaced and revoked on the team calendar page, stored
+  hashed, audited, approved absences only, each shown as "Away", no public holidays; `LEA-009`).
+  Leave types can count calendar days, refuse half days or skip approval (`LEA-001`). A configured
+  coverage percentage is required on the primary department; secondary departments with a policy
+  are checked too and blackouts apply across all of them (`ORG-007`); half-day coverage can be
+  unverifiable. Leave policy settings and the Approvals inbox have dedicated screens.
 
 - **Working time:** Clock events, current status, timesheets, time exports, corrections, schedules,
   kiosk clocking, time bank, monthly timesheet closures and shift/roster endpoints. Timesheets and

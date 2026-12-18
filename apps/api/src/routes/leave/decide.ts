@@ -19,7 +19,7 @@ import {
 import { canOnEmployee, resolvePolicyContext } from "../../policies/context.js";
 import { businessToday } from "../../lib/business-date.js";
 import { notifyLeaveDecision } from "../../lib/leave-notice-dispatch.js";
-import { assertApprovalFitsBalance } from "../../lib/leave-balance-check.js";
+import { checkApprovalBalance } from "../../lib/leave-balance-check.js";
 import { IdParamSchema, parseParams } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 
@@ -140,14 +140,17 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
           detail: "This request has already been decided",
         });
       }
-      if (parsed.data.decision === "approve") {
-        await assertApprovalFitsBalance(c, tx, {
-          employeeId: req.employeeId,
-          locationId: targetEmp.locationId,
-          leaveTypeId: req.leaveTypeId,
-          workingDays: req.workingDays,
-        });
-      }
+      // LEA-004: an overdraw is flagged; the approver may confirm it.
+      const shortfallDays =
+        parsed.data.decision === "approve"
+          ? await checkApprovalBalance(c, tx, {
+              employeeId: req.employeeId,
+              locationId: targetEmp.locationId,
+              leaveTypeId: req.leaveTypeId,
+              workingDays: req.workingDays,
+              acknowledged: parsed.data.acknowledgeInsufficientBalance === true,
+            })
+          : null;
 
       // The same employee the checks above used (policy context).
       const approverId = ctx.employeeId ?? req.employeeId;
@@ -169,6 +172,12 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
         );
       }
 
+      // An acknowledged overdraw is audited as a number, no free text.
+      const overdraw =
+        shortfallDays === null
+          ? {}
+          : { balanceOverdrawAcknowledged: true, shortfallDays };
+
       // Audit log. A self-approval gets its own action and carries ids
       // only (ADM-002); the reason stays on the request itself.
       await auditRepo.log(
@@ -179,7 +188,11 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
               action: "leave.request.self_approve",
               resourceType: "leave_request",
               resourceId: requestId,
-              metadata: { decision: "approve", employeeId: targetEmp.id },
+              metadata: {
+                decision: "approve",
+                employeeId: targetEmp.id,
+                ...overdraw,
+              },
             }
           : {
               actorId: user.id,
@@ -192,6 +205,7 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
                 decision: parsed.data.decision,
                 employeeId: targetEmp.id,
                 hasReason: hasDecisionReason(parsed.data.reason),
+                ...overdraw,
               },
             },
       );

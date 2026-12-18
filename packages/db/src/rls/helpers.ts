@@ -55,6 +55,7 @@ export const TENANT_TABLES = [
   "retention_policies",
   "org_groups",
   "employee_memberships",
+  "calendar_feed_tokens",
 ] as const;
 
 export type TenantTable = (typeof TENANT_TABLES)[number];

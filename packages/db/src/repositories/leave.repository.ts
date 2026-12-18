@@ -107,6 +107,8 @@ export class LeaveRepository {
     this.delegationsPart.getActiveDelegationsForDelegate.bind(
       this.delegationsPart,
     );
+  readonly getActiveDelegationsOn =
+    this.delegationsPart.getActiveDelegationsOn.bind(this.delegationsPart);
   readonly listOtherLeaveDeciderCandidates =
     this.delegationsPart.listOtherLeaveDeciderCandidates.bind(
       this.delegationsPart,

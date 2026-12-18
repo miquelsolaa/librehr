@@ -49,15 +49,18 @@ export async function notifyCorrectionApprovers(
   const date = localDate(input.occurredAt, org?.timezone);
   const notice = correctionNotice(locale, input.employeeName, date);
   const outbound: OutboundNotice[] = [];
-  for (const userId of await correctionNoticeRecipients(tx, target)) {
-    await notificationRepo.create(tx, {
-      userId,
+  const recipients = await correctionNoticeRecipients(tx, target);
+  await notificationRepo.createForUsers(
+    tx,
+    recipients.map((r) => r.userId),
+    {
       title: notice.title,
       body: notice.body,
       category: "time_correction",
       link: "/approvals",
-    });
-    const to = await emailOfUser(tx, userId);
+    },
+  );
+  for (const { email: to } of recipients) {
     if (to && input.appUrl) {
       outbound.push({
         template: "correction",

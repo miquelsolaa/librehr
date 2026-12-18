@@ -67,7 +67,7 @@ describe("business dates in the organization and location time zone", () => {
     if (db) await db.close();
   });
 
-  it("dates a cancellation reversal at 23:30 UTC on 31 December as 1 January in Madrid", async () => {
+  it("dates a cancellation reversal on the usage date, not on the cancellation day", async () => {
     const requestId = await withTenant(
       db.sql,
       { organizationId: a.orgId },
@@ -99,7 +99,9 @@ describe("business dates in the organization and location time zone", () => {
     const rows = await db.sql<{ reversal: string }[]>`
       SELECT reversal_ledger_entry_id::text AS reversal FROM leave_requests WHERE id = ${requestId}
     `;
-    expect(await ledgerDate(rows[0]!.reversal)).toBe("2027-01-01");
+    // Finding 18: the reversal lands in the leave's own year, so a close
+    // of the year the cancellation happened in does not see the days.
+    expect(await ledgerDate(rows[0]!.reversal)).toBe("2027-02-01");
   });
 
   it("dates an undated balance adjustment in the employee's location zone", async () => {

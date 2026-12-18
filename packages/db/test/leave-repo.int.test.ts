@@ -4,6 +4,7 @@ import { runMigrations } from "../src/migrate.js";
 import { withTenant } from "../src/with-tenant.js";
 import { LeaveRepository } from "../src/repositories/leave.repository.js";
 import { EmployeeRepository } from "../src/repositories/employee.repository.js";
+import { yearEndBalance } from "@librehr/core";
 
 describe("LeaveRepository & Ledger Invariance (LEA-001, LEA-004, LEA-005)", () => {
   let db: TestDatabase | null = null;
@@ -97,11 +98,7 @@ describe("LeaveRepository & Ledger Invariance (LEA-001, LEA-004, LEA-005)", () =
       expect(balance.totalUsed).toBe(5);
 
       // 6. Cancel Request -> appends compensating reversal (+5) to ledger
-      const outcome = await leaveRepo.cancelLeaveRequest(
-        tx,
-        req.id,
-        "2026-07-01",
-      );
+      const outcome = await leaveRepo.cancelLeaveRequest(tx, req.id);
       if (!outcome.ok) throw new Error(`cancel refused: ${outcome.reason}`);
       const cancelled = outcome.request;
       expect(cancelled.status).toBe("cancelled");
@@ -109,26 +106,82 @@ describe("LeaveRepository & Ledger Invariance (LEA-001, LEA-004, LEA-005)", () =
       const reversal = (await leaveRepo.getLedgerEntries(tx, employee.id)).find(
         (e) => e.id === cancelled.reversalLedgerEntryId,
       );
-      // The reversal takes effect on the business date the caller passed.
-      expect(reversal?.effectiveDate).toBe("2026-07-01");
+      // The reversal takes effect on the date of the usage it compensates.
+      expect(reversal?.effectiveDate).toBe("2026-07-06");
 
       // Final balance is fully restored to 22 via compensating entry
       balance = await leaveRepo.calculateBalance(tx, employee.id);
       expect(balance.currentBalance).toBe(22);
 
       // A second cancel is refused as a result and appends nothing.
-      expect(
-        await leaveRepo.cancelLeaveRequest(tx, req.id, "2026-07-02"),
-      ).toEqual({ ok: false, reason: "NOT_CANCELLABLE" });
+      expect(await leaveRepo.cancelLeaveRequest(tx, req.id)).toEqual({
+        ok: false,
+        reason: "NOT_CANCELLABLE",
+      });
       expect(
         await leaveRepo.cancelLeaveRequest(
           tx,
           "00000000-0000-4000-8000-000000000000",
-          "2026-07-02",
         ),
       ).toEqual({ ok: false, reason: "NOT_FOUND" });
       balance = await leaveRepo.calculateBalance(tx, employee.id);
       expect(balance.currentBalance).toBe(22);
+    });
+  });
+
+  it("dates the reversal of cancelled future leave in the leave's own year (finding 18)", async () => {
+    if (!db) return;
+    const orgId = "10000000-0000-0000-0000-000000000098";
+    await db.sql`
+      INSERT INTO "organizations" ("id", "name", "slug")
+      VALUES (${orgId}, 'Year End Corp', 'year-end-corp')
+      ON CONFLICT ("id") DO NOTHING
+    `;
+    await withTenant(db.sql, { organizationId: orgId }, async (tx) => {
+      const employee = await employeeRepo.create(tx, {
+        firstName: "Anna",
+        lastName: "Puig",
+        email: "anna.puig@year-end.test",
+      });
+      const approver = await employeeRepo.create(tx, {
+        firstName: "Pau",
+        lastName: "Vidal",
+        email: "pau.vidal@year-end.test",
+      });
+      const leaveType = await leaveRepo.createLeaveType(tx, {
+        name: "Vacances",
+        code: "vacation",
+        isPaid: true,
+        requiresApproval: true,
+      });
+      await leaveRepo.appendLedgerEntry(tx, {
+        employeeId: employee.id,
+        leaveTypeId: leaveType.id,
+        entryType: "accrual",
+        amount: 12,
+        effectiveDate: "2026-01-01",
+      });
+      // Approved in 2026 for March 2027, cancelled before the 2026 close.
+      const req = await leaveRepo.createLeaveRequest(tx, {
+        employeeId: employee.id,
+        leaveTypeId: leaveType.id,
+        startDate: "2027-03-01",
+        endDate: "2027-03-12",
+        workingDays: 10,
+      });
+      await leaveRepo.approveLeaveRequest(tx, req.id, approver.id);
+      const outcome = await leaveRepo.cancelLeaveRequest(tx, req.id);
+      expect(outcome.ok).toBe(true);
+
+      const entries = await leaveRepo.getLedgerEntries(tx, employee.id);
+      // The 2026 close sees the 12 unused days, not 22: an enforced close
+      // must not forfeit days the employee never took.
+      expect(yearEndBalance(entries, leaveType.id, 2026).balanceCents).toBe(
+        1200,
+      );
+      expect(yearEndBalance(entries, leaveType.id, 2027).balanceCents).toBe(
+        1200,
+      );
     });
   });
 });

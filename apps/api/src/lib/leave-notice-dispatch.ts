@@ -1,14 +1,12 @@
 import {
   EmployeeRepository,
+  LeaveRepository,
+  NoticeCandidateRepository,
   OrganizationRepository,
-  UserRepository,
   type TenantTx,
 } from "@librehr/db";
 import type { PolicyUserContext } from "../policies/can.js";
-import {
-  canDecideLeave,
-  loadDelegatedManagerIds,
-} from "../policies/approvals.js";
+import { canDecideLeave, honouredDelegations } from "../policies/approvals.js";
 import type { ScopedEmployee } from "../policies/context.js";
 import { emailOfUser } from "../policies/notice-recipients.js";
 import { queueNoticeEmails } from "./notice-outbox.js";
@@ -17,8 +15,9 @@ import { noticeLocale } from "./personal-notices.js";
 import { leaveRange, type LeaveDecision } from "./leave-notices.js";
 
 const employeeRepo = new EmployeeRepository();
+const leaveRepo = new LeaveRepository();
+const candidateRepo = new NoticeCandidateRepository();
 const orgRepo = new OrganizationRepository();
-const userRepo = new UserRepository();
 
 /**
  * NOT-001: emails everyone who can decide a new leave request, the people
@@ -26,8 +25,13 @@ const userRepo = new UserRepository();
  * active member's own context and active LEA-008 delegations, so a delegate
  * hears about requests they can act on.
  *
- * Email is queued in the transaction, only when the request was created by this call. Without an `appUrl` there are no
- * absolute links, so nothing is sent.
+ * Members, their emails and employee ids, and the day's delegations are read
+ * in a fixed number of queries and the rule is applied in memory: the cost
+ * does not grow with the organization (audit findings 23 and 86).
+ *
+ * Email is queued in the transaction, only when the request was created by
+ * this call. Without an `appUrl` there are no absolute links, so nothing is
+ * sent.
  */
 export async function notifyLeaveApprovers(
   tx: TenantTx,
@@ -40,8 +44,8 @@ export async function notifyLeaveApprovers(
     appUrl: string | undefined;
   },
 ): Promise<void> {
-  const outbound: OutboundNotice[] = [];
-  if (!input.appUrl) return;
+  const appUrl = input.appUrl;
+  if (!appUrl) return;
 
   const org = await orgRepo.findById(tx, input.employee.organizationId);
   const locale = noticeLocale(org?.defaultLocale);
@@ -49,34 +53,42 @@ export async function notifyLeaveApprovers(
   const manager = input.employee.managerId
     ? (await employeeRepo.findScopeByIds(tx, [input.employee.managerId]))[0]
     : undefined;
+  const members = await candidateRepo.listActiveMembers(tx);
+  const delegationsByDelegate = new Map<
+    string,
+    { managerEmployeeId: string; managerRole: string | null }[]
+  >();
+  for (const d of await leaveRepo.getActiveDelegationsOn(tx, input.today)) {
+    const list = delegationsByDelegate.get(d.delegateEmployeeId) ?? [];
+    list.push(d);
+    delegationsByDelegate.set(d.delegateEmployeeId, list);
+  }
 
-  for (const member of await userRepo.listActiveMemberRoles(tx)) {
-    const memberEmp = await employeeRepo.findByUserId(tx, member.userId);
+  const outbound: OutboundNotice[] = [];
+  for (const member of members) {
     const isManager =
-      memberEmp !== null &&
+      member.employeeId !== null &&
       manager !== undefined &&
-      memberEmp.id === manager.id;
+      member.employeeId === manager.id;
     const ctx: PolicyUserContext = {
       userId: member.userId,
       organizationId: input.employee.organizationId,
       role: member.role,
-      ...(memberEmp ? { employeeId: memberEmp.id } : {}),
+      ...(member.employeeId ? { employeeId: member.employeeId } : {}),
       ...(isManager ? { reports: [input.employee.id] } : {}),
     };
-    const delegated = memberEmp
-      ? await loadDelegatedManagerIds(tx, memberEmp.id, input.today)
+    const delegated = member.employeeId
+      ? honouredDelegations(delegationsByDelegate.get(member.employeeId) ?? [])
       : [];
     if (!canDecideLeave(ctx, input.employee, delegated)) continue;
-
-    const to = await emailOfUser(tx, member.userId);
-    if (!to) continue;
+    if (!member.email) continue;
     outbound.push({
       template: "leave-requested",
-      appUrl: input.appUrl,
+      appUrl,
       locale,
       employeeName: input.employeeName,
       range,
-      to,
+      to: member.email,
     });
   }
   await queueNoticeEmails(tx, outbound);
