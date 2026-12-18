@@ -21,6 +21,7 @@ import { can, roleContext } from "../policies/can.js";
 import { rejectInfectedUploads } from "../lib/document-scan.js";
 import type { DocumentRouteDeps } from "./documents-deps.js";
 import { queueWebhookEvent } from "../lib/webhook-outbox.js";
+import { notifyDocumentEmployees } from "../lib/personal-notice-dispatch.js";
 export function registerBulkPayslipsRoute(
   router: Hono,
   deps: DocumentRouteDeps,
@@ -127,6 +128,15 @@ export function registerBulkPayslipsRoute(
             version: 1,
           });
         }
+        // NOT-001 (b), DOC-005: one notice per employee, however many of
+        // their payslips this upload carried.
+        await notifyDocumentEmployees(tx, {
+          organizationId: user.organizationId,
+          employeeIds: stored.flatMap((document) =>
+            document.employeeId ? [document.employeeId] : [],
+          ),
+          appUrl: options.appUrl,
+        });
         await auditRepo.log(tx, {
           actorId: user.id,
           action: "document.bulk_payslips_upload",

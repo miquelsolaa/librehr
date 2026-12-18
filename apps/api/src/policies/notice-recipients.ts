@@ -49,11 +49,3 @@ export async function emailOfUser(
 ): Promise<string | null> {
   return (await userRepo.findById(tx, userId))?.email ?? null;
 }
-
-/** The user account of an employee, or null when they have none. */
-export async function userIdOfEmployee(
-  tx: TenantTx,
-  employeeId: string,
-): Promise<string | null> {
-  return (await employeeRepo.findById(tx, employeeId))?.userId ?? null;
-}
