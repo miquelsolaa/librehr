@@ -131,6 +131,14 @@ export function registerUpdateRoute(
         action: "employee.update",
         resourceType: "employee",
         resourceId: id,
+        // ADM-002: which fields were sent (a DNI/NIE or IBAN change is told
+        // apart from a phone fix), never their values.
+        metadata: {
+          fields: Object.entries(data)
+            .filter(([, value]) => value !== undefined)
+            .map(([field]) => field)
+            .sort(),
+        },
       });
       await queueWebhookEvent(tx, "employee.updated", { employeeId: id });
       return result;

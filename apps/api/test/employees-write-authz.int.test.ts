@@ -132,6 +132,21 @@ describe("employee write authorization matrix", () => {
     ),
   });
 
+  it("audits an admin edit with the field names only, never the values", async () => {
+    // ADM-002 (audit finding 82): the seed PATCH changed DNI/NIE and IBAN.
+    const rows = await ctx.db.sql<{ metadata: unknown }[]>`
+      SELECT metadata FROM audit_log
+      WHERE organization_id = ${ctx.a.orgId} AND action = 'employee.update'
+        AND resource_id = ${ctx.a.report.employeeId}
+      ORDER BY chain_seq LIMIT 1`;
+    expect(rows[0]?.metadata).toEqual({
+      fields: ["departmentId", "iban", "nationalId"],
+    });
+    const text = JSON.stringify(rows);
+    expect(text).not.toContain(DNI);
+    expect(text).not.toContain(IBAN);
+  });
+
   it("POST /v1/employees rejects a DNI with a wrong control letter (422)", async () => {
     const res = await ctx.app.request("/v1/employees", {
       method: "POST",
