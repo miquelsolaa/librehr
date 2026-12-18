@@ -1763,5 +1763,24 @@
     "noTeamLead": "Sense responsable de l’equip",
     "selectedLead": "Responsable de l’equip seleccionat",
     "teamOptionsError": "No s’han pogut carregar algunes opcions de l’equip."
+  },
+  "calendarSubscription": {
+    "title": "Subscriure's des d'una aplicació de calendari",
+    "description": "Un enllaç privat al qual la teva aplicació de calendari es pot subscriure. Mostra qui és absent, mai el tipus d'absència. Qualsevol persona que tingui l'enllaç el pot veure: no el comparteixis i revoca'l si es filtra.",
+    "loadError": "No s'ha pogut carregar la configuració de l'enllaç de calendari.",
+    "retry": "Torna-ho a provar",
+    "none": "No tens cap enllaç de calendari.",
+    "active": "Enllaç creat el {created}. Últim ús: {used}.",
+    "neverUsed": "mai",
+    "create": "Crear enllaç",
+    "regenerate": "Crear un enllaç nou",
+    "regenerateHint": "Un enllaç nou fa que l'actual deixi de funcionar.",
+    "revoke": "Revocar enllaç",
+    "revoked": "S'ha revocat l'enllaç de calendari. Les aplicacions subscrites deixen d'actualitzar-se.",
+    "linkLabel": "El teu enllaç de calendari",
+    "linkShownOnce": "Copia'l ara i enganxa'l a l'opció \"subscriure's des d'URL\" de la teva aplicació de calendari. No es torna a mostrar.",
+    "copy": "Copiar enllaç",
+    "copied": "Copiat",
+    "actionFailed": "No s'ha pogut desar el canvi. Torna-ho a provar."
   }
 }

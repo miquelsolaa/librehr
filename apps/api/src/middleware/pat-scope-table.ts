@@ -84,6 +84,10 @@ const TABLE: readonly (readonly [string, string, PatRouteScope])[] = [
   ["GET", "/v1/calendar/holidays", "read"],
   ["GET", "/v1/calendar/team-absences", "read"],
   ["GET", "/v1/calendar/feed.ics", "read"],
+  // LEA-009: secret subscription URLs are managed in the browser only; the
+  // feed itself authenticates by its own secret, never by a token.
+  ["GET POST DELETE", "/v1/calendar/subscription", "none"],
+  ["GET", "/v1/calendar/subscription/:file", "none"],
   ["POST", "/v1/calendar/holidays", "admin"],
   ["DELETE", "/v1/calendar/holidays/:id", "admin"],
   ["POST", "/v1/calendar/seed-statutory", "admin"],

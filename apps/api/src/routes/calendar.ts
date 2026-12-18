@@ -8,11 +8,7 @@ import {
   SeedStatutoryHolidaysRequestSchema,
   TeamAbsencesQuerySchema,
 } from "@librehr/contracts";
-import {
-  addDays,
-  generateIcsCalendar,
-  resolveLocationHolidays,
-} from "@librehr/core";
+import { addDays, resolveLocationHolidays } from "@librehr/core";
 import { HolidayRepository, LeaveRepository } from "@librehr/db";
 import { businessToday } from "../lib/business-date.js";
 import { requireLocationInTenant } from "../lib/tenant-refs.js";
@@ -23,9 +19,13 @@ import {
   parseQuery,
 } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
-import { canSeeLeaveType } from "../policies/calendar-visibility.js";
-import { can, permissionScope, roleContext } from "../policies/can.js";
-import { ForbiddenError, ValidationError } from "../errors/index.js";
+import {
+  assertReadsAbsenceCalendar,
+  canSeeLeaveType,
+} from "../policies/calendar-visibility.js";
+import { buildAbsenceFeed, icsResponse } from "../lib/absence-feed.js";
+import { can } from "../policies/can.js";
+import { ValidationError } from "../errors/index.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 const canConfigureOrg = (user: AuthUser) =>
@@ -36,19 +36,6 @@ const canConfigureOrg = (user: AuthUser) =>
 
 /** Longest team-absences window, in days after the start date. */
 const MAX_ABSENCE_RANGE_DAYS = 366;
-
-/**
- * The absence calendar shows names and absence dates of the whole
- * organization (leave types masked per viewer), so it is for roles that
- * read leave at some scope. The external auditor role holds none.
- */
-function assertReadsAbsenceCalendar(user: AuthUser): void {
-  if (!permissionScope(roleContext(user), "leave.request.read")) {
-    throw new ForbiddenError({
-      detail: "You do not have permission to view the absence calendar",
-    });
-  }
-}
 
 const invalidRange = () =>
   new ValidationError({
@@ -283,37 +270,15 @@ export function createCalendarRoutes(sql: Sql) {
     );
   });
 
-  // 3. GET /calendar/feed.ics - iCalendar (RFC 5545) subscription feed (LEA-009)
+  // 3. GET /calendar/feed.ics - iCalendar (RFC 5545) download (LEA-009).
+  // Calendar apps subscribe through /calendar/subscription instead.
   router.get("/calendar/feed.ics", requireAuth, async (c) => {
     const user = c.get("user");
     assertReadsAbsenceCalendar(user);
-
-    const icsContent = await withUserTenant(sql, user, async (tx) => {
-      const today = await businessToday(c, tx);
-      const startDate = addDays(today, -30);
-      const endDate = addDays(today, 90);
-      const absences = await leaveRepo.getTeamAbsences(tx, {
-        startDate,
-        endDate,
-      });
-
-      const events = absences.map((a) => ({
-        uid: `absence-${a.requestId}`,
-        summary: `${a.employeeName} - ${canSeeLeaveType(user, a) ? a.leaveTypeName : "Away"}`,
-        startDateStr: a.startDate,
-        endDateStr: a.endDate,
-      }));
-
-      return generateIcsCalendar("LibreHR Calendar Feed", events);
-    });
-
-    return new Response(icsContent, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/calendar; charset=utf-8",
-        "Content-Disposition": 'attachment; filename="calendar_feed.ics"',
-      },
-    });
+    const ics = await withUserTenant(sql, user, (tx) =>
+      buildAbsenceFeed(c, tx, user, { coarse: false }),
+    );
+    return icsResponse(ics, "calendar_feed.ics");
   });
 
   return router;

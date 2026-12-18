@@ -1763,5 +1763,24 @@
     "noTeamLead": "No team lead",
     "selectedLead": "Selected team lead",
     "teamOptionsError": "Some team options could not be loaded."
+  },
+  "calendarSubscription": {
+    "title": "Subscribe from a calendar app",
+    "description": "A private link your calendar app can subscribe to. It shows who is away, never the type of leave. Anyone with the link can see it, so keep it to yourself and revoke it if it leaks.",
+    "loadError": "The calendar link settings could not be loaded.",
+    "retry": "Try again",
+    "none": "You have no calendar link.",
+    "active": "Link created on {created}. Last used: {used}.",
+    "neverUsed": "never",
+    "create": "Create link",
+    "regenerate": "Create a new link",
+    "regenerateHint": "A new link stops the current one from working.",
+    "revoke": "Revoke link",
+    "revoked": "The calendar link was revoked. Calendar apps subscribed to it stop updating.",
+    "linkLabel": "Your calendar link",
+    "linkShownOnce": "Copy it now and paste it into your calendar app's \"subscribe from URL\" option. It is not shown again.",
+    "copy": "Copy link",
+    "copied": "Copied",
+    "actionFailed": "The change could not be saved. Try again."
   }
 }

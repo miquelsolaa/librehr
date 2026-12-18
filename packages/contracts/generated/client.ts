@@ -99,6 +99,10 @@ import type {
   CreateApprovalDelegation,
 } from '../src/leave.js';
 import type {
+  CalendarSubscription,
+  CreatedCalendarSubscription,
+} from '../src/calendar-subscription.js';
+import type {
   ShiftTemplate,
   CreateShiftTemplateRequest,
   ShiftPattern,
@@ -714,6 +718,23 @@ export class LibreHrApiClient {
     if (params.departmentId) searchParams.set('departmentId', params.departmentId);
     if (params.groupId) searchParams.set('groupId', params.groupId);
     return this.request<TeamAbsence[]>(`/v1/calendar/team-absences?${searchParams.toString()}`);
+  }
+
+  // Calendar subscription URLs (LEA-009)
+  async getCalendarSubscription(): Promise<CalendarSubscription> {
+    return this.request<CalendarSubscription>('/v1/calendar/subscription');
+  }
+
+  async createCalendarSubscription(): Promise<CreatedCalendarSubscription> {
+    return this.request<CreatedCalendarSubscription>('/v1/calendar/subscription', {
+      method: 'POST',
+    });
+  }
+
+  async revokeCalendarSubscription(): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/v1/calendar/subscription', {
+      method: 'DELETE',
+    });
   }
 
   // Blackout Periods & Coverage (LEA-007)

@@ -12,6 +12,7 @@ export * from "./org-groups.js";
 export * from "./memberships.js";
 export * from "./leave.js";
 export * from "./leave-queries.js";
+export * from "./calendar-subscription.js";
 export * from "./time.js";
 export * from "./time-queries.js";
 export * from "./time-day-events.js";

@@ -15,6 +15,7 @@ import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import { localIsoDate } from "@/lib/format";
 import { LoadError } from "@/components/load-error";
+import { CalendarSubscriptionPanel } from "@/components/calendar-subscription-panel";
 import type { Department, OrgGroup, TeamAbsence } from "@librehr/contracts";
 
 const GROUP_FILTER_LABELS = {
@@ -278,6 +279,8 @@ export default function TeamCalendarPage() {
           </div>
         )}
       </div>
+
+      <CalendarSubscriptionPanel locale={locale} />
     </div>
   );
 }

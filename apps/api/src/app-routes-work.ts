@@ -4,6 +4,7 @@ import { createAuditRoutes } from "./routes/audit.js";
 import { createLeaveRoutes } from "./routes/leave.js";
 import { createLeavePolicyRoutes } from "./routes/leave-policies.js";
 import { createCalendarRoutes } from "./routes/calendar.js";
+import { createCalendarSubscriptionRoutes } from "./routes/calendar-subscription.js";
 import { createNotificationRoutes } from "./routes/notifications.js";
 import { createTimeRoutes } from "./routes/time.js";
 import { createTimeDayEventRoutes } from "./routes/time-day-events.js";
@@ -43,6 +44,7 @@ export function mountWorkRoutes(app: Hono, ctx: AppContext): void {
   app.route("/v1", createLeavePolicyRoutes(deps.sql));
   app.route("/v1", createApprovalRoutes(deps.sql));
   app.route("/v1", createCalendarRoutes(deps.sql));
+  app.route("/v1", createCalendarSubscriptionRoutes(deps.sql));
   app.route("/v1", createNotificationRoutes(deps.sql));
   app.route(
     "/v1",
