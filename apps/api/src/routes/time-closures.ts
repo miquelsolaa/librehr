@@ -21,6 +21,7 @@ import {
   type TenantTx,
   type TimesheetClosureRow,
 } from "@librehr/db";
+import { loadWorkingTimePolicy } from "@librehr/time-export";
 import { requireAuth } from "../middleware/auth.js";
 import { employeeIdsInScope, permissionScope } from "../policies/can.js";
 import type { PolicyUserContext } from "../policies/can.js";
@@ -165,6 +166,8 @@ export function createTimeClosureRoutes(sql: Sql) {
         });
       }
 
+      // TIM-005: rest on days no schedule covers, read once for every subject.
+      const policy = await loadWorkingTimePolicy(tx);
       const out: CloseTimesheetPeriodResult[] = [];
       for (const subject of subjects) {
         await closureRepo.lockPeriod(tx, subject.id, period.startDate);
@@ -192,6 +195,7 @@ export function createTimeClosureRoutes(sql: Sql) {
           locationId: subject.locationId,
           startDate: period.startDate,
           endDate: period.endDate,
+          defaultMinimumDailyRestHours: policy.minimumDailyRestHours,
         });
         if (!timesheet.ok) {
           out.push({

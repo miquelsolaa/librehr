@@ -16,7 +16,7 @@ import {
   type TenantTx,
 } from "@librehr/db";
 import { resolveBusinessTimeZone } from "./business-date.js";
-import { loadWorkingTimePolicy } from "./working-time-policy.js";
+import { loadWorkingTimePolicy } from "@librehr/time-export";
 
 const workingTimeRepo = new WorkingTimeRepository();
 

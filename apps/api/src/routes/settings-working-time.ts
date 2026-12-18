@@ -19,7 +19,7 @@ import {
 import { ForbiddenError, ValidationError } from "../errors/index.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { withUserTenant } from "../lib/with-user-tenant.js";
-import { toWorkingTimePolicy } from "../lib/working-time-policy.js";
+import { toWorkingTimePolicy } from "@librehr/time-export";
 import { requireAuth } from "../middleware/auth.js";
 import { can, roleContext } from "../policies/can.js";
 
