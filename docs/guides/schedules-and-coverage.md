@@ -16,12 +16,25 @@ The administrator must choose working-time settings appropriate to the organizat
 
 ### Working-time warnings on rosters (TIM-005)
 
-Assigning shifts (`POST /v1/shifts/assignments`), generating a roster (`POST /v1/shifts/generate-roster`) and approving a shift swap (`PATCH /v1/shifts/swaps/{id}`) save the change and return `warnings` (at most 200) and `warningCount` (all of them). The shifts page lists them after a roster generation or a swap approval. Warnings never block a change, since a collective agreement may allow other limits:
+Assigning shifts (`POST /v1/shifts/assignments`), generating a roster (`POST /v1/shifts/generate-roster`) and approving a shift swap (`PATCH /v1/shifts/swaps/{id}`) save the change and return `warnings` (at most 200) and `warningCount` (all of them). The shifts page lists them after a roster generation or a swap approval. Warnings never block a change, since a collective agreement may allow other limits.
 
-- `minimum_rest`: a shift starts less than the schedule's minimum daily rest after the previous shift ends. The rest comes from the employee's schedule in force on that day, else the organization's default schedule, else 12 hours (ET art. 34.3). Night shifts end on the next day, and times are worked out in the employee's location time zone (else the organization's), so changes to and from summer time count real hours.
-- `maximum_daily_hours` and `maximum_weekly_hours`: worked time (shift length minus its break) above 9 hours on a day, or 40 hours in a Monday-to-Sunday week (ET art. 34). The statutory 40 hours is an annual average, so treat a weekly warning as a prompt to check the yearly total. These limits are instance configuration (`timeTracking.workingTimeLimits` in `createApp`); there is no per-organization setting yet.
+The limits come from the organization's working-time policy. An administrator sets it in **Settings → Working-time limits** (`GET`/`PATCH /v1/settings/working-time`, administrator session only, no personal access tokens). Until it is saved, the Spanish statutory values apply:
 
-Only the days the change touched are reported, together with the shifts around them. Clock records are not checked against these limits yet.
+| Setting                       | Default             | Allowed                           |
+| ----------------------------- | ------------------- | --------------------------------- |
+| Minimum rest between workdays | 12 h (ET art. 34.3) | 1 to 24 h                         |
+| Maximum ordinary hours a day  | 9 h (ET art. 34.3)  | 1 to 24 h                         |
+| Maximum hours a week          | 40 h (ET art. 34.1) | 1 to 80 h                         |
+| Weekly maximum measured       | every ISO week      | every ISO week, or annual average |
+
+Values go in steps of 0.25 h and the daily maximum may not exceed the weekly one (`422 INVALID_WORKING_TIME_POLICY`). **Use statutory values** refills the form with the defaults; save to apply them. Each change is recorded in the audit log as `organization.working_time_updated` with the previous and new values. Check the figures against the applicable collective agreement: the form does not determine legal compliance.
+
+- `minimum_rest`: a shift starts less than the required rest after the previous shift ends. The rest comes from the employee's schedule in force on that day, else the organization's default schedule, else the policy's minimum rest. Night shifts end on the next day, and times are worked out in the employee's location time zone (else the organization's), so changes to and from summer time count real hours.
+- `maximum_daily_hours`: worked time (shift length minus its break) of one shift above the daily maximum. A night shift counts on the day it starts.
+- `maximum_weekly_hours` (every ISO week): worked time of the shifts starting in one Monday-to-Sunday week above the weekly maximum.
+- `maximum_annual_hours` (annual average): worked time of the shifts starting in one calendar year above the weekly maximum × days in the year / 7 (2085.7 h for 40 h in a 365-day year), dated 1 January. ET art. 34.1 lets a 40-hour week be an annual average, so a long week alone is not flagged. This is an upper bound: holidays and vacation are not deducted, and a part-year contract is checked against the whole year, so compare it with the annual hours of your collective agreement.
+
+Only the days the change touched are reported, together with the shifts around them (the whole calendar year with the annual average). Clock records are not checked against these limits yet.
 
 Coverage and schedule changes are recorded in the audit log. Authorization is enforced by the API. Working-time exports use each employee location’s time zone, falling back to the organization time zone, and read the adjacent day on either side of the requested period. Longer shifts crossing a period edge can be truncated at the edge of that window. Exports do not calculate payroll; see the [working-time export guide](time-exports.md) for limits.
 
