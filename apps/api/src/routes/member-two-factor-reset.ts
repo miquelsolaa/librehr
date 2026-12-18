@@ -28,14 +28,20 @@ const audit = new AuditRepository();
 
 const employeeNotFound = () =>
   new NotFoundError({ detail: "Employee not found" });
+const twoFactorNotEnabled = () =>
+  new ConflictError({
+    code: "TWO_FACTOR_NOT_ENABLED",
+    detail: "This member has not set up two-factor authentication",
+  });
 
 /**
  * AUTH-003: an administrator resets the second factor of a member who lost
  * it (phone and recovery codes), so they can sign in with their password
  * and enrol again. Never their own (that is what recovery codes and the
  * operator's reset-two-factor command are for), never a member who also
- * belongs to another organization (the account's 2FA protects that one too:
- * the operator resets those), and never across tenants (RLS: 404). Ends the
+ * has any membership in another organization, even a lapsed one (the
+ * account's 2FA protects that one too: the operator resets those), and never
+ * across tenants (RLS: 404). Ends the
  * member's sessions and personal access tokens and is audited.
  */
 export function createMemberTwoFactorRoutes(sql: Sql) {
@@ -65,9 +71,14 @@ export function createMemberTwoFactorRoutes(sql: Sql) {
             detail:
               "You cannot reset your own two-factor authentication; use a recovery code",
           });
-        const elsewhere = await users.isMemberElsewhere(tx, target);
-        if (elsewhere === null) throw employeeNotFound();
-        if (elsewhere)
+        // Locks the account first, so an invitation to another organization
+        // accepted meanwhile is seen (or waits for this reset to commit).
+        const account = await users.lockForTwoFactorReset(tx, target);
+        if (!account) throw employeeNotFound();
+        // Before the other-organization check: for a member without 2FA the
+        // answer must not tell whether they belong to another tenant.
+        if (!account.twoFactorEnabled) throw twoFactorNotEnabled();
+        if (account.elsewhere)
           throw new ConflictError({
             code: "TWO_FACTOR_RESET_OTHER_ORGANIZATION",
             detail:
@@ -76,10 +87,7 @@ export function createMemberTwoFactorRoutes(sql: Sql) {
         if (await sso.isLastBreakGlassAdmin(tx, target))
           throw new SsoBreakGlassRequiredError();
         if (!(await users.resetTwoFactor(tx, target)))
-          throw new ConflictError({
-            code: "TWO_FACTOR_NOT_ENABLED",
-            detail: "This member has not set up two-factor authentication",
-          });
+          throw twoFactorNotEnabled();
         const sessionsRevoked = await users.revokeOtherSessions(
           tx,
           target,

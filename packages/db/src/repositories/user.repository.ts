@@ -272,17 +272,24 @@ export class UserRepository {
   }
 
   /**
-   * AUTH-003: whether a member of the current organization also belongs to
-   * another active one (migration 0081). Null when the user is not a member
-   * of the current organization at all.
+   * AUTH-003: locks the account row (FOR UPDATE, as invitation accept does
+   * before it adds a membership), then reads whether its 2FA is on and
+   * whether it also belongs to another organization, with any membership
+   * at all (migration 0084). Null when the user is not a member of the
+   * current organization.
    */
-  async isMemberElsewhere(
+  async lockForTwoFactorReset(
     tx: TenantTx,
     userId: string,
-  ): Promise<boolean | null> {
+  ): Promise<{ twoFactorEnabled: boolean; elsewhere: boolean } | null> {
+    const [locked] = await tx<{ enabled: boolean }[]>`
+      SELECT two_factor_enabled AS enabled FROM users
+      WHERE id = ${userId} FOR UPDATE`;
+    if (!locked) return null;
     const [row] = await tx<{ elsewhere: boolean | null }[]>`
       SELECT public.librehr_auth_member_elsewhere(${userId}::uuid) AS elsewhere`;
-    return row?.elsewhere ?? null;
+    if (row?.elsewhere == null) return null;
+    return { twoFactorEnabled: locked.enabled, elsewhere: row.elsewhere };
   }
 
   /**
