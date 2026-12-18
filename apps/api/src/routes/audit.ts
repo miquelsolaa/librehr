@@ -21,6 +21,7 @@ import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import { can } from "../policies/can.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { logInspectorRead } from "../lib/inspector-access.js";
 export interface AuditRouteOptions {
   rateLimitStore: RateLimitStore;
   trustProxy?: number | undefined;
@@ -112,7 +113,23 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
     const { cursor, ...filters } = parseQuery(c, ListAuditLogQuerySchema);
 
     const logs = await withUserTenant(sql, user, async (tx) => {
-      return auditRepo.list(tx, { ...filters, before: cursor });
+      const rows = await auditRepo.list(tx, { ...filters, before: cursor });
+      // TIM-008: an inspector reading the audit trail is itself logged,
+      // with the filter ids, dates and row count only.
+      await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.audit_log_access",
+        resourceType: "audit_log",
+        metadata: {
+          resourceType: filters.resourceType ?? null,
+          resourceId: filters.resourceId ?? null,
+          actorId: filters.actorId ?? null,
+          from: filters.from ?? null,
+          to: filters.to ?? null,
+          paged: cursor !== undefined,
+          count: rows.length,
+        },
+      });
+      return rows;
     });
 
     // Each row carries the cursor that continues after it, so a client pages

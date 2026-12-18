@@ -31,8 +31,9 @@ import {
 import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { logInspectorRead } from "../lib/inspector-access.js";
 export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
-  const { sql, shiftRepo, employeeRepo, workingTimeLimits } = deps;
+  const { sql, shiftRepo, employeeRepo, auditRepo, workingTimeLimits } = deps;
   // 5. GET /shifts/assignments - Get shift roster
   router.get("/shifts/assignments", requireAuth, async (c) => {
     const user = c.get("user");
@@ -62,9 +63,20 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
         endDate,
         employeeId: filter.employeeId,
       });
-      return withNightMinutes(
-        rows.filter((r) => inEmployeeFilter(filter, r.employeeId)),
+      const visible = rows.filter((r) =>
+        inEmployeeFilter(filter, r.employeeId),
       );
+      await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.shift_roster_access",
+        resourceType: "shift_assignment",
+        metadata: {
+          periodStart: startDate,
+          periodEnd: endDate,
+          employeeId: employeeId ?? null,
+          count: visible.length,
+        },
+      });
+      return withNightMinutes(visible);
     });
     return c.json(assignments);
   });

@@ -44,6 +44,7 @@ import {
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 import { queueTimeClocked } from "../lib/webhook-outbox.js";
+import { logInspectorRead } from "../lib/inspector-access.js";
 export function createTimeCorrectionRoutes(
   sql: Sql,
   options: {
@@ -80,7 +81,19 @@ export function createTimeCorrectionRoutes(
         employeeId: filter.employeeId,
         status,
       });
-      return rows.filter((r) => inEmployeeFilter(filter, r.employeeId));
+      const visible = rows.filter((r) =>
+        inEmployeeFilter(filter, r.employeeId),
+      );
+      await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.time_corrections_access",
+        resourceType: "time_correction",
+        metadata: {
+          employeeId: requestedEmpId ?? null,
+          status: status ?? null,
+          count: visible.length,
+        },
+      });
+      return visible;
     });
 
     return c.json(items.map(toTimeCorrectionResponse));
