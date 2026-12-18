@@ -2,6 +2,22 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Production refuses unscanned uploads unless you say so (`MALWARE_SCAN_UNSCANNED_ACK`)
+
+With `NODE_ENV=production` (the bundled compose file sets it) the API now refuses
+to start when `MALWARE_SCANNER` is `none`, the default, unless
+`MALWARE_SCAN_UNSCANNED_ACK=true` is also set. An instance that never set either
+variable stops at the upgrade: the API exits with an environment error naming
+`MALWARE_SCAN_UNSCANNED_ACK`, and `docker compose up` reports `api` unhealthy and
+never starts `web`.
+
+Before upgrading, choose one in `.env`:
+
+- run a clamd and set `MALWARE_SCANNER=clamav` (see
+  [Malware scan](self-hosting.md#malware-scan)), or
+- set `MALWARE_SCAN_UNSCANNED_ACK=true` to keep accepting uploads unscanned, as
+  earlier releases did. The compose file passes it to the API.
+
 ## Notice delivery and audit integrity (migrations 0077 and 0078)
 
 Migration 0077 adds a tenant-isolated notice email outbox. The worker sends and retries
@@ -405,25 +421,42 @@ that release.
 
 ## Encryption keys must be 32 bytes in production (`ENVELOPE_MASTER_KEY`)
 
-In production the API now refuses to start unless `ENVELOPE_MASTER_KEY` is
-base64 of exactly 32 bytes, the shape `openssl rand -base64 32` gives and the
-documented setup always asked for. Earlier releases accepted any value of 32 or
-more characters and silently stretched it with SHA-256. The error names the
-variable, never its value.
+The API now refuses to start, in every environment, unless
+`ENVELOPE_MASTER_KEY` and every key in `ENVELOPE_PREVIOUS_KEYS` is base64 of
+exactly 32 bytes, the shape `openssl rand -base64 32` gives and the documented
+setup always asked for. Builds from `main` before this release accepted any
+value of 32 or more characters and silently stretched it with SHA-256. That
+fallback is gone, and so is the `ENVELOPE_LEGACY_DERIVED_KEY` switch that kept
+it working in production: this release ignores the variable, and it refuses a
+passphrase in `ENVELOPE_PREVIOUS_KEYS` too. The error names the variable, never
+its value.
 
-If the API refuses your key, your data is encrypted under that stretched key,
-so do not simply replace it:
+If the API refuses your key, the values stored so far are encrypted under the
+stretched key and this release cannot read them. Do not set a fresh key to get
+the API up: national ids, IBANs, SSO client secrets, two-factor secrets and
+webhook secrets would stay unreadable. Move to a strict key first, **on the
+version you run now** (if you already upgraded, go back to the images you ran
+before, with the same `.env`):
 
-1. Set `ENVELOPE_LEGACY_DERIVED_KEY=true` and start the API. It reads and
-   writes as before and logs a warning at startup.
+1. If that version needed `ENVELOPE_LEGACY_DERIVED_KEY=true` to start, keep it
+   set for these steps.
 2. Rotate to a new key: put the old value in `ENVELOPE_PREVIOUS_KEYS` (for
-   example `v1:<old key>`; previous keys may have any shape), set a new
-   `ENVELOPE_MASTER_KEY` and `ENVELOPE_KEY_ID=v2`, and remove
-   `ENVELOPE_LEGACY_DERIVED_KEY`. See
+   example `v1:<old key>`; that version still accepts a passphrase there), set
+   a new `ENVELOPE_MASTER_KEY` from `openssl rand -base64 32` and
+   `ENVELOPE_KEY_ID=v2`, and restart. See
    [Rotating the encryption key](self-hosting.md#rotating-the-encryption-key).
-   Keep the old key in `ENVELOPE_PREVIOUS_KEYS` until the `crypto-rewrap`
-   command has rewritten the existing values (see
+3. Run the `crypto-rewrap` command on that version until it reports no
+   failures (see
    [Re-encrypting stored secrets](#re-encrypting-stored-secrets-crypto-rewrap)).
+4. Only then upgrade, with the old passphrase removed from
+   `ENVELOPE_PREVIOUS_KEYS` and `ENVELOPE_LEGACY_DERIVED_KEY` removed from
+   `.env`.
+
+`crypto-rewrap` rewrites database fields only. Uploaded document files stay
+sealed under the key that was active when they were uploaded, and this release
+cannot open files sealed under a passphrase key. If documents were uploaded
+while your passphrase key was active, do not upgrade yet: stay on your current
+version and open an issue, so the files are not left unreadable.
 
 `ENVELOPE_KEY_ID` is now used: new values record it. Values written before
 this release all say `v1`; the API still decrypts them with whichever
