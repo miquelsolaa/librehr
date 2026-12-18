@@ -711,7 +711,12 @@
     "leadVisibilityCalendar": "Absences in the team calendar, without their type",
     "leadVisibilityProfile": "Absences and the directory profile",
     "leadVisibilityLoadError": "This setting could not be loaded. Reload the page to try again.",
-    "twoFactorDisableBreakGlass": "You are the only administrator with two-factor authentication in an organization that requires single sign-on. Turn it on for another administrator first."
+    "twoFactorDisableBreakGlass": "You are the only administrator with two-factor authentication in an organization that requires single sign-on. Turn it on for another administrator first.",
+    "locationTimezone": "Time zone",
+    "locationTimezoneHelp": "Decides which day a clock-in or leave day falls on at this work center. Canary Islands centers use Atlantic/Canary.",
+    "editLocation": "Edit",
+    "editLocationFor": "Edit {location}",
+    "editLocationDescription": "Correct the name, city, region or time zone of this work center. The change is recorded in the audit log."
   },
   "setup": {
     "title": "Welcome to LibreHR",
@@ -1241,7 +1246,9 @@
     "kioskLockedNoTime": "Too many failed attempts. Wait a few minutes and try again. Nothing was recorded.",
     "kioskOffline": "No connection. The punch was not recorded. Check the tablet's network and try again.",
     "kioskSignedOut": "This kiosk is no longer signed in, or its access has ended. Nothing was recorded. Ask an administrator to sign it in again.",
-    "kioskSignInAgain": "Sign in again"
+    "kioskSignInAgain": "Sign in again",
+    "loadOlderCorrections": "Load older corrections",
+    "correctionsLoadMoreError": "Could not load older corrections."
   },
   "documents": {
     "signInRequired": "Sign in to view documents.",
@@ -1364,7 +1371,9 @@
     "uploadErrorScanUnavailable": "The malware scan is unavailable right now. Try the upload again later.",
     "bulkPartialError": "{count, plural, one {# payslip was published} other {# payslips were published}} before the upload stopped. Check the list before trying the remaining files again.",
     "rejected": "Rejected",
-    "rejectedHint": "Not stored: the file is empty, larger than 15 MB, not a valid PDF, or flagged by the malware scan."
+    "rejectedHint": "Not stored: the file is empty, larger than 15 MB, not a valid PDF, or flagged by the malware scan.",
+    "loadMore": "Load older documents",
+    "loadMoreError": "Could not load more documents. Try again."
   },
   "onboarding": {
     "assignment": {
@@ -1425,6 +1434,7 @@
     "csvLabel": "CSV content",
     "csvRequiredHeaders": "Required headers:",
     "csvOptionalHeaders": "Optional:",
+    "csvFormatHint": "Cells may be separated by commas or semicolons, as Excel saves them, and quoted when they contain one.",
     "importTotalRows": "Total rows",
     "importValidRows": "Valid",
     "importErrorRows": "Errors",
@@ -1582,7 +1592,8 @@
     "VC": "Valencian Community",
     "PV": "Basque Country",
     "GA": "Galicia",
-    "IB": "Balearic Islands"
+    "IB": "Balearic Islands",
+    "CN": "Canary Islands"
   },
   "app": {
     "description": "Open-source, self-hostable HRIS for European SMBs",

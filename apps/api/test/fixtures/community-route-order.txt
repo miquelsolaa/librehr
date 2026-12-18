@@ -133,6 +133,8 @@ POST /v1/org/legal-entities
 POST /v1/org/legal-entities
 POST /v1/org/locations
 POST /v1/org/locations
+PATCH /v1/org/locations/:id
+PATCH /v1/org/locations/:id
 POST /v1/invitations
 POST /v1/invitations
 POST /v1/invitations

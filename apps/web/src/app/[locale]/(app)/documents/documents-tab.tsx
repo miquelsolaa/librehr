@@ -34,6 +34,9 @@ export function DocumentsTab({
     handleAcknowledge,
     fetchDocuments,
     handleDelete,
+    hasMore,
+    loadingMore,
+    loadMore,
   } = docs;
 
   return (
@@ -183,6 +186,16 @@ export function DocumentsTab({
             </div>
           )}
         </div>
+        {hasMore && !loading && !loadError && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loadingMore}
+            onClick={() => void loadMore()}
+          >
+            {loadingMore ? t("loading") : t("loadMore")}
+          </Button>
+        )}
       </div>
       <ConfirmDialog
         open={pendingDocumentDelete !== null}

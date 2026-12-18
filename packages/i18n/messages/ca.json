@@ -711,7 +711,12 @@
     "leadVisibilityCalendar": "Absències al calendari de l'equip, sense el seu tipus",
     "leadVisibilityProfile": "Absències i la fitxa del directori",
     "leadVisibilityLoadError": "No s'ha pogut carregar aquest ajust. Torna a carregar la pàgina per tornar-ho a provar.",
-    "twoFactorDisableBreakGlass": "Ets l'únic administrador amb verificació en dos passos d'una organització que exigeix inici de sessió únic. Activa-la abans per a un altre administrador."
+    "twoFactorDisableBreakGlass": "Ets l'únic administrador amb verificació en dos passos d'una organització que exigeix inici de sessió únic. Activa-la abans per a un altre administrador.",
+    "locationTimezone": "Zona horària",
+    "locationTimezoneHelp": "Determina a quin dia correspon un fitxatge o un dia d’absència en aquest centre. Els centres de Canàries fan servir Atlantic/Canary.",
+    "editLocation": "Edita",
+    "editLocationFor": "Edita {location}",
+    "editLocationDescription": "Corregeix el nom, la ciutat, la regió o la zona horària d’aquest centre de treball. El canvi queda enregistrat al registre d’auditoria."
   },
   "setup": {
     "title": "Benvingut a LibreHR",
@@ -1241,7 +1246,9 @@
     "kioskLockedNoTime": "Massa intents fallits. Espera uns minuts i torna-ho a provar. No s'ha registrat res.",
     "kioskOffline": "Sense connexió. El fitxatge no s'ha registrat. Revisa la xarxa de la tauleta i torna-ho a provar.",
     "kioskSignedOut": "Aquest quiosc ja no té la sessió iniciada o el seu accés ha acabat. No s'ha registrat res. Demana a un administrador que torni a iniciar la sessió.",
-    "kioskSignInAgain": "Torna a iniciar la sessió"
+    "kioskSignInAgain": "Torna a iniciar la sessió",
+    "loadOlderCorrections": "Carrega correccions anteriors",
+    "correctionsLoadMoreError": "No s’han pogut carregar les correccions anteriors."
   },
   "documents": {
     "signInRequired": "Inicia la sessió per veure els documents.",
@@ -1364,7 +1371,9 @@
     "uploadErrorScanUnavailable": "L'anàlisi antimalware no està disponible ara mateix. Torna a provar la pujada més tard.",
     "bulkPartialError": "{count, plural, one {S'ha publicat # nòmina} other {S'han publicat # nòmines}} abans que s'aturés la pujada. Revisa la llista abans de tornar a provar els fitxers restants.",
     "rejected": "Rebutjat",
-    "rejectedHint": "No s'ha desat: el fitxer és buit, supera els 15 MB, no és un PDF vàlid o l'ha marcat l'anàlisi antimalware."
+    "rejectedHint": "No s'ha desat: el fitxer és buit, supera els 15 MB, no és un PDF vàlid o l'ha marcat l'anàlisi antimalware.",
+    "loadMore": "Carrega documents anteriors",
+    "loadMoreError": "No s’han pogut carregar més documents. Torna-ho a provar."
   },
   "onboarding": {
     "assignment": {
@@ -1425,6 +1434,7 @@
     "csvLabel": "Contingut CSV",
     "csvRequiredHeaders": "Capçaleres obligatòries:",
     "csvOptionalHeaders": "Opcionals:",
+    "csvFormatHint": "Les cel·les poden anar separades per comes o per punt i coma, tal com les desa Excel, i entre cometes si en contenen.",
     "importTotalRows": "Total de files",
     "importValidRows": "Vàlides",
     "importErrorRows": "Errors",
@@ -1582,7 +1592,8 @@
     "VC": "Comunitat Valenciana",
     "PV": "País Basc / Euskadi",
     "GA": "Galícia",
-    "IB": "Illes Balears"
+    "IB": "Illes Balears",
+    "CN": "Canàries"
   },
   "app": {
     "description": "Programari de RRHH de codi obert i autoallotjable per a pimes europees",

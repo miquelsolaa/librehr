@@ -1,3 +1,5 @@
+import { COMMON_TIME_ZONES } from "@librehr/contracts";
+
 // Shared shape of the setup wizard form and the zone list it offers.
 export interface SetupFormData {
   orgName: string;
@@ -20,12 +22,4 @@ export type SetupFieldUpdater = (
 ) => void;
 
 /** ORG-001: common zones offered in the wizard; the API accepts any IANA name. */
-export const TIME_ZONES = [
-  "Europe/Madrid",
-  "Atlantic/Canary",
-  "Europe/Lisbon",
-  "Europe/London",
-  "Europe/Paris",
-  "Europe/Berlin",
-  "UTC",
-];
+export const TIME_ZONES: readonly string[] = COMMON_TIME_ZONES;

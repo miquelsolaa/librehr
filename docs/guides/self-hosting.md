@@ -447,6 +447,7 @@ The API refuses an oversized request body with `413 Payload Too Large` (an `appl
 | Request                            | Limit                                                                                   |
 | ---------------------------------- | --------------------------------------------------------------------------------------- |
 | `POST /v1/documents`               | 20 MiB + 64 KiB: a 15 MiB file encoded as base64 (4 bytes per 3) plus room for the JSON |
+| `POST /v1/documents/:id/versions`  | Same as `POST /v1/documents` (a new version of a document)                              |
 | `POST /v1/documents/payslips/bulk` | 50 MiB                                                                                  |
 | `POST /v1/employees/import`        | 5 MiB                                                                                   |
 | Every other request                | 1 MiB                                                                                   |

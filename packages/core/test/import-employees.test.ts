@@ -97,3 +97,69 @@ Aina,Soler,aina@librehr.test,Analyst,${"x".repeat(101)}`,
     });
   });
 });
+
+// EMP-006: real spreadsheet exports, not hand-written comma lists.
+describe("validateEmployeeCsv: spreadsheet CSV", () => {
+  const header = "firstName,lastName,email,department,jobTitle,employmentType";
+
+  it("keeps a quoted comma inside its cell", () => {
+    const result = validateEmployeeCsv(
+      `${header}\nAna,Puig,ana@x.test,Ventas,"Técnica, nivel 2",indefinido`,
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.parsedRows[0]).toMatchObject({
+      jobTitle: "Técnica, nivel 2",
+      employmentType: "indefinido",
+    });
+  });
+
+  it("reads a semicolon file with a BOM, as Spanish Excel saves it", () => {
+    const result = validateEmployeeCsv(
+      "\uFEFFfirstName;lastName;email;jobTitle;employmentType\r\n" +
+        'Ana;"Puig; Vila";ana@x.test;"Jefa ""senior""";indefinido\r\n',
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.parsedRows[0]).toMatchObject({
+      firstName: "Ana",
+      lastName: "Puig; Vila",
+      jobTitle: 'Jefa "senior"',
+    });
+  });
+
+  it("refuses a row with more cells than the header", () => {
+    const result = validateEmployeeCsv(
+      `firstName,lastName,email\nAna,Puig,ana@x.test,extra\nPau,Roca,pau@x.test,`,
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors).toEqual([
+      {
+        row: 2,
+        field: "csv",
+        message: "Row has more cells than the header (4 for 3 columns)",
+      },
+    ]);
+  });
+
+  it("refuses an unterminated quote instead of guessing", () => {
+    const result = validateEmployeeCsv(
+      `firstName,lastName,email\nAna,"Puig,ana@x.test`,
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors).toEqual([
+      {
+        row: 2,
+        field: "csv",
+        message: "A quoted cell is never closed",
+      },
+    ]);
+  });
+
+  it("numbers rows as a spreadsheet shows them, blank rows included", () => {
+    const result = validateEmployeeCsv(
+      `firstName,lastName,email\n\n"Ana\nMaria",Puig,ana@x.test\n,Roca,pau@x.test`,
+    );
+    expect(result.errors).toEqual([
+      { row: 4, field: "firstName", message: "First name is required" },
+    ]);
+  });
+});

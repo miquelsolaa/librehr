@@ -711,7 +711,12 @@
     "leadVisibilityCalendar": "Ausencias en el calendario del equipo, sin su tipo",
     "leadVisibilityProfile": "Ausencias y la ficha del directorio",
     "leadVisibilityLoadError": "No se ha podido cargar este ajuste. Recarga la página para volver a intentarlo.",
-    "twoFactorDisableBreakGlass": "Eres el único administrador con verificación en dos pasos de una organización que exige inicio de sesión único. Actívala antes para otro administrador."
+    "twoFactorDisableBreakGlass": "Eres el único administrador con verificación en dos pasos de una organización que exige inicio de sesión único. Actívala antes para otro administrador.",
+    "locationTimezone": "Zona horaria",
+    "locationTimezoneHelp": "Determina a qué día corresponde un fichaje o un día de ausencia en este centro. Los centros de Canarias usan Atlantic/Canary.",
+    "editLocation": "Editar",
+    "editLocationFor": "Editar {location}",
+    "editLocationDescription": "Corrige el nombre, la ciudad, la región o la zona horaria de este centro de trabajo. El cambio queda registrado en el registro de auditoría."
   },
   "setup": {
     "title": "Bienvenido a LibreHR",
@@ -1241,7 +1246,9 @@
     "kioskLockedNoTime": "Demasiados intentos fallidos. Espera unos minutos y vuelve a intentarlo. No se ha registrado nada.",
     "kioskOffline": "Sin conexión. El fichaje no se ha registrado. Revisa la red de la tableta y vuelve a intentarlo.",
     "kioskSignedOut": "Este quiosco ya no tiene la sesión iniciada o su acceso ha terminado. No se ha registrado nada. Pide a un administrador que vuelva a iniciar la sesión.",
-    "kioskSignInAgain": "Volver a iniciar sesión"
+    "kioskSignInAgain": "Volver a iniciar sesión",
+    "loadOlderCorrections": "Cargar correcciones anteriores",
+    "correctionsLoadMoreError": "No se han podido cargar las correcciones anteriores."
   },
   "documents": {
     "signInRequired": "Inicia sesión para ver los documentos.",
@@ -1364,7 +1371,9 @@
     "uploadErrorScanUnavailable": "El análisis antimalware no está disponible ahora mismo. Vuelve a intentar la subida más tarde.",
     "bulkPartialError": "{count, plural, one {Se ha publicado # nómina} other {Se han publicado # nóminas}} antes de que se detuviera la subida. Revisa la lista antes de volver a intentar los archivos restantes.",
     "rejected": "Rechazado",
-    "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB, no es un PDF válido o lo ha marcado el análisis antimalware."
+    "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB, no es un PDF válido o lo ha marcado el análisis antimalware.",
+    "loadMore": "Cargar documentos anteriores",
+    "loadMoreError": "No se han podido cargar más documentos. Inténtalo de nuevo."
   },
   "onboarding": {
     "assignment": {
@@ -1425,6 +1434,7 @@
     "csvLabel": "Contenido CSV",
     "csvRequiredHeaders": "Cabeceras obligatorias:",
     "csvOptionalHeaders": "Opcionales:",
+    "csvFormatHint": "Las celdas pueden ir separadas por comas o por punto y coma, tal como las guarda Excel, y entre comillas si contienen alguno.",
     "importTotalRows": "Total de filas",
     "importValidRows": "Válidas",
     "importErrorRows": "Errores",
@@ -1582,7 +1592,8 @@
     "VC": "Comunitat Valenciana",
     "PV": "País Vasco / Euskadi",
     "GA": "Galicia",
-    "IB": "Illes Balears"
+    "IB": "Illes Balears",
+    "CN": "Canarias"
   },
   "app": {
     "description": "Software de RRHH de código abierto y autoalojable para pymes europeas",

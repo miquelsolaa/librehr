@@ -17,11 +17,12 @@ import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 import type { DocumentRouteDeps } from "./documents-deps.js";
 import { withUserTenant } from "../lib/with-user-tenant.js";
 import { queueWebhookEvent } from "../lib/webhook-outbox.js";
+import { notifyDocumentEmployee } from "../lib/personal-notice-dispatch.js";
 export function registerTemplateRenderRoute(
   router: Hono,
   deps: DocumentRouteDeps,
 ) {
-  const { sql, storagePort, auth, docRepo, empRepo, orgRepo } = deps;
+  const { sql, storagePort, options, auth, docRepo, empRepo, orgRepo } = deps;
   router.post("/documents/templates/:id/render", auth.render, async (c) => {
     const user = c.get("user");
     // DOC-007: rendering merges another person's personal data (address,
@@ -166,6 +167,12 @@ export function registerTemplateRenderRoute(
             documentId: created.id,
             employeeId: created.employeeId,
             version: 1,
+          });
+          // NOT-001 (b): as for an uploaded file, in the same transaction.
+          await notifyDocumentEmployee(tx, {
+            organizationId: user.organizationId,
+            employeeId: save.employeeId,
+            appUrl: options.appUrl,
           });
           return created;
         }),

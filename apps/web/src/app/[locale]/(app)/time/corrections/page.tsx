@@ -8,7 +8,10 @@ import { ArrowLeft } from "lucide-react";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import { localIsoDate } from "@/lib/format";
-import type { TimeCorrectionItem } from "@librehr/contracts";
+import {
+  TIME_CORRECTIONS_MAX_PAGE_SIZE,
+  type TimeCorrectionItem,
+} from "@librehr/contracts";
 import { CorrectionForm } from "./correction-form";
 import { CorrectionsHistory } from "./corrections-history";
 
@@ -37,6 +40,11 @@ export default function TimeCorrectionsPage() {
   );
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState(false);
+  // Newest first, one page per call; a full page means there may be more.
+  const [pagesLoaded, setPagesLoaded] = React.useState(0);
+  const [hasMore, setHasMore] = React.useState(false);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [moreFailed, setMoreFailed] = React.useState(false);
 
   const fetchCorrections = React.useCallback(async () => {
     if (!getStoredSession()) {
@@ -44,7 +52,14 @@ export default function TimeCorrectionsPage() {
       return;
     }
     try {
-      setCorrections(await getApiClient().listTimeCorrections());
+      const first = await getApiClient().listTimeCorrections({
+        page: 1,
+        pageSize: TIME_CORRECTIONS_MAX_PAGE_SIZE,
+      });
+      setCorrections(first);
+      setPagesLoaded(1);
+      setHasMore(first.length === TIME_CORRECTIONS_MAX_PAGE_SIZE);
+      setMoreFailed(false);
       setLoadError(false);
     } catch {
       // An empty history would hide pending corrections the person sent.
@@ -57,6 +72,30 @@ export default function TimeCorrectionsPage() {
   React.useEffect(() => {
     void fetchCorrections();
   }, [fetchCorrections]);
+
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = pagesLoaded + 1;
+      const next = await getApiClient().listTimeCorrections({
+        page,
+        pageSize: TIME_CORRECTIONS_MAX_PAGE_SIZE,
+      });
+      // A correction sent meanwhile shifts the pages: skip repeats.
+      setCorrections((current) => {
+        const seen = new Set(current.map((c) => c.id));
+        return [...current, ...next.filter((c) => !seen.has(c.id))];
+      });
+      setPagesLoaded(page);
+      setHasMore(next.length === TIME_CORRECTIONS_MAX_PAGE_SIZE);
+      setMoreFailed(false);
+    } catch {
+      setMoreFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -82,6 +121,12 @@ export default function TimeCorrectionsPage() {
           loadError={loadError}
           locale={locale}
           onRetry={() => void fetchCorrections()}
+          more={{
+            hasMore,
+            loading: loadingMore,
+            failed: moreFailed,
+            onLoadMore: () => void loadMore(),
+          }}
         />
       </div>
     </div>

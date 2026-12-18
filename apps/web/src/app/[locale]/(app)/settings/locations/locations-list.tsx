@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { CalendarDays, MapPin } from "lucide-react";
+import { CalendarDays, MapPin, Pencil } from "lucide-react";
 import { Button } from "@librehr/ui";
 import type { Location } from "@librehr/contracts";
 
@@ -12,12 +12,14 @@ export function LocationsList({
   loadError,
   onRetry,
   onManageHolidays,
+  onEdit,
 }: {
   locations: Location[];
   loading: boolean;
   loadError: boolean;
   onRetry: () => void;
   onManageHolidays: (location: Location) => void;
+  onEdit: (location: Location) => void;
 }) {
   const t = useTranslations("settings");
   const tCommon = useTranslations("common");
@@ -60,15 +62,27 @@ export function LocationsList({
               </div>
             </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-2"
-              onClick={() => onManageHolidays(loc)}
-            >
-              <CalendarDays className="h-4 w-4 text-primary" />
-              <span>{t("manageHolidays")}</span>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                aria-label={t("editLocationFor", { location: loc.name })}
+                onClick={() => onEdit(loc)}
+              >
+                <Pencil className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span>{t("editLocation")}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => onManageHolidays(loc)}
+              >
+                <CalendarDays className="h-4 w-4 text-primary" />
+                <span>{t("manageHolidays")}</span>
+              </Button>
+            </div>
           </div>
         ))
       )}

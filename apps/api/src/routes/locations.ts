@@ -4,9 +4,11 @@ import {
   createProblemDetails,
   CreateLocationRequestSchema,
   CreateLegalEntityRequestSchema,
+  defaultTimeZoneForRegion,
 } from "@librehr/contracts";
 import { LocationRepository, AuditRepository } from "@librehr/db";
 import { parseJsonBody } from "../lib/validate.js";
+import { registerUpdateLocationRoute } from "./location-update.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../policies/can.js";
 
@@ -131,7 +133,11 @@ export function createLocationRoutes(sql: Sql) {
       const entities = await locationRepo.findLegalEntities(tx);
       if (!entities.some((entity) => entity.id === input.legalEntityId))
         return null;
-      const location = await locationRepo.create(tx, input);
+      const location = await locationRepo.create(tx, {
+        ...input,
+        // A Canary Islands work center keeps Atlantic time unless told otherwise.
+        timezone: input.timezone ?? defaultTimeZoneForRegion(input.region),
+      });
       await auditRepo.log(tx, {
         actorId: user.id,
         action: "location.create",
@@ -155,6 +161,8 @@ export function createLocationRoutes(sql: Sql) {
     }
     return c.json(created, 201);
   });
+
+  registerUpdateLocationRoute(router, sql);
 
   return router;
 }

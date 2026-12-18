@@ -126,6 +126,8 @@ export class DocumentRepository extends DocumentTemplateRepository {
       includeDeleted?: boolean | undefined;
       /** DOC-003: restricts the rows to what the caller may list. */
       visibility?: "all" | DocumentVisibility | undefined;
+      /** One page, newest first; omitted returns every row (DSR export). */
+      page?: { limit: number; offset: number } | undefined;
     } = {},
   ): Promise<DocumentRow[]> {
     const v = filters.visibility === "all" ? undefined : filters.visibility;
@@ -179,7 +181,10 @@ export class DocumentRepository extends DocumentTemplateRepository {
           OR (${filters.isCompanyWide ?? false} = false AND d.employee_id IS NOT NULL)
         )
         ${visible}
-      ORDER BY d.created_at DESC
+      -- id breaks ties: a bulk upload creates many rows with one created_at,
+      -- and pages must neither repeat nor skip them.
+      ORDER BY d.created_at DESC, d.id DESC
+      ${filters.page ? tx`LIMIT ${filters.page.limit} OFFSET ${filters.page.offset}` : tx``}
     `;
   }
 

@@ -90,6 +90,10 @@ export class TimeCorrectionRepository {
     filters: {
       employeeId?: string | undefined;
       status?: string | undefined;
+      /** Scope: only these employees' corrections. Omitted means everyone. */
+      employeeIds?: readonly string[] | undefined;
+      /** One page, newest first; omitted returns every matching row. */
+      page?: { limit: number; offset: number } | undefined;
     } = {},
   ): Promise<TimeCorrectionRow[]> {
     return tx<TimeCorrectionRow[]>`
@@ -108,7 +112,9 @@ export class TimeCorrectionRepository {
       WHERE (${filters.employeeId ?? null}::uuid IS NULL OR c.employee_id = ${filters.employeeId ?? null})
         AND (${filters.status ?? null}::text IS NULL OR c.status = ${filters.status ?? null})
         AND c.organization_id = ${tx.__tenantContext.organizationId}
-      ORDER BY c.created_at DESC
+        ${filters.employeeIds ? tx`AND c.employee_id = ANY(${[...filters.employeeIds]}::uuid[])` : tx``}
+      ORDER BY c.created_at DESC, c.id DESC
+      ${filters.page ? tx`LIMIT ${filters.page.limit} OFFSET ${filters.page.offset}` : tx``}
     `;
   }
 

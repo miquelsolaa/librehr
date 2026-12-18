@@ -13,6 +13,8 @@ describe("organization writes authorization matrix", () => {
   let groupB: string;
   let legalA: string;
   let legalB: string;
+  let locationA: string;
+  let locationB: string;
   const get = () => ctx;
   const roles = {
     allow: ["admin"] as const,
@@ -37,6 +39,19 @@ describe("organization writes authorization matrix", () => {
       RETURNING id, organization_id`;
     legalA = entities.find((row) => row.organization_id === ctx.a.orgId)!.id;
     legalB = entities.find((row) => row.organization_id === ctx.b.orgId)!.id;
+    const locations = await ctx.db.sql<
+      { id: string; organization_id: string }[]
+    >`
+      INSERT INTO locations (organization_id, legal_entity_id, name, region, city)
+      VALUES (${ctx.a.orgId}, ${legalA}, 'Matrix site A', 'CT', 'Girona'),
+             (${ctx.b.orgId}, ${legalB}, 'Matrix site B', 'CT', 'Lleida')
+      RETURNING id, organization_id`;
+    locationA = locations.find(
+      (row) => row.organization_id === ctx.a.orgId,
+    )!.id;
+    locationB = locations.find(
+      (row) => row.organization_id === ctx.b.orgId,
+    )!.id;
   });
   afterAll(async () => {
     if (ctx) await ctx.db.close();
@@ -162,6 +177,29 @@ describe("organization writes authorization matrix", () => {
           const rows = await c.db
             .sql`SELECT id FROM locations WHERE organization_id = ${c.a.orgId} AND legal_entity_id = ${legalB}`;
           expect(rows).toHaveLength(0);
+        },
+      },
+    ],
+  });
+
+  describeEndpoint(get, {
+    method: "PATCH",
+    route: "/v1/org/locations/:id",
+    path: () => `/v1/org/locations/${locationA}`,
+    validBody: () => ({ timezone: "Atlantic/Canary" }),
+    invalidBody: () => ({ timezone: "Europe/Madird" }),
+    malformedJson: true,
+    ...roles,
+    success: { status: 200 },
+    crossTenant: [
+      {
+        label: "foreign location",
+        request: () => ({ path: `/v1/org/locations/${locationB}` }),
+        verify: async (c) => {
+          const [row] = await c.db.sql<
+            { timezone: string }[]
+          >`SELECT timezone FROM locations WHERE id = ${locationB}`;
+          expect(row?.timezone).toBe("Europe/Madrid");
         },
       },
     ],
