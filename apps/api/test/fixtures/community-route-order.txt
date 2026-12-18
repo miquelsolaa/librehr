@@ -8,6 +8,7 @@ ALL /*
 ALL /*
 ALL /*
 ALL /*
+ALL /*
 GET /healthz
 GET /readyz
 GET /v1/openapi.json

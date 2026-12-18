@@ -12,6 +12,7 @@ import { createCsrfMiddleware } from "./middleware/csrf.js";
 import { tenantContextMiddleware } from "./middleware/tenant-context.js";
 import { patScopeMiddleware } from "./middleware/pat-scopes.js";
 import { deviceRoleMiddleware } from "./middleware/device-role.js";
+import { createTwoFactorEnforcementMiddleware } from "./middleware/two-factor-enforcement.js";
 import { SETUP_TOKEN_HEADER } from "@librehr/contracts";
 import { createCorsOriginMatcher } from "./lib/cors-origin.js";
 import type { Hono } from "hono";
@@ -80,4 +81,7 @@ export function mountGlobalMiddleware(app: Hono, ctx: AppContext): void {
   app.use("*", patScopeMiddleware);
   // TIM-010: a kiosk device session reaches the kiosk routes and nothing else.
   app.use("*", deviceRoleMiddleware);
+  // AUTH-003: an organization that requires 2FA admits members without it
+  // to enrolment and sign-out only. After the device check: kiosks are exempt.
+  app.use("*", createTwoFactorEnforcementMiddleware(deps.sql));
 }
