@@ -216,6 +216,12 @@ only tags the local images, which are named `localhost/librehr-{api,worker,web}`
 backup scripts, set `LIBREHR_COMPOSE` to the same command
 ([backup-restore.md](backup-restore.md)).
 
+The Dockerfiles set `NEXT_TELEMETRY_DISABLED=1`, `TURBO_TELEMETRY_DISABLED=1`
+and `DO_NOT_TRACK=1`, so building the images sends no build telemetry to the
+Next.js or Turborepo vendors, and the published images were built the same
+way. If you build outside Docker (`pnpm build` on the host), export the same
+three variables first.
+
 ### First-run setup token
 
 The setup wizard (`/setup`, `ORG-001`) creates the first organization and its
@@ -309,6 +315,15 @@ web app's own origin, which the session cookie requires (it is `httpOnly`,
   on all IPv4 interfaces (`HOSTNAME=0.0.0.0`); if you write your own health
   probe, use `http://127.0.0.1:3000/api/healthz`, because `localhost` may
   resolve to the IPv6 loopback, where nothing listens.
+- If you put your own reverse proxy (nginx, Traefik, a CDN) in front instead
+  of the bundled Caddy, pass the web app's `Content-Security-Policy` header
+  through unchanged and do not add a second one. Next.js sets a fresh nonce
+  for its inline scripts on every page; a site-wide CSP from the proxy, or a
+  copy of an old header, blocks those scripts and the app loads blank. For
+  the same reason do not cache HTML responses at the proxy (no micro-caching
+  of `/` or other pages): a cached page carries a stale nonce and personal
+  data. Static assets under `/_next/static/` are fingerprinted and safe to
+  cache.
 
 **SSO callback.** Register this redirect URI with your identity provider:
 
@@ -744,9 +759,16 @@ an approver.
 Access always has an end date, at most the maximum access period configured
 for inspectors (default 90 days, **Settings > Inspector access**). When it passes,
 the device's session stops working. To renew, invite the same address again
-and accept the invitation on the device with its existing password. To stop
-a device before that, sign it out on the device or change the password of its
-account; there is no revoke button for kiosk accounts yet.
+and accept the invitation on the device with its existing password.
+
+**Settings > Kiosk accounts** (administrators only) lists every kiosk
+account and its pending invitations. There you can invite a kiosk, change its
+access end date, cancel or resend an invitation, and revoke access. To stop a
+device early, for example a lost or stolen tablet, use **Revoke access**: it
+ends the account's access and signs it out at once, and also expires any
+pending invitation for that address, which could otherwise hand the access
+back. Changing the device's password is not enough on its own. Every change
+is written to the audit log.
 
 An account that already belongs to an employee of the organization cannot be
 turned into a kiosk account. Administrators can still open the kiosk screen

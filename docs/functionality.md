@@ -272,8 +272,9 @@ tests.
   `leave.request.self_approve` with ids only. Cancelling a request keeps its
   decision reason; who cancelled is in the `leave.request.cancel` audit entry. Expired memberships and
   terminated employees do not count as other approvers. Time corrections and
-  shift swaps have no exception. Separate HR Admin and kiosk-device roles are
-  proposed in `docs/adr/0005-hr-and-kiosk-roles.md`.
+  shift swaps have no exception. The kiosk-device role ships (migration 0076,
+  Settings > Kiosk accounts); a separate HR Admin role is still only proposed in
+  `docs/adr/0005-hr-and-kiosk-roles.md`.
   A request is decided once: deciding a leave request or time correction that
   is no longer pending (another approver got there first, a double click, a
   stale screen) answers 409 `ALREADY_DECIDED` and changes nothing. The row is
