@@ -15,9 +15,9 @@
 #   LIBREHR_COMPOSE      compose command (see backup-lib.sh).
 #
 # The postgres service must be running. Its roles come from
-# infra/postgres/init/00-roles.sh; the api service's ENVELOPE_MASTER_KEY and
-# TIME_CHAIN_KEY must be the ones the backup was taken with (checked against
-# the fingerprints in the manifest).
+# infra/postgres/init/00-roles.sh; the api service's ENVELOPE_MASTER_KEY,
+# TIME_CHAIN_KEY and WEBHOOK_SECRET_KEY must be the ones the backup was taken
+# with (checked against the fingerprints in the manifest).
 set -euo pipefail
 umask 077
 
@@ -95,7 +95,7 @@ ROLES="$(printf "SELECT count(*) FROM pg_roles WHERE rolname IN ('librehr_owner'
 [ "$ROLES" = "2" ] || die "roles librehr_owner and librehr_app are missing (infra/postgres/init/00-roles.sh creates them on a new volume)"
 
 CURRENT="$(key_fingerprints | tr -d '\r')"
-for key in ENVELOPE_MASTER_KEY TIME_CHAIN_KEY; do
+for key in ENVELOPE_MASTER_KEY TIME_CHAIN_KEY WEBHOOK_SECRET_KEY; do
   current="$(printf '%s\n' "$CURRENT" | sed -n "s/^${key}=//p")"
   if [ -z "$current" ] || [ "$current" = unset ]; then die "${key} is not set for the api service"; fi
   [ "$current" = "$(manifest_value "$key")" ] ||

@@ -28,12 +28,12 @@ Each run writes one archive, `librehr_backup_<UTC timestamp>.tar` (or
 `.tar.age` when encrypted), readable only by the user who ran it
 (`umask 077`). It holds:
 
-| File            | Content                                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database.dump` | `pg_dump --format=custom` of the LibreHR database, **with owners and grants**.                                                                                  |
-| `storage.tar`   | The document storage volume, taken after the dump.                                                                                                              |
-| `manifest.json` | Time, LibreHR version, last migration, Postgres version, and fingerprints of `ENVELOPE_MASTER_KEY` and `TIME_CHAIN_KEY` (a SHA-256 that does not reveal a key). |
-| `SHA256SUMS`    | Checksums of the three files above.                                                                                                                             |
+| File            | Content                                                                                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `database.dump` | `pg_dump --format=custom` of the LibreHR database, **with owners and grants**.                                                                                                                                           |
+| `storage.tar`   | The document storage volume, taken after the dump.                                                                                                                                                                       |
+| `manifest.json` | Time, LibreHR version, last migration, Postgres version, and fingerprints of `ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY` and `WEBHOOK_SECRET_KEY` (a SHA-256 that does not reveal a key; `<NAME>_FILE` wins, as in the API). |
+| `SHA256SUMS`    | Checksums of the three files above.                                                                                                                                                                                      |
 
 The dump runs as the bootstrap superuser (`POSTGRES_USER`). The owner role
 cannot take it: row-level security is forced on every tenant table and binds
@@ -49,13 +49,14 @@ the API cannot read anything. Take a new backup with the current script.
 
 ## 2. The keys are not in the backup
 
-`ENVELOPE_MASTER_KEY` decrypts the sensitive fields, and `TIME_CHAIN_KEY`
-verifies the time-record chain (TIM-002). Without them a backup is
-unreadable or unverifiable; stored **with** it, they hand the
-special-category data to whoever gets the backup. So:
+`ENVELOPE_MASTER_KEY` decrypts the sensitive fields, `TIME_CHAIN_KEY`
+verifies the time-record chain (TIM-002), and `WEBHOOK_SECRET_KEY` opens the
+webhook signing secrets. Without them a backup is unreadable or
+unverifiable; stored **with** it, they hand the special-category data to
+whoever gets the backup. So:
 
-- Keep a copy of `.env` (at least these two keys, `WEBHOOK_SECRET_KEY` and
-  the database role passwords) in a password manager or secrets vault, **separate** from the
+- Keep a copy of `.env` (at least these three keys and the database role
+  passwords) in a password manager or secrets vault, **separate** from the
   backups and off the LibreHR host.
 - Never store `.env` next to the backup archives.
 - `restore.sh` refuses to restore when the keys configured for the `api`
@@ -114,10 +115,9 @@ a backup on the same disk does not survive losing that disk.
 > then puts the backup in their place. Everything written since the backup
 > is lost. Back up the current state first if it may be needed.
 
-1. Make sure `.env` has the **same** `ENVELOPE_MASTER_KEY` and
-   `TIME_CHAIN_KEY` as when the backup was taken (and the same
-   `WEBHOOK_SECRET_KEY`, or every webhook's secret must be rotated; it is not
-   fingerprinted or checked). On a new host, also bring
+1. Make sure `.env` has the **same** `ENVELOPE_MASTER_KEY`,
+   `TIME_CHAIN_KEY` and `WEBHOOK_SECRET_KEY` as when the backup was taken.
+   On a new host, also bring
    back the database role passwords, and start Postgres first:
 
    ```bash

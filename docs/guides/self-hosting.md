@@ -385,7 +385,7 @@ your `.env`. When you configure a provider:
 - [ ] Set `TRUST_PROXY` to the exact number of reverse proxies in front of the API (`1` with the bundled Caddy).
 - [ ] Ensure database port 5432 is not exposed to the public internet (bind to internal Docker network only).
 - [ ] Check owners, grants and forced row-level security with `infra/scripts/verify-restore.sql` (see [Backup and Restore](backup-restore.md#5-restoring)).
-- [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
+- [ ] Set up daily, encrypted backups with `infra/scripts/backup.sh`, and keep a copy of `.env` (`ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY`, `WEBHOOK_SECRET_KEY`) separate from them (see [Backup and Restore](backup-restore.md)).
 - [ ] Configure outbound SMTP settings to deliver transactional invites, email verification links and password resets. Keep `SMTP_TLS` unset (or `starttls`/`implicit`) for any relay outside this host or private network (see [Outbound mail](#outbound-mail-smtp)).
 - [ ] If the API or worker host may only reach the internet through a forward proxy, allow direct outbound HTTPS for webhook deliveries (see [Outbound webhooks](#outbound-webhooks-and-proxies)).
 - [ ] Set `WEBHOOK_SECRET_KEY` (`openssl rand -base64 32`, not the same as `ENVELOPE_MASTER_KEY`) for the API and the worker (the bundled compose file passes it to both): the worker signs webhook deliveries with each webhook's sealed secret ([webhooks](webhooks.md)). Do not give the worker `ENVELOPE_MASTER_KEY`.
