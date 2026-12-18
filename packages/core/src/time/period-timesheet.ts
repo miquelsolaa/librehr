@@ -5,7 +5,10 @@ import {
 } from "../calendar/business-date.js";
 import { isEmployedOn, type EmploymentPeriod } from "./employment-periods.js";
 import type { WorkSession } from "./fold-sessions.js";
-import { splitSessionsByLocalDay } from "./local-day-sessions.js";
+import {
+  daysAfterOpenSession,
+  splitSessionsByLocalDay,
+} from "./local-day-sessions.js";
 import type { ScheduleRule } from "./schedules.js";
 import {
   calculateDailyTimesheet,
@@ -105,17 +108,29 @@ export function buildLocalPeriodTimesheet(
     input.endDate,
     input.timeZone,
   );
+  const carried = daysAfterOpenSession(
+    input.sessions,
+    input.startDate,
+    input.endDate,
+    input.timeZone,
+  );
   const days: DayTimesheetSummary[] = [];
   const periods = input.employmentPeriods ?? null;
   for (const date of datesInRange(input.startDate, input.endDate)) {
     const dayOfWeek = isoDayOfWeek(date);
     const sessions = sessionsByDay.get(date) ?? [];
+    const anomaly = { openSessionCarriedOver: carried.has(date) };
     if (!isEmployedOn(periods, date)) {
       days.push(
-        calculateDailyTimesheet(date, sessions, {
-          dayOfWeek,
-          expectedHours: 0,
-        }),
+        calculateDailyTimesheet(
+          date,
+          sessions,
+          {
+            dayOfWeek,
+            expectedHours: 0,
+          },
+          anomaly,
+        ),
       );
       continue;
     }
@@ -125,10 +140,15 @@ export function buildLocalPeriodTimesheet(
     }
     const rule = schedule.rules.find((item) => item.dayOfWeek === dayOfWeek);
     days.push(
-      calculateDailyTimesheet(date, sessions, {
-        dayOfWeek,
-        expectedHours: rule?.expectedHours ?? 0,
-      }),
+      calculateDailyTimesheet(
+        date,
+        sessions,
+        {
+          dayOfWeek,
+          expectedHours: rule?.expectedHours ?? 0,
+        },
+        anomaly,
+      ),
     );
   }
   return { ok: true, days, summary: calculatePeriodTimesheet(days) };
