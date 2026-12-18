@@ -49,6 +49,18 @@ export function signInPath(locale: string, returnTo: string | null): string {
     : base;
 }
 
+/**
+ * Where a person lands right after signing in: a kiosk device account goes
+ * straight to the kiosk screen (TIM-010), everyone else to home.
+ *
+ * @example
+ * landingPath("ca", "kiosk") // "/ca/kiosk"
+ * landingPath("es", "employee") // "/es/home"
+ */
+export function landingPath(locale: string, role: string): string {
+  return role === "kiosk" ? `/${locale}/kiosk` : `/${locale}/home`;
+}
+
 function hasControlCharacter(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);

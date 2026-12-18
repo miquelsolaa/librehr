@@ -71,6 +71,26 @@ export function setStoredSession(session: ClientSession): void {
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
 }
 
+/**
+ * Caches the profile of the account the API just signed in (sign-in, SSO,
+ * an accepted invitation), so the shell knows who is there.
+ */
+export function storeSignedInUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  organizationId: string;
+  role: string;
+}): void {
+  setStoredSession({
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    organizationId: user.organizationId,
+    role: user.role,
+  });
+}
+
 export function clearStoredSession(): void {
   if (typeof window === "undefined") return;
   clearOfflineClockStatus();

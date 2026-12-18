@@ -7,6 +7,8 @@ import { useTranslations } from "next-intl";
 import { Mail, Check, AlertCircle } from "lucide-react";
 import { Button, Input } from "@librehr/ui";
 import { apiClient } from "../../../../../lib/api-client.js";
+import { storeSignedInUser } from "../../../../../lib/auth.js";
+import { landingPath } from "../../../../../lib/return-path.js";
 import {
   AUDITOR_ACCESS_ERROR_CODES,
   SSO_REQUIRED_CODE,
@@ -80,11 +82,14 @@ export default function AcceptInvitePage() {
         password,
       });
 
-      if ("requiresSignIn" in result && result.requiresSignIn) {
+      if ("requiresSignIn" in result) {
         setAccepted(true);
         return;
       }
-      router.push(`/${locale}/home`);
+      // The API opened a session: cache the profile as sign-in does, or
+      // the shell would ask the new account to sign in again.
+      storeSignedInUser(result.user);
+      router.push(landingPath(locale, result.user.role));
     } catch (err) {
       // AUTH-004: accepted, but the organization signs in with SSO only.
       if (
