@@ -24,6 +24,7 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
     const user = c.get("user");
     const {
       employeeId: requestedEmployeeId,
+      mine,
       status,
       year,
       page = 1,
@@ -38,10 +39,13 @@ export function registerLeaveRequestRoutes(router: Hono, deps: LeaveRouteDeps) {
       const orgWide = scope === "organization";
       const reports = scope === "reports";
 
-      if (!orgWide && !currentEmp) return [];
+      // mine: the caller's own requests only, whatever the role; nobody's
+      // when the account has no employee profile.
+      if ((mine || !orgWide) && !currentEmp) return [];
+      const ownOnly = mine || (!orgWide && !reports);
       return leaveRepo.getLeaveRequests(tx, {
-        employeeId: orgWide || reports ? requestedEmployeeId : currentEmp?.id,
-        managerEmployeeId: reports ? currentEmp?.id : undefined,
+        employeeId: ownOnly ? currentEmp?.id : requestedEmployeeId,
+        managerEmployeeId: reports && !mine ? currentEmp?.id : undefined,
         status,
         year,
         // Never the whole table: a page, newest start date first.

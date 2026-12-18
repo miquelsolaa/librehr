@@ -20826,7 +20826,7 @@
     },
     "/v1/leave/requests": {
       "get": {
-        "summary": "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more)",
+        "summary": "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more). mine=true lists only the caller's own requests, whatever their role",
         "parameters": [
           {
             "schema": {
@@ -20835,6 +20835,18 @@
             },
             "required": false,
             "name": "employeeId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "mine",
             "in": "query"
           },
           {
@@ -21155,7 +21167,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or INVALID_DATES for an inverted or impossible date range",
+            "description": "Validation error, INVALID_DATES for an inverted or impossible date range, ZERO_DAYS, or INSUFFICIENT_BALANCE when the request does not fit the balance left after the employee's pending requests and the policy does not allow a negative balance",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21211,7 +21223,7 @@
             }
           },
           "409": {
-            "description": "Overlapping request or coverage policy not configured",
+            "description": "OVERLAPPING_REQUEST, or coverage policy not configured or unverifiable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21403,6 +21415,62 @@
                     "workingDays",
                     "status",
                     "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_DECIDED, or INSUFFICIENT_BALANCE when approving would overdraw a balance whose policy does not allow a negative balance",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
                   ]
                 }
               }
