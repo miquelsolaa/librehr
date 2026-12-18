@@ -123,6 +123,23 @@ void test("a permanently refused punch is set aside and later punches go out", a
   assert.deepEqual(refused, [first]);
 });
 
+void test("an invalid clock transition is final: set aside, never a correction", async () => {
+  // The person clocked in on the kiosk while this device was offline.
+  const stale = punch(1, "clock_in");
+  const { store, queued, refused } = memoryStore([
+    stale,
+    punch(2, "clock_out"),
+  ]);
+  const { api, clocked, corrections } = client([
+    { status: 409, code: "INVALID_CLOCK_TRANSITION" },
+  ]);
+  assert.equal(await replayQueuedClockEvents(api, owner, "r", store), "done");
+  assert.equal(clocked.length, 2);
+  assert.equal(corrections.length, 0);
+  assert.equal(queued.length, 0);
+  assert.deepEqual(refused, [stale]);
+});
+
 void test("a retryable refusal stops the replay and keeps every punch queued", async () => {
   const { store, queued, refused } = memoryStore([
     punch(1, "clock_in"),
