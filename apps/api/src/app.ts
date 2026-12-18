@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import {
   resolveAppConfig,
@@ -21,11 +18,10 @@ import {
 } from "./lib/time-chain.js";
 import { resolveTimeTrackingConfig } from "./lib/time-tracking-config.js";
 import { createPostgresRateLimitStore } from "./lib/rate-limit-store.js";
+import { loadOpenApiSpec } from "./lib/openapi-spec.js";
 
 export { resolveAppConfig };
 export type { AppConfig, AppDependencies };
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp(deps: AppDependencies) {
   const app = new Hono();
@@ -62,24 +58,7 @@ export function createApp(deps: AppDependencies) {
   app.route("/", healthRoutes);
 
   // 3. OpenAPI 3.1 Spec Endpoint
-  app.get("/v1/openapi.json", (c) => {
-    try {
-      const openApiPath = path.resolve(
-        __dirname,
-        "../../packages/contracts/generated/openapi.json",
-      );
-      if (fs.existsSync(openApiPath)) {
-        const spec = JSON.parse(fs.readFileSync(openApiPath, "utf-8"));
-        return c.json(spec);
-      }
-    } catch {
-      // Fallback if path resolution varies in test environment
-    }
-    return c.json({
-      openapi: "3.1.0",
-      info: { title: "LibreHR API", version: "0.1.0" },
-    });
-  });
+  app.get("/v1/openapi.json", (c) => c.json(loadOpenApiSpec()));
 
   mountIdentityRoutes(app, ctx);
   mountWorkRoutes(app, ctx);
