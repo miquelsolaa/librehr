@@ -202,6 +202,22 @@ describe("global rate limit", () => {
     expect(app.lookups.count - before).toBe(2);
   });
 
+  it("counts server-rendered calls against the visitor the web server forwards", async () => {
+    // Findings 14/28/32: the web server renders the directory with the
+    // visitor's cookie from its own address. It forwards the visitor's
+    // address as one trusted hop, so junk cookies from one visitor exhaust
+    // only that visitor's budget, not every visitor's.
+    const app = buildApp({ ipPerMinute: 2, trustProxy: 1 });
+    const web = "172.18.0.4";
+    const attacker = () =>
+      send(app, { ip: web, forwardedFor: "198.51.100.66", bearer: "junk" });
+    expect(await statuses(3, attacker)).toEqual([200, 200, 429]);
+    const visitor = (bearer: string) =>
+      send(app, { ip: web, forwardedFor: "203.0.113.20", bearer });
+    expect((await visitor("valid-alice")).status).toBe(200);
+    expect((await visitor("junk-but-first")).status).toBe(200);
+  });
+
   it("never limits the health endpoints", async () => {
     const app = buildApp({ ipPerMinute: 1, userPerMinute: 1 });
     expect((await send(app, {})).status).toBe(200);

@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import {
   ListEmployeesResponseSchema,
   MeResponseSchema,
@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { PAGE_SIZE, type InitialDirectory } from "./directory-data";
 import { PeopleDirectory } from "./people-directory";
+import { forwardedClientAddress, webTrustProxy } from "@/lib/forwarded-client";
 
 export const dynamic = "force-dynamic";
 
@@ -28,10 +29,20 @@ async function loadInitialDirectory(): Promise<InitialDirectory> {
   const session = (await cookies()).get("librehr_session")?.value;
   if (!session) return "signedOut";
 
+  // The API rate-limits anonymous and bad-credential traffic per address.
+  // Without the browser's address every render would count against the web
+  // server's own, so junk cookies from one client could lock everyone out.
+  const client = forwardedClientAddress(
+    (await headers()).get("x-forwarded-for"),
+    webTrustProxy(process.env["TRUST_PROXY"]),
+  );
   const options = {
     cache: "no-store",
     redirect: "error",
-    headers: { Cookie: `librehr_session=${encodeURIComponent(session)}` },
+    headers: {
+      Cookie: `librehr_session=${encodeURIComponent(session)}`,
+      ...(client ? { "X-Forwarded-For": client } : {}),
+    },
     signal: AbortSignal.timeout(5_000),
   } satisfies RequestInit;
   try {
@@ -43,7 +54,9 @@ async function loadInitialDirectory(): Promise<InitialDirectory> {
       fetch(new URL("/v1/me", origin.data), options),
     ]);
     if (directory?.status === 401 || profile.status === 401) return "signedOut";
-    if (!profile.ok) return "unavailable";
+    // Rate limited, failing or slow: the browser loads the directory on its
+    // own connection instead of showing an error.
+    if (!profile.ok) return "browser";
 
     const { user } = MeResponseSchema.parse(await profile.json());
     const page = directory?.ok
@@ -56,7 +69,7 @@ async function loadInitialDirectory(): Promise<InitialDirectory> {
       page,
     };
   } catch {
-    return "unavailable";
+    return "browser";
   }
 }
 

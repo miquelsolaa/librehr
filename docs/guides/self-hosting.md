@@ -135,6 +135,16 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    Never set it higher than your real number of proxies, or clients can spoof
    their IP and escape the limit.
 
+   The compose file passes the same value to the web server, which sits behind
+   the same Caddy. When it renders the first directory page it calls the API
+   with the visitor's address, read from `X-Forwarded-For` through exactly
+   that many hops, so the API counts those calls against the visitor and not
+   against the web container's address that every visitor shares. If your web
+   server and API sit behind different numbers of proxies, set the web
+   server's `TRUST_PROXY` to its own count. With `0` it forwards nothing and
+   its calls count against its own address; if the API refuses them, the
+   directory loads from the browser instead.
+
    The role passwords are applied by `infra/postgres/init/00-roles.sh` only
    when the Postgres data volume is created for the first time. To change them
    later, use `ALTER ROLE ... PASSWORD` in `psql` and update `.env`.

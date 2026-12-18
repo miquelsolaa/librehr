@@ -167,6 +167,10 @@ services:
       APP_URL: ${APP_URL:?set APP_URL (public web URL)}
       # Empty disables server rendering of the first directory page.
       INTERNAL_API_URL: ${INTERNAL_API_URL-http://api:3001}
+      # Proxies in front of the web server (Caddy): its server-rendered API
+      # calls forward the visitor's address read through exactly these hops,
+      # so the API's per-address limits count the visitor, not this container.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
 
   caddy:
     image: caddy:2-alpine
