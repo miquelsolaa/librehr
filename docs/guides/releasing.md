@@ -15,8 +15,10 @@ tagged `X.Y.Z` and `X.Y`.
 Contributors record changes by hand under `## [Unreleased]` in `CHANGELOG.md`,
 in the Keep a Changelog groups `Added`, `Changed`, `Fixed`, `Security` and
 `Upgrade notes` (see `CONTRIBUTING.md`), plus `Known limitations` for what a
-release knowingly ships without. That section becomes the release notes,
-every group included.
+release knowingly ships without. v1.0, the first release, has
+`Configuration for new installations` instead of `Upgrade notes`, since there
+is nothing to upgrade from. That section becomes the release notes, every
+group included.
 
 ## Release runbook
 
@@ -43,7 +45,8 @@ every group included.
    version that is not plain semver (no leading `v`), that is not newer than
    every version already in `CHANGELOG.md`, or an empty Unreleased section,
    and then writes nothing. Review the notes: group stray entries, check the
-   `Upgrade notes` and `Known limitations` (for v1.0 the council requires
+   `Upgrade notes` (for v1.0, `Configuration for new installations`) and
+   `Known limitations` (for v1.0 the council requires
    the no-independent-review disclaimer and every `accept-with-note`
    decision there, `docs/plans/v1.0-council.md` D-0), then commit with sign-off
    (`chore(release): X.Y.Z`) and open the pull request.
