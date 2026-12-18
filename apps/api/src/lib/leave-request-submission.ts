@@ -5,7 +5,7 @@ import type { AuthUser, CreateLeaveRequest } from "@librehr/contracts";
 import {
   validateLeaveRequest,
   calculateWorkingDays,
-  availableForLeaveType,
+  availableAfterPending,
 } from "@librehr/core";
 import {
   type TenantTx,
@@ -20,6 +20,7 @@ import { businessToday } from "../lib/business-date.js";
 import { notifyLeaveApprovers } from "../lib/leave-notice-dispatch.js";
 import { checkLeaveCoverage } from "../lib/leave-coverage.js";
 import { leaveSubmissionError } from "./leave-submission-error.js";
+import { allowsNegativeBalance } from "./leave-balance-check.js";
 
 /** Longest leave request, in calendar years between its first and last day. */
 const MAX_REQUEST_SPAN_YEARS = 10;
@@ -156,7 +157,12 @@ export async function submitLeaveRequest(
   // balance plus any legacy unassigned balance not spent by other
   // limited types. Sick leave and statutory permits never are.
   const limitedTypeIds = await leaveRepo.listPolicyLeaveTypeIds(tx, employeeId);
-  const enforceBalance = limitedTypeIds.has(reqData.leaveTypeId);
+  const allowNegative = await allowsNegativeBalance(c, tx, {
+    employeeId,
+    locationId: targetEmp.locationId,
+    leaveTypeId: reqData.leaveTypeId,
+    limitedTypeIds,
+  });
   const existingReqs = await leaveRepo.getLeaveRequests(tx, {
     employeeId,
   });
@@ -191,12 +197,15 @@ export async function submitLeaveRequest(
       status: r.status as "pending" | "approved" | "rejected" | "cancelled",
     })),
     holidays: holidaysSet,
-    availableBalance: availableForLeaveType(
+    // Pending requests reserve their days (LEA-004), so splitting an
+    // absence into several requests cannot overdraw the balance.
+    availableBalance: availableAfterPending(
       ledgerRows,
+      existingReqs,
       reqData.leaveTypeId,
       limitedTypeIds,
     ),
-    allowNegativeBalance: !enforceBalance,
+    allowNegativeBalance: allowNegative,
   });
 
   if (!validation.valid) {

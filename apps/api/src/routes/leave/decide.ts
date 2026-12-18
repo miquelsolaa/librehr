@@ -19,6 +19,7 @@ import {
 import { canOnEmployee, resolvePolicyContext } from "../../policies/context.js";
 import { businessToday } from "../../lib/business-date.js";
 import { notifyLeaveDecision } from "../../lib/leave-notice-dispatch.js";
+import { assertApprovalFitsBalance } from "../../lib/leave-balance-check.js";
 import { IdParamSchema, parseParams } from "../../lib/validate.js";
 import type { LeaveRouteDeps } from "./shared.js";
 
@@ -128,11 +129,22 @@ export function registerLeaveDecideRoute(router: Hono, deps: LeaveRouteDeps) {
         });
       }
 
+      // Same lock order as submission (employee, then row): an approval
+      // and a new request of one employee never interleave (LEA-004).
+      await leaveRepo.lockEmployeeRequests(tx, req.employeeId);
       // Decided once: lock the row and re-read its status under the lock.
       if ((await leaveRepo.lockForDecision(tx, requestId)) !== "pending") {
         throw new ConflictError({
           code: "ALREADY_DECIDED",
           detail: "This request has already been decided",
+        });
+      }
+      if (parsed.data.decision === "approve") {
+        await assertApprovalFitsBalance(c, tx, {
+          employeeId: req.employeeId,
+          locationId: targetEmp.locationId,
+          leaveTypeId: req.leaveTypeId,
+          workingDays: req.workingDays,
         });
       }
 

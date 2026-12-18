@@ -100,7 +100,7 @@ export function validateLeaveRequest(
     return {
       valid: false,
       reason: "INSUFFICIENT_BALANCE",
-      message: `Insufficient leave balance: requires ${requiredDays} days, but current balance is ${currentBalance} days`,
+      message: `Insufficient leave balance: requires ${requiredDays} days, but available balance is ${currentBalance} days`,
     };
   }
 
