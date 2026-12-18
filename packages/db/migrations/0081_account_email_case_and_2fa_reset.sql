@@ -7,9 +7,9 @@
 --    invited as ana@example.com who typed Ana@example.com got "invalid
 --    credentials", and setup could create Admin@example.com next to a later
 --    admin@example.com. The API now trims and lower-cases every address it
---    receives, and users_email_lower_check makes the stored form canonical,
---    so users_email_key (exact) also keeps addresses unique without regard
---    to case.
+--    receives; the users_normalize_email trigger lower-cases every write
+--    and users_email_lower_check states the invariant, so users_email_key
+--    (exact) also keeps addresses unique without regard to case.
 --
 --    Existing addresses are lower-cased first. Two accounts that differ only
 --    by case cannot both be kept under the constraint and merging them is a
@@ -54,6 +54,24 @@ END $$;
 UPDATE public.users
 SET email = lower(btrim(email)), updated_at = now()
 WHERE email <> lower(btrim(email));
+
+-- Every write is normalised too, whichever code path makes it; the CHECK
+-- states the invariant.
+CREATE OR REPLACE FUNCTION public.librehr_users_normalize_email()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  NEW.email := lower(btrim(NEW.email));
+  RETURN NEW;
+END
+$$;
+
+DROP TRIGGER IF EXISTS users_normalize_email ON public.users;
+CREATE TRIGGER users_normalize_email
+  BEFORE INSERT OR UPDATE OF email ON public.users
+  FOR EACH ROW EXECUTE FUNCTION public.librehr_users_normalize_email();
 
 ALTER TABLE public.users DROP CONSTRAINT IF EXISTS users_email_lower_check;
 ALTER TABLE public.users

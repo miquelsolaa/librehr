@@ -67,6 +67,7 @@ describe("account email case and 2FA reset functions (0081)", () => {
     const tag = randomUUID().slice(0, 8);
     const email = await owner.begin(async (tx) => {
       await tx`ALTER TABLE users DROP CONSTRAINT users_email_lower_check`;
+      await tx`ALTER TABLE users DISABLE TRIGGER users_normalize_email`;
       const id = randomUUID();
       await tx`INSERT INTO users (id, email, name)
         VALUES (${id}, ${` Ana.${tag}@Example.TEST `}, 'Case Test')`;
@@ -77,8 +78,15 @@ describe("account email case and 2FA reset functions (0081)", () => {
       return row?.email;
     });
     expect(email).toBe(`ana.${tag}@example.test`);
-    await expect(user(`Bo.${tag}@example.test`)).rejects.toMatchObject({
-      code: "23514",
+    // Later writes are normalised, inserts and updates alike.
+    const id = await user(` Bo.${tag}@Example.test`);
+    expect(await emailOf(id)).toBe(`bo.${tag}@example.test`);
+    await db.adminSql`UPDATE users SET email = ${`Cy.${tag}@EXAMPLE.test`}
+      WHERE id = ${id}`;
+    expect(await emailOf(id)).toBe(`cy.${tag}@example.test`);
+    // So an address differing only by case is the same address.
+    await expect(user(`CY.${tag}@example.test`)).rejects.toMatchObject({
+      code: "23505",
     });
   });
 
@@ -87,6 +95,7 @@ describe("account email case and 2FA reset functions (0081)", () => {
     const failure = await owner
       .begin(async (tx) => {
         await tx`ALTER TABLE users DROP CONSTRAINT users_email_lower_check`;
+        await tx`ALTER TABLE users DISABLE TRIGGER users_normalize_email`;
         await tx`INSERT INTO users (id, email, name) VALUES
           (${randomUUID()}, ${`Bo.${tag}@example.test`}, 'Twin U'),
           (${randomUUID()}, ${`bo.${tag}@example.test`}, 'Twin L')`;
@@ -98,10 +107,9 @@ describe("account email case and 2FA reset functions (0081)", () => {
       );
     expect(failure?.message).toMatch(/^0081: 2 accounts share/);
     expect(failure?.message).not.toContain(tag);
-    // Rolled back: the constraint is still there.
-    await expect(user(`Cy.${tag}@example.test`)).rejects.toMatchObject({
-      code: "23514",
-    });
+    // Rolled back: the trigger and the constraint are still there.
+    const id = await user(`Dee.${tag}@example.test`);
+    expect(await emailOf(id)).toBe(`dee.${tag}@example.test`);
   });
 
   it("runs again on a migrated database", async () => {
