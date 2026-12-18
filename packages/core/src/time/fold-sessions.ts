@@ -21,6 +21,29 @@ export interface WorkSession {
  * Folds a sequence of append-only time events into discrete, non-overlapping work sessions.
  */
 export function foldSessions(events: readonly TimeEvent[]): WorkSession[] {
+  return foldSessionsWithUnmatched(events).sessions;
+}
+
+export interface FoldedSessions {
+  sessions: WorkSession[];
+  /**
+   * Instants of clock-outs with no open session to close (for example one
+   * an approved correction added after the session was already closed).
+   * They end no session, so the timesheet flags their day instead.
+   */
+  unmatchedClockOuts: string[];
+}
+
+/**
+ * {@link foldSessions}, also returning the clock-outs it could not match.
+ *
+ * @example
+ * foldSessionsWithUnmatched([clockOutAt("2026-11-02T17:00:00Z")]);
+ * // => { sessions: [], unmatchedClockOuts: ["2026-11-02T17:00:00Z"] }
+ */
+export function foldSessionsWithUnmatched(
+  events: readonly TimeEvent[],
+): FoldedSessions {
   // Sort chronologically by occurredAt
   const sorted = resolveCorrections(events).sort(
     (a, b) =>
@@ -28,6 +51,7 @@ export function foldSessions(events: readonly TimeEvent[]): WorkSession[] {
   );
 
   const sessions: WorkSession[] = [];
+  const unmatchedClockOuts: string[] = [];
   let currentSession: WorkSession | null = null;
   let activeBreak: { start: string } | null = null;
 
@@ -106,6 +130,8 @@ export function foldSessions(events: readonly TimeEvent[]): WorkSession[] {
 
           sessions.push(currentSession);
           currentSession = null;
+        } else {
+          unmatchedClockOuts.push(event.occurredAt);
         }
         break;
       }
@@ -121,5 +147,5 @@ export function foldSessions(events: readonly TimeEvent[]): WorkSession[] {
     sessions.push(currentSession);
   }
 
-  return sessions;
+  return { sessions, unmatchedClockOuts };
 }

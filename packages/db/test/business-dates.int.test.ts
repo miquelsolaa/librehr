@@ -136,6 +136,7 @@ describe("business dates follow the organization or location time zone", () => {
           isDefault: false,
           effectiveFrom: "2026-03-29",
           effectiveTo: null,
+          minimumDailyRestHours: 12,
           rules: [
             { dayOfWeek: 1, expectedHours: 4 },
             { dayOfWeek: 7, expectedHours: 2 },
@@ -146,6 +147,7 @@ describe("business dates follow the organization or location time zone", () => {
           isDefault: true,
           effectiveFrom: null,
           effectiveTo: null,
+          minimumDailyRestHours: 12,
           rules: [
             { dayOfWeek: 1, expectedHours: 8 },
             { dayOfWeek: 7, expectedHours: 0 },

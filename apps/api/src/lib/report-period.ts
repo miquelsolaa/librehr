@@ -173,16 +173,3 @@ export async function loadReportPeriod(
     };
   });
 }
-
-/**
- * The share of each day not owed to the schedule: 1 on a location holiday,
- * else the absence fraction taken (capped at 1).
- */
-export function daysOff(employee: ReportPeriodEmployee): Map<string, number> {
-  const off = new Map<string, number>();
-  for (const date of employee.holidays) off.set(date, 1);
-  for (const absence of employee.absences)
-    for (const [date, fraction] of absence.days)
-      off.set(date, Math.min(1, (off.get(date) ?? 0) + fraction));
-  return off;
-}

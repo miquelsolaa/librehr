@@ -19,3 +19,5 @@ export * from "./open-at-day-end.js";
 export * from "./overnight-shift.js";
 export * from "./clock-status.js";
 export * from "./working-time-warnings.js";
+export * from "./clocked-rest.js";
+export * from "./days-off.js";

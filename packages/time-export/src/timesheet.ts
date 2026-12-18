@@ -1,8 +1,9 @@
 import {
   addDays,
   buildLocalPeriodTimesheet,
-  foldSessions,
+  foldSessionsWithUnmatched,
   localPeriodBounds,
+  type FoldedSessions,
   type EmploymentPeriod,
   type LocalPeriodTimesheetResult,
 } from "@librehr/core";
@@ -13,6 +14,7 @@ import {
   type TenantTx,
   type TimeEventRow,
 } from "@librehr/db";
+import { loadDaysOff } from "./days-off.js";
 import { createZoneResolver, type ZoneResolver } from "./zone-resolver.js";
 
 const timeRepo = new TimeRepository();
@@ -20,7 +22,14 @@ const scheduleRepo = new ScheduleRepository();
 
 /** Folds stored time events into work sessions (corrections applied). */
 export function foldRecordedEvents(events: readonly TimeEventRow[]) {
-  return foldSessions(
+  return foldRecordedEventsWithUnmatched(events).sessions;
+}
+
+/** {@link foldRecordedEvents}, with the clock-outs that closed no session. */
+function foldRecordedEventsWithUnmatched(
+  events: readonly TimeEventRow[],
+): FoldedSessions {
+  return foldSessionsWithUnmatched(
     events.map((event) => ({
       id: event.id,
       organizationId: event.organizationId,
@@ -74,8 +83,9 @@ export interface LoadedTimesheet {
 const EDGE_DAYS = 1;
 
 /**
- * TIM-004/TIM-005: one events query and one schedule query for the whole
- * period; core splits work into local days (local midnight to local
+ * TIM-004/TIM-005: one events query, one schedule query and the days off
+ * (location holidays, approved leave) for the whole period; core splits work
+ * into local days (local midnight to local
  * midnight, so 23 or 25 hours across DST) and resolves each day's schedule.
  * The events are returned too, so callers that also need them (exports) do
  * not query them twice.
@@ -104,7 +114,14 @@ export async function buildTimesheet(
     args.startDate,
     args.endDate,
   );
-  const timesheet = computeTimesheet(args, timeZone, events, schedules);
+  const daysOff = await loadDaysOff(tx, [args], args);
+  const timesheet = computeTimesheet(
+    args,
+    timeZone,
+    events,
+    schedules,
+    daysOff.get(args.employeeId),
+  );
   return { timesheet, events, timeZone };
 }
 
@@ -121,14 +138,18 @@ function computeTimesheet(
   timeZone: string,
   events: readonly TimeEventRow[],
   schedules: readonly ScheduleSpanRow[],
+  daysOff: ReadonlyMap<string, number> | undefined,
 ): LocalPeriodTimesheetResult {
+  const folded = foldRecordedEventsWithUnmatched(events);
   return buildLocalPeriodTimesheet({
     startDate: args.startDate,
     endDate: args.endDate,
     timeZone,
-    sessions: foldRecordedEvents(events),
+    sessions: folded.sessions,
+    unmatchedClockOuts: folded.unmatchedClockOuts,
     schedules,
     employmentPeriods: args.employmentPeriods,
+    daysOff,
   });
 }
 
@@ -156,6 +177,7 @@ export async function buildPeriodTimesheets(
     period.startDate,
     period.endDate,
   );
+  const daysOff = await loadDaysOff(tx, employees, period);
   const results = new Map<string, LocalPeriodTimesheetResult>();
   for (const [zone, group] of membersByZone) {
     const window = eventWindow(period.startDate, period.endDate, zone);
@@ -179,6 +201,7 @@ export async function buildPeriodTimesheets(
           zone,
           eventsByEmployee.get(employeeId) ?? [],
           schedules.get(employeeId) ?? [],
+          daysOff.get(employeeId),
         ),
       );
     }

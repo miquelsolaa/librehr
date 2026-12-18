@@ -1160,6 +1160,8 @@
     "transitionClockedOut": "You are not clocked in. Clock in first. Nothing was recorded.",
     "clockConflict": "Your clock status changed elsewhere, so that action was not recorded. The current status is shown.",
     "anomalyMissingClockOut": "Missing clock-out",
+    "anomalyUnmatchedClockOut": "Clock-out without clock-in",
+    "anomalyInsufficientRest": "Short rest before this day",
     "rosterWarningsTitle": "Working-time warnings",
     "rosterWarningsIntro": "The roster was saved, but these shifts break a working-time limit. Check them with the people concerned.",
     "rosterWarningRest": "{name}: the shift on {date} starts {rest} after the previous one ends ({required} of rest required).",

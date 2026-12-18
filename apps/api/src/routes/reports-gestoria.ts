@@ -15,7 +15,7 @@ import { AuditRepository, ReportRepository } from "@librehr/db";
 import { buildPeriodTimesheets } from "@librehr/time-export";
 import { businessZoneResolver } from "../lib/business-date.js";
 import { AppError } from "../errors/index.js";
-import { daysOff, loadReportPeriod } from "../lib/report-period.js";
+import { loadReportPeriod } from "../lib/report-period.js";
 import { parseQuery } from "../lib/validate.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
@@ -110,7 +110,6 @@ export function createGestoriaExportHandler(
                 days: [...absence.days.values()].reduce((a, b) => a + b, 0),
               })),
               timesheetDays: timesheet.ok ? timesheet.days : null,
-              daysOff: daysOff(employee),
             }),
           );
         }

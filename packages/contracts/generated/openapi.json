@@ -3502,6 +3502,17 @@
                 },
                 "hasAnomaly": {
                   "type": "boolean"
+                },
+                "anomalies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "missing_clock_out",
+                      "unmatched_clock_out",
+                      "insufficient_rest"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -26810,6 +26821,17 @@
                           },
                           "hasAnomaly": {
                             "type": "boolean"
+                          },
+                          "anomalies": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "missing_clock_out",
+                                "unmatched_clock_out",
+                                "insufficient_rest"
+                              ]
+                            }
                           }
                         },
                         "required": [
