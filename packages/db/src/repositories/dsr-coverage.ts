@@ -87,6 +87,8 @@ export const DSR_COLUMN_COVERAGE: Readonly<Record<string, DsrColumnCoverage>> =
     "email_verification_tokens.email": { excluded: CREDENTIAL },
     "login_email_change_tokens.user_id": { excluded: CREDENTIAL },
     "password_reset_tokens.user_id": { excluded: CREDENTIAL },
+    "calendar_feed_tokens.user_id": { excluded: CREDENTIAL },
+    "working_time_policies.updated_by": { excluded: ACTOR },
     "sessions.user_id": {
       excluded:
         "Sessions are global to the account across organizations and the runtime role cannot read the table (0057); exporting them from one organization would disclose sign-ins to others. The person sees their live sessions in their account settings.",

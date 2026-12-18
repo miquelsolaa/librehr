@@ -137,10 +137,10 @@ describe("notice recipients cost a fixed number of queries", () => {
         proposedOccurredAt,
         reason: "Forgot to clock in",
       });
-    await correction("2031-03-03T08:00:00.000Z");
-    const small = await correction("2031-03-04T08:00:00.000Z");
+    await correction("2026-03-03T08:00:00.000Z");
+    const small = await correction("2026-03-04T08:00:00.000Z");
     await addMembers(10);
-    const large = await correction("2031-03-05T08:00:00.000Z");
+    const large = await correction("2026-03-05T08:00:00.000Z");
     expect(large).toBe(small);
   });
 });
