@@ -2,7 +2,11 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { ROLE_PERMISSIONS, type DocumentItem } from "@librehr/contracts";
+import {
+  DOCUMENTS_MAX_PAGE_SIZE,
+  ROLE_PERMISSIONS,
+  type DocumentItem,
+} from "@librehr/contracts";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import type { DocumentMessages } from "./document-messages";
@@ -20,6 +24,11 @@ export function useDocuments({ setErrorMsg }: DocumentMessages) {
     "signInRequired" | "loadError" | null
   >(null);
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
+  // The API answers one page at a time (newest first); a full page means
+  // there may be more.
+  const [pagesLoaded, setPagesLoaded] = React.useState(0);
+  const [hasMore, setHasMore] = React.useState(false);
+  const [loadingMore, setLoadingMore] = React.useState(false);
 
   // Document acknowledgements (DOC-006)
   const [acknowledgedDocs, setAcknowledgedDocs] = React.useState<Set<string>>(
@@ -73,12 +82,13 @@ export function useDocuments({ setErrorMsg }: DocumentMessages) {
       setLoading(true);
       setLoadError(null);
       const client = getApiClient();
-      const params =
-        categoryFilter !== "all" ? { category: categoryFilter } : undefined;
-      const res = await client.listDocuments(params);
+      const res = await client.listDocuments(listParams(categoryFilter, 1));
       setDocuments(res);
+      setPagesLoaded(1);
+      setHasMore(res.length === DOCUMENTS_MAX_PAGE_SIZE);
     } catch {
       setDocuments([]);
+      setHasMore(false);
       setLoadError("loadError");
     } finally {
       setLoading(false);
@@ -88,6 +98,28 @@ export function useDocuments({ setErrorMsg }: DocumentMessages) {
   React.useEffect(() => {
     void fetchDocuments();
   }, [fetchDocuments]);
+
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = pagesLoaded + 1;
+      const res = await getApiClient().listDocuments(
+        listParams(categoryFilter, page),
+      );
+      // A document uploaded meanwhile shifts the pages: skip repeats.
+      setDocuments((current) => {
+        const seen = new Set(current.map((doc) => doc.id));
+        return [...current, ...res.filter((doc) => !seen.has(doc.id))];
+      });
+      setPagesLoaded(page);
+      setHasMore(res.length === DOCUMENTS_MAX_PAGE_SIZE);
+    } catch {
+      setErrorMsg(t("loadMoreError"));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const handleDelete = async (id: string) => {
     const session = getStoredSession();
@@ -120,6 +152,17 @@ export function useDocuments({ setErrorMsg }: DocumentMessages) {
     handleAcknowledge,
     fetchDocuments,
     handleDelete,
+    hasMore,
+    loadingMore,
+    loadMore,
+  };
+}
+
+function listParams(categoryFilter: string, page: number) {
+  return {
+    ...(categoryFilter !== "all" ? { category: categoryFilter } : {}),
+    page,
+    pageSize: DOCUMENTS_MAX_PAGE_SIZE,
   };
 }
 

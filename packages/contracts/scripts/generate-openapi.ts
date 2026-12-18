@@ -9,6 +9,7 @@ import {
   zodToOpenAPIRegistry,
 } from "@asteasolutions/zod-to-openapi";
 import { ProblemDetailsSchema } from "../src/errors.js";
+import { ListTimeCorrectionsQuerySchema } from "../src/time-queries.js";
 import { EditionResponseSchema } from "../src/edition.js";
 import {
   SsoAuthorizeRequestSchema,
@@ -2208,6 +2209,8 @@ registry.registerPath({
   method: "get",
   path: "/v1/documents",
   summary: "List accessible documents",
+  description:
+    "Newest first, one page at a time: `page` is 1-based and `pageSize` is at most and by default 100.",
   request: { query: ListDocumentsQuerySchema },
   responses: {
     200: {
@@ -2590,6 +2593,25 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: "get",
+  path: "/v1/time/corrections",
+  summary: "List time corrections in the caller's scope (TIM-003)",
+  description:
+    "Newest first, one page at a time: `page` is 1-based and `pageSize` is at most and by default 100. Employees see their own, managers their own and their direct reports', HR and admins everyone's.",
+  request: { query: ListTimeCorrectionsQuerySchema },
+  responses: {
+    200: {
+      description: "One page of corrections",
+      content: {
+        "application/json": { schema: z.array(TimeCorrectionItemSchema) },
+      },
+    },
+    400: problem("Invalid query"),
+    401: problem("Unauthorized"),
+    403: problem("Employee outside the caller's scope"),
+  },
+});
 registry.registerPath({
   method: "get",
   path: "/v1/time/timesheet",
@@ -4480,10 +4502,12 @@ export class LibreHrApiClient {
     return this.request<DayTimeEventsResponse>(\`/v1/time/events?date=\${encodeURIComponent(date)}\`);
   }
 
-  async listTimeCorrections(params?: { employeeId?: string; status?: string }): Promise<TimeCorrectionItem[]> {
+  async listTimeCorrections(params?: { employeeId?: string; status?: string; page?: number; pageSize?: number }): Promise<TimeCorrectionItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.status) searchParams.set('status', params.status);
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<TimeCorrectionItem[]>(\`/v1/time/corrections\${qs ? '?' + qs : ''}\`);
   }
@@ -4550,11 +4574,13 @@ export class LibreHrApiClient {
   }
 
   // Documents (M4)
-  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean }): Promise<DocumentItem[]> {
+  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean; page?: number; pageSize?: number }): Promise<DocumentItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.category) searchParams.set('category', params.category);
     if (params?.isCompanyWide !== undefined) searchParams.set('isCompanyWide', String(params.isCompanyWide));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<DocumentItem[]>(\`/v1/documents\${qs ? '?' + qs : ''}\`);
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { StatusPill, type StatusPillType } from "@librehr/ui";
+import { Button, StatusPill, type StatusPillType } from "@librehr/ui";
 import { CheckCircle2 } from "lucide-react";
 import type { TimeCorrectionItem } from "@librehr/contracts";
 import { LoadError } from "@/components/load-error";
@@ -20,12 +20,20 @@ export function CorrectionsHistory({
   loadError,
   locale,
   onRetry,
+  more,
 }: {
   corrections: readonly TimeCorrectionItem[];
   loading: boolean;
   loadError: boolean;
   locale: string;
   onRetry: () => void;
+  /** Older corrections: the API answers one page at a time. */
+  more: {
+    hasMore: boolean;
+    loading: boolean;
+    failed: boolean;
+    onLoadMore: () => void;
+  };
 }) {
   const t = useTranslations("timeTracking");
   const tTimeOff = useTranslations("timeOff");
@@ -105,6 +113,21 @@ export function CorrectionsHistory({
             </tbody>
           </table>
         </div>
+      )}
+      {more.failed && (
+        <p role="alert" className="text-sm text-danger">
+          {t("correctionsLoadMoreError")}
+        </p>
+      )}
+      {!loading && !loadError && (more.hasMore || more.failed) && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={more.loading}
+          onClick={more.onLoadMore}
+        >
+          {more.failed ? t("retry") : t("loadOlderCorrections")}
+        </Button>
       )}
     </div>
   );

@@ -57,7 +57,7 @@ test.describe("Documents & Lifecycle Management E2E (M4)", () => {
     page,
   }) => {
     await seedProfile(page, { role: "employee" });
-    await mockRoute(page, "**/v1/documents", (route) =>
+    await mockRoute(page, "**/v1/documents**", (route) =>
       route.fulfill({ json: [] }),
     );
     await page.goto("/en/documents");

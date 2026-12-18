@@ -863,10 +863,12 @@ export class LibreHrApiClient {
     return this.request<DayTimeEventsResponse>(`/v1/time/events?date=${encodeURIComponent(date)}`);
   }
 
-  async listTimeCorrections(params?: { employeeId?: string; status?: string }): Promise<TimeCorrectionItem[]> {
+  async listTimeCorrections(params?: { employeeId?: string; status?: string; page?: number; pageSize?: number }): Promise<TimeCorrectionItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.status) searchParams.set('status', params.status);
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<TimeCorrectionItem[]>(`/v1/time/corrections${qs ? '?' + qs : ''}`);
   }
@@ -933,11 +935,13 @@ export class LibreHrApiClient {
   }
 
   // Documents (M4)
-  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean }): Promise<DocumentItem[]> {
+  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean; page?: number; pageSize?: number }): Promise<DocumentItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.category) searchParams.set('category', params.category);
     if (params?.isCompanyWide !== undefined) searchParams.set('isCompanyWide', String(params.isCompanyWide));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<DocumentItem[]>(`/v1/documents${qs ? '?' + qs : ''}`);
   }

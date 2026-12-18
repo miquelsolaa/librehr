@@ -6,6 +6,7 @@ import {
   CreateTimeCorrectionSchema,
   DecideTimeCorrectionSchema,
   ListTimeCorrectionsQuerySchema,
+  TIME_CORRECTIONS_MAX_PAGE_SIZE,
 } from "@librehr/contracts";
 import {
   TimeCorrectionRepository,
@@ -64,10 +65,12 @@ export function createTimeCorrectionRoutes(
   // 1. GET /time/corrections - List proposed corrections
   router.get("/time/corrections", requireAuth, async (c) => {
     const user = c.get("user");
-    const { employeeId: requestedEmpId, status } = parseQuery(
-      c,
-      ListTimeCorrectionsQuerySchema,
-    );
+    const {
+      employeeId: requestedEmpId,
+      status,
+      page = 1,
+      pageSize = TIME_CORRECTIONS_MAX_PAGE_SIZE,
+    } = parseQuery(c, ListTimeCorrectionsQuerySchema);
 
     const items = await withUserTenant(sql, user, async (tx) => {
       // Managers see their own and their direct reports' corrections only.
@@ -76,9 +79,12 @@ export function createTimeCorrectionRoutes(
         "time.record.read",
         requestedEmpId,
       );
+      // Scope in SQL, so a page holds only rows the caller may see.
       const rows = await correctionRepo.list(tx, {
         employeeId: filter.employeeId,
+        employeeIds: filter.allowed === "all" ? undefined : [...filter.allowed],
         status,
+        page: { limit: pageSize, offset: (page - 1) * pageSize },
       });
       return rows.filter((r) => inEmployeeFilter(filter, r.employeeId));
     });

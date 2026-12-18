@@ -4,6 +4,7 @@ import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
   createProblemDetails,
+  DOCUMENTS_MAX_PAGE_SIZE,
   ListDocumentsQuerySchema,
 } from "@librehr/contracts";
 import {
@@ -75,10 +76,13 @@ export function createDocumentRoutes(
   // 1. GET /documents - List accessible documents
   router.get("/documents", requireAuth, async (c) => {
     const user = c.get("user");
-    const { employeeId, category, isCompanyWide } = parseQuery(
-      c,
-      ListDocumentsQuerySchema,
-    );
+    const {
+      employeeId,
+      category,
+      isCompanyWide,
+      page = 1,
+      pageSize = DOCUMENTS_MAX_PAGE_SIZE,
+    } = parseQuery(c, ListDocumentsQuerySchema);
 
     const docs = await withUserTenant(sql, user, async (tx) => {
       const ctx = await resolvePolicyContext(c, tx);
@@ -107,6 +111,8 @@ export function createDocumentRoutes(
         // DOC-003 in the query, so documents the caller may not see are
         // never loaded.
         visibility: documentListVisibility(ctx),
+        // Never the whole table: years of payslips add up (REVIEW.md).
+        page: { limit: pageSize, offset: (page - 1) * pageSize },
       });
 
       // The policy stays the authority: the query filter only narrows.

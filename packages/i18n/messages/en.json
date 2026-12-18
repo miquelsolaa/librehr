@@ -1170,7 +1170,9 @@
     "rosterWarningWeekly": "{name}: the week starting {date} has {worked} of work (maximum {limit}).",
     "rosterWarningsMore": "{count, plural, one {# more warning is not shown.} other {# more warnings are not shown.}}",
     "rosterWarningsDismiss": "Dismiss warnings",
-    "rosterWarningUnknownEmployee": "An employee"
+    "rosterWarningUnknownEmployee": "An employee",
+    "loadOlderCorrections": "Load older corrections",
+    "correctionsLoadMoreError": "Could not load older corrections."
   },
   "documents": {
     "signInRequired": "Sign in to view documents.",
@@ -1293,7 +1295,9 @@
     "uploadErrorScanUnavailable": "The malware scan is unavailable right now. Try the upload again later.",
     "bulkPartialError": "{count, plural, one {# payslip was published} other {# payslips were published}} before the upload stopped. Check the list before trying the remaining files again.",
     "rejected": "Rejected",
-    "rejectedHint": "Not stored: the file is empty, larger than 15 MB, not a valid PDF, or flagged by the malware scan."
+    "rejectedHint": "Not stored: the file is empty, larger than 15 MB, not a valid PDF, or flagged by the malware scan.",
+    "loadMore": "Load older documents",
+    "loadMoreError": "Could not load more documents. Try again."
   },
   "onboarding": {
     "assignment": {

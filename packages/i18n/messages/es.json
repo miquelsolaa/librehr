@@ -1170,7 +1170,9 @@
     "rosterWarningWeekly": "{name}: la semana que empieza el {date} tiene {worked} de trabajo (máximo {limit}).",
     "rosterWarningsMore": "{count, plural, one {No se muestra # aviso más.} other {No se muestran # avisos más.}}",
     "rosterWarningsDismiss": "Descartar avisos",
-    "rosterWarningUnknownEmployee": "Una persona"
+    "rosterWarningUnknownEmployee": "Una persona",
+    "loadOlderCorrections": "Cargar correcciones anteriores",
+    "correctionsLoadMoreError": "No se han podido cargar las correcciones anteriores."
   },
   "documents": {
     "signInRequired": "Inicia sesión para ver los documentos.",
@@ -1293,7 +1295,9 @@
     "uploadErrorScanUnavailable": "El análisis antimalware no está disponible ahora mismo. Vuelve a intentar la subida más tarde.",
     "bulkPartialError": "{count, plural, one {Se ha publicado # nómina} other {Se han publicado # nóminas}} antes de que se detuviera la subida. Revisa la lista antes de volver a intentar los archivos restantes.",
     "rejected": "Rechazado",
-    "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB, no es un PDF válido o lo ha marcado el análisis antimalware."
+    "rejectedHint": "No se ha guardado: el archivo está vacío, supera los 15 MB, no es un PDF válido o lo ha marcado el análisis antimalware.",
+    "loadMore": "Cargar documentos anteriores",
+    "loadMoreError": "No se han podido cargar más documentos. Inténtalo de nuevo."
   },
   "onboarding": {
     "assignment": {
