@@ -840,7 +840,13 @@
     "calendarFiltersError": "No s’han pogut carregar els filtres.",
     "calendarFiltersRetry": "Torna-ho a provar",
     "calendarLoadError": "No s'ha pogut carregar el calendari de l'equip. Comprova la connexió i torna-ho a provar.",
-    "calendarFilterTeams": "Equips"
+    "calendarFilterTeams": "Equips",
+    "requestHalfDaysNotAllowed": "Aquest tipus d'absència només es pot demanar per dies sencers.",
+    "requestHolidayCalendarMissing": "Encara no hi ha calendari de festius per a aquestes dates. Demana a RH que el configuri abans de sol·licitar aquesta absència.",
+    "leaveTypesLoadError": "No s'han pogut carregar els tipus d'absència, així que encara no es pot enviar la sol·licitud.",
+    "wholeDaysOnly": "Només dies sencers",
+    "countsCalendarDays": "Compta dies naturals",
+    "noApprovalNeeded": "S'aprova en enviar-la"
   },
   "approvals": {
     "title": "Aprovacions",

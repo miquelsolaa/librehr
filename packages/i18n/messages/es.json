@@ -840,7 +840,13 @@
     "calendarFiltersError": "No se han podido cargar los filtros.",
     "calendarFiltersRetry": "Reintentar",
     "calendarLoadError": "No se ha podido cargar el calendario del equipo. Comprueba la conexión e inténtalo de nuevo.",
-    "calendarFilterTeams": "Equipos"
+    "calendarFilterTeams": "Equipos",
+    "requestHalfDaysNotAllowed": "Este tipo de ausencia solo se puede pedir por días completos.",
+    "requestHolidayCalendarMissing": "Todavía no hay calendario de festivos para estas fechas. Pide a RR. HH. que lo configure antes de solicitar esta ausencia.",
+    "leaveTypesLoadError": "No se han podido cargar los tipos de ausencia, así que todavía no se puede enviar la solicitud.",
+    "wholeDaysOnly": "Solo días completos",
+    "countsCalendarDays": "Cuenta días naturales",
+    "noApprovalNeeded": "Se aprueba al enviarla"
   },
   "approvals": {
     "title": "Aprobaciones",

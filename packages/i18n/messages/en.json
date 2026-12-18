@@ -840,7 +840,13 @@
     "calendarFiltersError": "Filters could not be loaded.",
     "calendarFiltersRetry": "Try again",
     "calendarLoadError": "The team calendar could not be loaded. Check your connection and try again.",
-    "calendarFilterTeams": "Teams"
+    "calendarFilterTeams": "Teams",
+    "requestHalfDaysNotAllowed": "This leave type can only be taken in whole days.",
+    "requestHolidayCalendarMissing": "There is no public holiday calendar for these dates yet. Ask HR to set it up before you request this leave.",
+    "leaveTypesLoadError": "The leave types could not be loaded, so the request cannot be sent yet.",
+    "wholeDaysOnly": "Whole days only",
+    "countsCalendarDays": "Counts calendar days",
+    "noApprovalNeeded": "Approved on submission"
   },
   "approvals": {
     "title": "Approvals",

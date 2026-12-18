@@ -10,6 +10,8 @@ const MESSAGE_BY_CODE = {
   OVERLAPPING_REQUEST: "requestOverlap",
   ZERO_DAYS: "requestZeroDays",
   INVALID_DATES: "requestInvalidDates",
+  HALF_DAYS_NOT_ALLOWED: "requestHalfDaysNotAllowed",
+  HOLIDAY_CALENDAR_MISSING: "requestHolidayCalendarMissing",
 } as const;
 
 export type LeaveSubmitErrorKey =

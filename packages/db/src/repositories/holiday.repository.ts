@@ -81,6 +81,35 @@ export class HolidayRepository {
     `;
   }
 
+  /**
+   * Holiday dates of the location's calendars for `firstYear`..`lastYear`,
+   * by year, in one query. A year is present only when its calendar exists
+   * (possibly with no holidays): callers tell "no holidays" from "not set
+   * up" this way (LEA-003, audit finding 21).
+   */
+  async getCalendarYears(
+    tx: TenantTx,
+    locationId: string,
+    firstYear: number,
+    lastYear: number,
+  ): Promise<Map<number, string[]>> {
+    const rows = await tx<{ year: number; date: string | null }[]>`
+      SELECT c.year, h.date::text AS "date"
+      FROM holiday_calendars c
+      LEFT JOIN holidays h ON h.calendar_id = c.id
+      WHERE c.location_id = ${locationId}
+        AND c.year BETWEEN ${firstYear} AND ${lastYear}
+      ORDER BY c.year, h.date
+    `;
+    const byYear = new Map<number, string[]>();
+    for (const row of rows) {
+      const dates = byYear.get(row.year) ?? [];
+      if (row.date) dates.push(row.date);
+      byYear.set(row.year, dates);
+    }
+    return byYear;
+  }
+
   async createHoliday(
     tx: TenantTx,
     data: {

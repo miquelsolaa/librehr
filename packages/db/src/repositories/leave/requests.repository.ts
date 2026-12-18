@@ -150,10 +150,14 @@ export class LeaveRequestsRepository {
     return rows[0]?.status ?? null;
   }
 
+  /**
+   * `approverId` is null only for a request approved at submission because
+   * its leave type requires no approval (LEA-001).
+   */
   async approveLeaveRequest(
     tx: TenantTx,
     id: string,
-    approverId: string,
+    approverId: string | null,
     reason?: string | undefined,
   ): Promise<LeaveRequestRow> {
     const req = await this.getLeaveRequestById(tx, id);
