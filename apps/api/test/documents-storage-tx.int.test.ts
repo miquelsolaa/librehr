@@ -217,4 +217,65 @@ describe("documents: storage outside the transaction", () => {
     expect(storage.openTransactionsDuringPut).toEqual([0]);
     expect(storage.files.size).toBe(1);
   });
+
+  it("new version: stores the file with no transaction open", async () => {
+    const created = await upload({
+      employeeId: a.report.employeeId,
+      title: "Contract",
+      category: "contracts",
+    });
+    const { id } = (await created.json()) as { id: string };
+    storage.reset();
+    const res = await post(`/v1/documents/${id}/versions`, a.admin, {
+      filename: "contract-v2.pdf",
+      mimeType: "application/pdf",
+      fileDataBase64: PDF,
+    });
+    expect(res.status).toBe(201);
+    expect(storage.openTransactionsDuringPut).toEqual([0]);
+    expect(storage.files.size).toBe(1);
+  });
+
+  it("new version: a file over 1 MiB gets the upload body limit (DOC-001)", async () => {
+    const created = await upload({
+      employeeId: a.report.employeeId,
+      title: "Scanned contract",
+      category: "contracts",
+    });
+    const { id } = (await created.json()) as { id: string };
+    const scan = Buffer.concat([
+      Buffer.from("%PDF-1.4\n"),
+      Buffer.alloc(2 * 1024 * 1024, 0x20),
+    ]);
+    const res = await post(`/v1/documents/${id}/versions`, a.admin, {
+      filename: "contract-scan.pdf",
+      mimeType: "application/pdf",
+      fileDataBase64: scan.toString("base64"),
+    });
+    expect(res.status).toBe(201);
+    expect((await res.json()) as { latestVersion?: number }).toMatchObject({
+      id,
+    });
+  });
+
+  it("new version: a failed metadata insert removes the stored file", async () => {
+    const created = await upload({
+      employeeId: a.report.employeeId,
+      title: "Contract",
+      category: "contracts",
+    });
+    const { id } = (await created.json()) as { id: string };
+    storage.reset();
+    // The document is deleted while the new file is being stored.
+    storage.beforePut = async () => {
+      await db.sql`UPDATE documents SET deleted_at = now() WHERE id = ${id}`;
+    };
+    const res = await post(`/v1/documents/${id}/versions`, a.admin, {
+      filename: "contract-v2.pdf",
+      mimeType: "application/pdf",
+      fileDataBase64: PDF,
+    });
+    expect(res.status).toBe(404);
+    expect(storage.files.size).toBe(0);
+  });
 });
