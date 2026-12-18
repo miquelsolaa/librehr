@@ -119,7 +119,7 @@ export class UserRepository {
         two_factor_secret as "twoFactorSecret",
         two_factor_recovery_codes as "twoFactorRecoveryCodes"
       FROM users
-      WHERE email = ${email}
+      WHERE email = ${email.trim().toLowerCase()}
       LIMIT 1
     `;
     return decodeRow(rows[0]);

@@ -168,7 +168,12 @@ export const SetupWizardRequestSchema = z.object({
       "Slug must only contain lowercase letters, numbers, and dashes",
     ),
   adminName: z.string().min(1, "Admin name is required"),
-  adminEmail: z.string().email("Valid admin email is required"),
+  adminEmail: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(320)
+    .pipe(z.email("Valid admin email is required")),
   adminPassword: z.string().min(8, "Password must have at least 8 characters"),
   defaultLocale: z.enum(["ca", "es", "en"]).default("es"),
   timezone: IanaTimeZoneSchema.default("Europe/Madrid"),

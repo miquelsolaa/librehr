@@ -90,7 +90,7 @@ describe("SSO login requests and identity links (0044, 0049)", () => {
       (${orgA}, 'A', 'sso-a'), (${orgB}, 'B', 'sso-b')`;
     await admin`INSERT INTO users (id, email, name) VALUES
       (${ana}, 'ana@example.com', 'Ana'),
-      (${bea}, 'Bea@Example.com', 'Bea'),
+      (${bea}, 'bea@example.com', 'Bea'),
       (${leaver}, 'leaver@example.com', 'Leaver'),
       (${bob}, 'bob@example.com', 'Bob'),
       (${carl}, 'carl@example.com', 'Carl'),
@@ -350,8 +350,8 @@ describe("SSO login requests and identity links (0044, 0049)", () => {
     expect(await links(orgA)).toEqual([{ userId: ana, subject: "sub-ana" }]);
   });
 
-  it("matches an email case-insensitively when it is unambiguous", async () => {
-    expect(await signIn("sub-bea", "bea@example.com")).toMatchObject({
+  it("matches an email the provider sends in another case", async () => {
+    expect(await signIn("sub-bea", "Bea@Example.COM")).toMatchObject({
       outcome: "ok",
       userId: bea,
     });

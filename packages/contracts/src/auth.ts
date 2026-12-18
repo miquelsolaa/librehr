@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { AccountEmailSchema } from "./account-email.js";
 import { AuditorAccessMaxDaysSchema } from "./auditor-access.js";
 
 export const SignInRequestSchema = z.object({
-  email: z.string().email(),
+  email: AccountEmailSchema,
   password: z.string().min(8),
   // 6-digit TOTP or recovery code; bounded like /2fa/verify and /2fa/disable.
   twoFactorCode: z.string().trim().min(6).max(64).optional(),
@@ -15,7 +16,7 @@ export type SignInRequest = z.infer<typeof SignInRequestSchema>;
  * the web path of the link.
  */
 export const PasswordResetRequestSchema = z.object({
-  email: z.string().trim().email().max(320),
+  email: AccountEmailSchema,
   locale: z.enum(["ca", "es", "en"]).optional(),
 });
 export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>;

@@ -50,6 +50,8 @@ export class BetterAuthAdapter implements AuthPort {
     email: string,
     password: string,
   ): Promise<SessionSubject | null> {
+    // AUTH-001: addresses are stored in lower case (0081).
+    const normalized = email.trim().toLowerCase();
     const users = await this.sql<
       {
         id: string;
@@ -61,7 +63,7 @@ export class BetterAuthAdapter implements AuthPort {
     >`
       SELECT id, email, name, password_hash, COALESCE(two_factor_enabled, false) as two_factor_enabled
       FROM users
-      WHERE email = ${email}
+      WHERE email = ${normalized}
       LIMIT 1
     `;
 
