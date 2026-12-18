@@ -901,7 +901,8 @@
     "leaveTypesLoadError": "No se han podido cargar los tipos de ausencia, así que todavía no se puede enviar la solicitud.",
     "wholeDaysOnly": "Solo días completos",
     "countsCalendarDays": "Cuenta días naturales",
-    "noApprovalNeeded": "Se aprueba al enviarla"
+    "noApprovalNeeded": "Se aprueba al enviarla",
+    "calendarAway": "Ausente"
   },
   "approvals": {
     "title": "Aprobaciones",
@@ -1036,7 +1037,7 @@
     "kioskDeviceNotice": "Sesión iniciada como dispositivo de quiosco de {orgName}. Esta cuenta solo puede registrar fichajes.",
     "kioskIdentifier": "ID de Empleado, Email o Tarjeta",
     "kioskPin": "Código PIN",
-    "kioskPinPrompt": "Introduce tu PIN de 4 dígitos",
+    "kioskPinPrompt": "Introduce tu PIN (de 4 a 8 dígitos)",
     "kioskClockSuccess": "Fichaje registrado para {name}",
     "kioskResetting": "Volviendo a la pantalla inicial en {seconds}s...",
     "kioskActionIn": "Entrada",
@@ -1233,7 +1234,14 @@
     "rosterWarningAnnual": "{name}: el año que empieza el {date} tiene {worked} de trabajo (máximo anual {limit}).",
     "rosterWarningsMore": "{count, plural, one {No se muestra # aviso más.} other {No se muestran # avisos más.}}",
     "rosterWarningsDismiss": "Descartar avisos",
-    "rosterWarningUnknownEmployee": "Una persona"
+    "rosterWarningUnknownEmployee": "Una persona",
+    "kioskPinEntered": "{count, plural, =0 {Ningún dígito introducido} one {# dígito introducido} other {# dígitos introducidos}}",
+    "kioskWrongPin": "El identificador o el PIN no son correctos. Revisa ambos y vuelve a intentarlo. No se ha registrado nada.",
+    "kioskLocked": "Demasiados intentos fallidos. Espera {seconds, plural, one {# segundo} other {# segundos}} y vuelve a intentarlo. No se ha registrado nada.",
+    "kioskLockedNoTime": "Demasiados intentos fallidos. Espera unos minutos y vuelve a intentarlo. No se ha registrado nada.",
+    "kioskOffline": "Sin conexión. El fichaje no se ha registrado. Revisa la red de la tableta y vuelve a intentarlo.",
+    "kioskSignedOut": "Este quiosco ya no tiene la sesión iniciada o su acceso ha terminado. No se ha registrado nada. Pide a un administrador que vuelva a iniciar la sesión.",
+    "kioskSignInAgain": "Volver a iniciar sesión"
   },
   "documents": {
     "signInRequired": "Inicia sesión para ver los documentos.",

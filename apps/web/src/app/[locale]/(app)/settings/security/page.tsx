@@ -51,6 +51,7 @@ export default function SecuritySettingsPage() {
     null,
   );
   const [verificationCode, setVerificationCode] = React.useState("");
+  const [setupError, setSetupError] = React.useState<string | null>(null);
 
   // Disable dialog state
   const [isDisableOpen, setIsDisableOpen] = React.useState(false);
@@ -95,6 +96,7 @@ export default function SecuritySettingsPage() {
       setSetupData(data);
       setIsSetupOpen(true);
       setVerificationCode("");
+      setSetupError(null);
     } catch {
       setErrorMessage(t("twoFactorSetupError"));
     } finally {
@@ -107,7 +109,7 @@ export default function SecuritySettingsPage() {
     if (!setupData) return;
 
     setActionLoading(true);
-    setErrorMessage(null);
+    setSetupError(null);
     try {
       const client = getApiClient();
       // AUTH-003: the secret and recovery codes stay on the server; only the
@@ -128,7 +130,7 @@ export default function SecuritySettingsPage() {
           : t("twoFactorEnabledSuccess"),
       );
     } catch {
-      setErrorMessage(t("invalid2FaCode"));
+      setSetupError(t("invalid2FaCode"));
     } finally {
       setActionLoading(false);
     }
@@ -291,6 +293,7 @@ export default function SecuritySettingsPage() {
         actionLoading={actionLoading}
         verificationCode={verificationCode}
         onVerificationCodeChange={setVerificationCode}
+        error={setupError}
         onClose={() => setIsSetupOpen(false)}
         onSubmit={handleConfirmEnable}
       />

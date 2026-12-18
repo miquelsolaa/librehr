@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { mockRoute, seedProfile } from "./support/mock-api";
 
@@ -83,4 +84,45 @@ test("a slow answer for a previous month does not replace the current one", asyn
   await expect.poll(() => marchAnswered).toBe(true);
   await expect(page.getByText("April Person")).toBeVisible();
   await expect(page.getByText("March Person")).toHaveCount(0);
+});
+
+test("a masked absence and its dates are shown in the viewer's language", async ({
+  page,
+}) => {
+  await mockRoute(page, "**/v1/calendar/team-absences**", (route) =>
+    route.fulfill({
+      json: [
+        {
+          ...absence("3", "Colleague Example", "2026-03-24"),
+          endDate: "2026-03-31",
+          // How the API masks a colleague's leave type (LEA-006).
+          leaveTypeCode: "away",
+          leaveTypeName: "Away",
+        },
+        absence("4", "Own Example", "2026-03-10"),
+      ],
+    }),
+  );
+
+  await page.goto("/ca/time-off/calendar");
+  await expect(page.getByText("Colleague Example")).toBeVisible();
+  await expect(page.getByText("Away", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Absent", { exact: true })).toBeVisible();
+  // The real leave type name is shown as the API sent it.
+  await expect(page.getByText("Annual leave", { exact: true })).toBeVisible();
+  const [start, end, single] = await page.evaluate(() =>
+    ["2026-03-24", "2026-03-31", "2026-03-10"].map((day) =>
+      new Intl.DateTimeFormat("ca", {
+        dateStyle: "medium",
+        timeZone: "UTC",
+      }).format(new Date(`${day}T00:00:00Z`)),
+    ),
+  );
+  await expect(page.getByText(`del ${start} al ${end}`)).toBeVisible();
+  await expect(page.getByText(single!, { exact: true })).toBeVisible();
+  await expect(page.getByText("2026-03-24")).toHaveCount(0);
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
 });

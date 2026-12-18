@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
-import { localIsoDate } from "@/lib/format";
+import { formatCalendarDate, localIsoDate } from "@/lib/format";
 import { LoadError } from "@/components/load-error";
 import { CalendarSubscriptionPanel } from "@/components/calendar-subscription-panel";
 import type { Department, OrgGroup, TeamAbsence } from "@librehr/contracts";
@@ -263,14 +263,21 @@ export default function TeamCalendarPage() {
 
                 <div className="flex items-center gap-4">
                   <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                    {a.leaveTypeName}
+                    {/* The API masks colleagues' leave as "away" (LEA-006)
+                        with an English name; say it in the viewer's language. */}
+                    {a.leaveTypeCode === "away"
+                      ? t("calendarAway")
+                      : a.leaveTypeName}
                   </span>
                   <div className="text-right text-xs text-muted-foreground">
                     <div className="flex items-center gap-1 font-medium text-foreground">
                       <CalendarIcon className="h-3 w-3" aria-hidden="true" />
                       {a.startDate !== a.endDate
-                        ? t("dateRange", { start: a.startDate, end: a.endDate })
-                        : a.startDate}
+                        ? t("dateRange", {
+                            start: formatCalendarDate(a.startDate, locale),
+                            end: formatCalendarDate(a.endDate, locale),
+                          })
+                        : formatCalendarDate(a.startDate, locale)}
                     </div>
                   </div>
                 </div>

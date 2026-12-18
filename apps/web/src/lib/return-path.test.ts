@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { safeReturnPath, signInPath } from "./return-path";
+import { landingPath, safeReturnPath, signInPath } from "./return-path";
 
 const ORIGIN = "https://hr.example";
 
@@ -53,4 +53,11 @@ test("builds the sign-in path with an encoded return path", () => {
     signInPath("en", "/en/time-off?view=list"),
     "/en/sign-in?returnTo=%2Fen%2Ftime-off%3Fview%3Dlist",
   );
+});
+
+test("sends a kiosk device to the kiosk screen and everyone else home", () => {
+  assert.equal(landingPath("ca", "kiosk"), "/ca/kiosk");
+  for (const role of ["employee", "manager", "admin", "auditor"]) {
+    assert.equal(landingPath("es", role), "/es/home");
+  }
 });

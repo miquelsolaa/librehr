@@ -26,6 +26,7 @@ export function SetupTwoFactorDialog({
   actionLoading,
   verificationCode,
   onVerificationCodeChange,
+  error,
   onClose,
   onSubmit,
 }: {
@@ -34,6 +35,8 @@ export function SetupTwoFactorDialog({
   actionLoading: boolean;
   verificationCode: string;
   onVerificationCodeChange: (code: string) => void;
+  /** Why the code was refused, shown inside the dialog next to the field. */
+  error: string | null;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }) {
@@ -122,21 +125,42 @@ export function SetupTwoFactorDialog({
             </div>
 
             <form onSubmit={onSubmit} className="space-y-3">
-              <div className="text-xs font-semibold text-foreground uppercase tracking-wider">
+              <label
+                htmlFor="verificationCode"
+                className="block text-xs font-semibold text-foreground uppercase tracking-wider"
+              >
                 3. {t("verifyCodeStep")}
-              </div>
+              </label>
               <Input
                 id="verificationCode"
                 name="verificationCode"
                 type="text"
                 required
                 autoFocus
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 placeholder="123456"
                 value={verificationCode}
-                aria-describedby="enableTwoFactorRevokesNotice"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={
+                  error
+                    ? "setup-2fa-error enableTwoFactorRevokesNotice"
+                    : "enableTwoFactorRevokesNotice"
+                }
                 onChange={(e) => onVerificationCodeChange(e.target.value)}
                 className="text-center font-mono text-xl tracking-widest"
               />
+              {/* Inside the modal: outside it, the error would sit behind
+                  the dialog, out of reach of focus and screen readers. */}
+              {error && (
+                <p
+                  id="setup-2fa-error"
+                  role="alert"
+                  className="text-sm text-danger"
+                >
+                  {error}
+                </p>
+              )}
               {/* Issue #35: say before enabling what it revokes. */}
               <p
                 id="enableTwoFactorRevokesNotice"

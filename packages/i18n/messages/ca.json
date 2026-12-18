@@ -901,7 +901,8 @@
     "leaveTypesLoadError": "No s'han pogut carregar els tipus d'absència, així que encara no es pot enviar la sol·licitud.",
     "wholeDaysOnly": "Només dies sencers",
     "countsCalendarDays": "Compta dies naturals",
-    "noApprovalNeeded": "S'aprova en enviar-la"
+    "noApprovalNeeded": "S'aprova en enviar-la",
+    "calendarAway": "Absent"
   },
   "approvals": {
     "title": "Aprovacions",
@@ -1036,7 +1037,7 @@
     "kioskDeviceNotice": "Sessió iniciada com a dispositiu de quiosc de {orgName}. Aquest compte només pot registrar fitxatges.",
     "kioskIdentifier": "ID d'Empleat, Correu o Targeta",
     "kioskPin": "Codi PIN",
-    "kioskPinPrompt": "Introdueix el teu PIN de 4 dígits",
+    "kioskPinPrompt": "Introdueix el teu PIN (de 4 a 8 dígits)",
     "kioskClockSuccess": "Marcatge registrat per a {name}",
     "kioskResetting": "Tornant a la pantalla inicial en {seconds}s...",
     "kioskActionIn": "Entrada",
@@ -1233,7 +1234,14 @@
     "rosterWarningAnnual": "{name}: l'any que comença el {date} té {worked} de feina (màxim anual {limit}).",
     "rosterWarningsMore": "{count, plural, one {No es mostra # avís més.} other {No es mostren # avisos més.}}",
     "rosterWarningsDismiss": "Descarta els avisos",
-    "rosterWarningUnknownEmployee": "Una persona"
+    "rosterWarningUnknownEmployee": "Una persona",
+    "kioskPinEntered": "{count, plural, =0 {Cap dígit introduït} one {# dígit introduït} other {# dígits introduïts}}",
+    "kioskWrongPin": "L'identificador o el PIN no són correctes. Revisa'ls i torna-ho a provar. No s'ha registrat res.",
+    "kioskLocked": "Massa intents fallits. Espera {seconds, plural, one {# segon} other {# segons}} i torna-ho a provar. No s'ha registrat res.",
+    "kioskLockedNoTime": "Massa intents fallits. Espera uns minuts i torna-ho a provar. No s'ha registrat res.",
+    "kioskOffline": "Sense connexió. El fitxatge no s'ha registrat. Revisa la xarxa de la tauleta i torna-ho a provar.",
+    "kioskSignedOut": "Aquest quiosc ja no té la sessió iniciada o el seu accés ha acabat. No s'ha registrat res. Demana a un administrador que torni a iniciar la sessió.",
+    "kioskSignInAgain": "Torna a iniciar la sessió"
   },
   "documents": {
     "signInRequired": "Inicia la sessió per veure els documents.",

@@ -55,8 +55,14 @@ describe("kiosk PIN lockout key (TIM-010)", () => {
     for (const identifier of [email, badge, id]) {
       const res = await post(identifier ?? "", PIN);
       expect(res.status).toBe(429);
-      expect(await res.json()).toMatchObject({ code: "KIOSK_LOCKED" });
-      expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
+      const retryAfter = Number(res.headers.get("Retry-After"));
+      expect(retryAfter).toBeGreaterThan(0);
+      // The browser cannot read Retry-After cross-origin, so the kiosk
+      // screen gets the wait in the body too.
+      expect(await res.json()).toMatchObject({
+        code: "KIOSK_LOCKED",
+        retryAfterSeconds: retryAfter,
+      });
     }
   });
 
