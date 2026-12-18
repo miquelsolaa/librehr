@@ -2,6 +2,30 @@
 
 All LibreHR database migrations are designed to be forward-only and safe to run on populated production databases. Most need no downtime; the sections below call out the ones that need the API stopped or a quiet window.
 
+## Webhook event delivery (migration 0079)
+
+Webhooks now deliver the events they subscribe to; before this release only the test ping was
+sent. Migration 0079 adds `webhook_delivery_outbox`, a tenant-isolated table the API writes in the
+same transaction as each event and the worker sends from. It is additive and needs no downtime.
+After upgrading:
+
+- **Give the worker the encryption keys.** The worker signs deliveries with each webhook's
+  envelope-encrypted secret, so it needs the API's `ENVELOPE_MASTER_KEY`, `ENVELOPE_KEY_ID` and
+  `ENVELOPE_PREVIOUS_KEYS`. The bundled `infra/compose/docker-compose.yml` now passes them; if you
+  maintain your own compose file or environment, add them to the worker. Without them the worker
+  logs a warning at start and every delivery fails (`secret_unreadable`) until it is retried with
+  the keys in place.
+- **Allow outbound HTTPS from the worker** to your receivers if egress is filtered: event
+  deliveries leave from the worker container, test pings still from the API.
+- **Existing webhooks start receiving events** as soon as the new version runs. Disable any
+  endpoint that is not ready to receive them before upgrading.
+- `WEBHOOK_DELIVERY_RETENTION_DAYS` (worker, default 7) sets how long finished deliveries are kept.
+
+Payloads, signature verification, retries and the delivery id header are described in
+[webhooks.md](webhooks.md). If you created `librehr_worker` after migrating, run
+`infra/scripts/create-worker-role.sh` again (or `SELECT librehr_grant_worker_privileges()`) to
+restore its outbox grants.
+
 ## Notice delivery and audit integrity (migrations 0077 and 0078)
 
 Migration 0077 adds a tenant-isolated notice email outbox. The worker sends and retries
@@ -945,6 +969,9 @@ step 4. Older installs, where `DATABASE_URL` pointed at the bootstrap superuser
    -- Migration 0077: the API inserts notice emails; only the worker reads or removes them.
    REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON notice_email_outbox FROM librehr_app;
    GRANT INSERT ON notice_email_outbox TO librehr_app;
+   -- Migration 0079: the API queues webhook deliveries; only the worker reads or updates them.
+   REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON webhook_delivery_outbox FROM librehr_app;
+   GRANT INSERT ON webhook_delivery_outbox TO librehr_app;
 
    COMMIT;
    ```

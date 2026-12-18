@@ -492,7 +492,7 @@
     "tokensTitle": "Tokens de Acceso Personal",
     "tokensDescription": "Gestiona claves de API y tokens de acceso personal para scripts automatizados e integraciones.",
     "webhooksCardTitle": "Webhooks Salientes",
-    "webhooksCardDescription": "Emite eventos HTTP en tiempo real con firmas HMAC-SHA256 hacia URLs externas.",
+    "webhooksCardDescription": "Envía peticiones HTTP firmadas (HMAC-SHA256) a URLs externas cuando ocurren los eventos seleccionados.",
     "securityTitle": "Seguridad y Doble Factor (2FA)",
     "securityDescription": "Gestiona la autenticación en dos pasos para usuarios y las políticas corporativas de seguridad.",
     "sessionsTitle": "Sesiones activas",
@@ -1437,7 +1437,7 @@
   },
   "webhooks": {
     "title": "Webhooks Salientes",
-    "subtitle": "Configura puntos de enlace HTTP para recibir notificaciones en tiempo real sobre eventos en tu organización.",
+    "subtitle": "Configura puntos de enlace HTTPS que reciben una petición firmada en aproximadamente un minuto tras cada evento seleccionado. Las entregas fallidas se reintentan durante unas dos horas.",
     "newWebhook": "Añadir Webhook",
     "editWebhook": "Editar Webhook",
     "name": "Nombre del Webhook",

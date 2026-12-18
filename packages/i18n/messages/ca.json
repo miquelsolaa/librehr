@@ -492,7 +492,7 @@
     "tokensTitle": "Tokens d'Accés Personal",
     "tokensDescription": "Gestiona claus d'API i tokens d'accés personal per a scripts automatitzats i integracions.",
     "webhooksCardTitle": "Webhooks Sortints",
-    "webhooksCardDescription": "Emet esdeveniments HTTP en temps real amb signatures HMAC-SHA256 cap a URLs externes.",
+    "webhooksCardDescription": "Envia peticions HTTP signades (HMAC-SHA256) a URLs externes quan passen els esdeveniments seleccionats.",
     "securityTitle": "Seguretat i Doble Factor (2FA)",
     "securityDescription": "Gestiona l'autenticació en dos passos per a usuaris i les polítiques corporatives de seguretat.",
     "sessionsTitle": "Sessions actives",
@@ -1437,7 +1437,7 @@
   },
   "webhooks": {
     "title": "Webhooks Sortints",
-    "subtitle": "Configura punts d'enllaç HTTP per rebre notificacions en temps real sobre esdeveniments a la teva organització.",
+    "subtitle": "Configura punts d'enllaç HTTPS que reben una petició signada en aproximadament un minut després de cada esdeveniment seleccionat. Les entregues fallides es reintenten durant unes dues hores.",
     "newWebhook": "Afegir Webhook",
     "editWebhook": "Editar Webhook",
     "name": "Nom del Webhook",
