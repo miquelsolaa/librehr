@@ -13,7 +13,8 @@
     "./migrate": "./src/migrate.ts",
     "./db-roles": "./src/db-roles.ts",
     "./crypto/*": "./src/crypto/*.ts",
-    "./repositories/*": "./src/repositories/*.ts"
+    "./repositories/*": "./src/repositories/*.ts",
+    "./outbound/*": "./src/outbound/*.ts"
   },
   "dependencies": {
     "@librehr/core": "workspace:*",
