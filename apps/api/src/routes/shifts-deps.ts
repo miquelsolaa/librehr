@@ -7,6 +7,7 @@ import type {
   ShiftRepository,
 } from "@librehr/db";
 import { ForbiddenError } from "../errors/index.js";
+import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 import { permissionScope, roleContext } from "../policies/can.js";
 
 export interface ShiftRouteDeps {
@@ -14,6 +15,8 @@ export interface ShiftRouteDeps {
   shiftRepo: ShiftRepository;
   employeeRepo: EmployeeRepository;
   auditRepo: AuditRepository;
+  /** TIM-005: the maximum hours a roster change warns about. */
+  workingTimeLimits: TimeTrackingConfig["workingTimeLimits"];
 }
 
 /**

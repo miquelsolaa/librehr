@@ -352,7 +352,7 @@
   },
   "scheduleSettings": {
     "title": "Horaris de treball",
-    "description": "Assigna un horari setmanal explícit a una persona.",
+    "description": "Assigna un horari setmanal explícit a una persona. Un horari vigent des d'una data posterior substitueix l'actual a partir d'aquell dia.",
     "employee": "Persona",
     "selectEmployee": "Selecciona una persona",
     "searchEmployee": "Cerca persones",
@@ -371,7 +371,7 @@
     "loadError": "No s’ha pogut carregar el personal.",
     "retry": "Torna-ho a provar",
     "saveError": "No s’ha pogut assignar l’horari. Torna-ho a provar.",
-    "overlap": "Aquesta persona ja té un horari per a aquest període.",
+    "overlap": "Aquesta persona ja té un horari des d'aquesta data. Un horari nou ha de començar després de l'inici de l'actual.",
     "invalid": "Completa tots els camps amb valors vàlids.",
     "monday": "dilluns",
     "tuesday": "dimarts",
@@ -380,7 +380,9 @@
     "friday": "divendres",
     "saturday": "dissabte",
     "sunday": "diumenge",
-    "linkDescription": "Configura les hores setmanals i el descans d’una persona."
+    "linkDescription": "Configura les hores setmanals i el descans d’una persona.",
+    "periodClosed": "Aquesta data cau en un mes ja tancat per a aquesta persona. Reobre el mes o tria una data posterior.",
+    "savedReplacing": "Horari assignat. L'horari anterior ara acaba el {date}."
   },
   "retention": {
     "title": "Conservació de dades",
@@ -1066,7 +1068,7 @@
     "nightShiftsCount": "{count, plural, one {# torn de nit} other {# torns de nit}} (22:00 - 06:00)",
     "noActivePattern": "Sense patró actiu",
     "patternCycle": "Cicle de {days} dies 24/7",
-    "restValidation": "Validació del descans de 12 h",
+    "restValidation": "El descans i les hores màximes es comproven quan canvia el quadrant",
     "tabRoster": "Quadrant mensual",
     "tabSwaps": "Sol·licituds de canvi de torn",
     "rosterSummary": "{employees, plural, one {# persona programada} other {# persones programades}} · {templates, plural, one {# plantilla} other {# plantilles}}",
@@ -1155,7 +1157,15 @@
     "transitionOnBreak": "Estàs en pausa. Acaba la pausa primer o fitxa la sortida. No s'ha registrat res.",
     "transitionClockedOut": "No has fitxat l'entrada. Fitxa l'entrada primer. No s'ha registrat res.",
     "clockConflict": "El teu estat de fitxatge ha canviat en un altre lloc, així que aquesta acció no s'ha registrat. Es mostra l'estat actual.",
-    "anomalyMissingClockOut": "Falta la sortida"
+    "anomalyMissingClockOut": "Falta la sortida",
+    "rosterWarningsTitle": "Avisos de jornada",
+    "rosterWarningsIntro": "El quadrant s'ha desat, però aquests torns superen un límit de jornada. Revisa'ls amb les persones afectades.",
+    "rosterWarningRest": "{name}: el torn del {date} comença {rest} després que acabi l'anterior (cal un descans de {required}).",
+    "rosterWarningDaily": "{name}: el torn del {date} té {worked} de feina (màxim {limit}).",
+    "rosterWarningWeekly": "{name}: la setmana que comença el {date} té {worked} de feina (màxim {limit}).",
+    "rosterWarningsMore": "{count, plural, one {No es mostra # avís més.} other {No es mostren # avisos més.}}",
+    "rosterWarningsDismiss": "Descarta els avisos",
+    "rosterWarningUnknownEmployee": "Una persona"
   },
   "documents": {
     "signInRequired": "Inicia la sessió per veure els documents.",

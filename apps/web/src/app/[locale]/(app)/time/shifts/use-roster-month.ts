@@ -9,6 +9,7 @@ import type {
 import { calendarDateInZone, daysInMonth, isoDate } from "@librehr/i18n";
 import { apiClient } from "@/lib/api-client";
 import { loadAllEmployees } from "./load-all-employees";
+import type { RosterWarningsState } from "./roster-warnings-panel";
 
 /** What the grid needs of an employee; the directory item satisfies it. */
 export type RosterEmployee = Pick<
@@ -171,8 +172,11 @@ export function useRosterMonth() {
     [],
   );
 
-  const decideSwap = async (id: string, status: "approved" | "rejected") => {
-    if (decidingId) return;
+  const decideSwap = async (
+    id: string,
+    status: "approved" | "rejected",
+  ): Promise<RosterWarningsState | null> => {
+    if (decidingId) return null;
     setDecidingId(id);
     setDecisionError(false);
     setDecidedElsewhere(false);
@@ -183,6 +187,10 @@ export function useRosterMonth() {
         current.map((s) => (s.id === id ? { ...s, ...decided } : s)),
       );
       if (status === "approved") void reloadAssignments();
+      return {
+        warnings: decided.warnings,
+        warningCount: decided.warningCount,
+      };
     } catch (e) {
       if (statusOf(e) === 409) {
         // Decided elsewhere (TIM-004: decided once).
@@ -194,6 +202,7 @@ export function useRosterMonth() {
     } finally {
       setDecidingId(null);
     }
+    return null;
   };
 
   return {

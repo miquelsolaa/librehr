@@ -21,6 +21,7 @@ import {
 } from "@librehr/contracts";
 import { daysInMonth, isoDate } from "@librehr/i18n";
 import { apiClient } from "@/lib/api-client";
+import type { RosterWarningsState } from "./roster-warnings-panel";
 import type { CalendarDay } from "./use-roster-month";
 
 interface GenerateRosterDialogProps {
@@ -28,7 +29,8 @@ interface GenerateRosterDialogProps {
   employees: EmployeeListItem[];
   /** Today in the organization's zone: its month is the default period. */
   today: CalendarDay | null;
-  onGenerated: () => void;
+  /** Called with the TIM-005 warnings of the saved roster. */
+  onGenerated: (warnings: RosterWarningsState) => void;
 }
 
 const SELECT_CLASS =
@@ -86,7 +88,7 @@ export function GenerateRosterDialog({
     try {
       setGenerating(true);
       setFailed(false);
-      await apiClient.generateShiftRoster({
+      const result = await apiClient.generateShiftRoster({
         patternId,
         anchorDate,
         startDate,
@@ -94,7 +96,10 @@ export function GenerateRosterDialog({
         employeeIds: selectedIds,
       });
       setOpen(false);
-      onGenerated();
+      onGenerated({
+        warnings: result.warnings,
+        warningCount: result.warningCount,
+      });
     } catch {
       setFailed(true);
     } finally {

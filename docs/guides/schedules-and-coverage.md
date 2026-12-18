@@ -6,7 +6,22 @@ The time and leave calculations require explicit organization settings. Existing
 2. Open **Settings → Work schedules**. Find the employee, enter an effective date, minimum daily rest and a rule for every day of the week. Enter `0` hours and `0` break minutes explicitly for days with no scheduled work. If the organization has a working-week template (Settings → Organization), its hours fill the empty day fields when the form opens, and **Use working-week template** resets them to it. Break minutes are never prefilled, and the template is not applied to any assignment you have not reviewed and saved. Save the assignment.
 3. Timesheets and inspection exports return `SCHEDULE_NOT_CONFIGURED` when a requested day has no applicable schedule rule; they do not assume an eight-hour day.
 
-Schedule assignments are effective-dated. This first version rejects a new assignment that overlaps an existing assignment, rather than rewriting history. Editing or closing an existing open-ended assignment is not yet available in this screen. The administrator must choose working-time settings appropriate to the organization and applicable agreements; the form does not determine legal compliance.
+Schedule assignments are effective-dated, and history only moves forward:
+
+- To change a schedule (for example a reduced working day), save a new one with the date it takes effect. If the employee's current schedule is open-ended and started earlier, it now ends the day before; the screen says on which day. Its rules are kept, so timesheets and exports for earlier days still use them. Closing it is audited (`schedule.assignment.close`) along with the new assignment (`schedule.assign`).
+- A start date on or before the start of the employee's latest schedule, or inside an earlier schedule that already ended, is refused with `409 SCHEDULE_OVERLAP`. Past schedules are never rewritten. To correct a mistake, save a corrected schedule from the next date that is still open.
+- A start date inside a month already closed for the employee (TIM-004 month close) is refused with `409 SCHEDULE_PERIOD_CLOSED`, because the closed month's expected hours must not change. Reopen the month first if the change is really needed.
+
+The administrator must choose working-time settings appropriate to the organization and applicable agreements; the form does not determine legal compliance.
+
+### Working-time warnings on rosters (TIM-005)
+
+Assigning shifts (`POST /v1/shifts/assignments`), generating a roster (`POST /v1/shifts/generate-roster`) and approving a shift swap (`PATCH /v1/shifts/swaps/{id}`) save the change and return `warnings` (at most 200) and `warningCount` (all of them). The shifts page lists them after a roster generation or a swap approval. Warnings never block a change, since a collective agreement may allow other limits:
+
+- `minimum_rest`: a shift starts less than the schedule's minimum daily rest after the previous shift ends. The rest comes from the employee's schedule in force on that day, else the organization's default schedule, else 12 hours (ET art. 34.3). Night shifts end on the next day, and times are worked out in the employee's location time zone (else the organization's), so changes to and from summer time count real hours.
+- `maximum_daily_hours` and `maximum_weekly_hours`: worked time (shift length minus its break) above 9 hours on a day, or 40 hours in a Monday-to-Sunday week (ET art. 34). The statutory 40 hours is an annual average, so treat a weekly warning as a prompt to check the yearly total. These limits are instance configuration (`timeTracking.workingTimeLimits` in `createApp`); there is no per-organization setting yet.
+
+Only the days the change touched are reported, together with the shifts around them. Clock records are not checked against these limits yet.
 
 Coverage and schedule changes are recorded in the audit log. Authorization is enforced by the API. Working-time exports use each employee location’s time zone, falling back to the organization time zone, and read the adjacent day on either side of the requested period. Longer shifts crossing a period edge can be truncated at the edge of that window. Exports do not calculate payroll; see the [working-time export guide](time-exports.md) for limits.
 

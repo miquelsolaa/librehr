@@ -73,7 +73,9 @@ the README use fictional data and do not demonstrate a live integration.
   `docs/guides/time-exports.md`.
 
 - **Shifts** (`/time/shifts`): Roster and shift-swap interface. Loading failures are reported with a
-  retry action; roster generation and swap failures are shown to the user.
+  retry action; roster generation and swap failures are shown to the user. After a roster
+  generation or a swap approval, the page lists the TIM-005 working-time warnings (minimum rest,
+  maximum daily and weekly hours) the change produced; they never block it.
 
 - **Kiosk** (`/kiosk`): Shared-device clock interface with identifier (id, badge or email, each an
   exact match; an identifier matching more than one employee is refused) and PIN. A dedicated
@@ -105,8 +107,9 @@ the README use fictional data and do not demonstrate a live integration.
 
 - **Custom fields** (`/settings/custom-fields`): Manage custom employee-field definitions.
 
-- **Schedules** (`/settings/time`): Assign an explicitly configured schedule to an employee.
-  Existing open-ended assignments cannot yet be edited or closed here.
+- **Schedules** (`/settings/time`): Assign an explicitly configured schedule to an employee. A
+  schedule from a later date replaces the current open-ended one from that day; past schedules and
+  closed months are never rewritten.
 
 - **Leave policies** (`/settings/leave-policies`): Administrators review configured policies and
   adjust proration and carry-over settings.

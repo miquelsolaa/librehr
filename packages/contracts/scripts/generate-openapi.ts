@@ -125,6 +125,7 @@ import {
 import {
   TimeEventSchema,
   CreateScheduleAssignmentSchema,
+  CreateScheduleAssignmentResponseSchema,
   ClockRequestSchema,
   ClockStatusResponseSchema,
   PeriodTimesheetResponseSchema,
@@ -301,6 +302,10 @@ registry.register("NotificationItem", NotificationItemSchema);
 registry.register("NotificationListResponse", NotificationListResponseSchema);
 registry.register("TimeEvent", TimeEventSchema);
 registry.register("CreateScheduleAssignment", CreateScheduleAssignmentSchema);
+registry.register(
+  "CreateScheduleAssignmentResponse",
+  CreateScheduleAssignmentResponseSchema,
+);
 registry.register("ClockRequest", ClockRequestSchema);
 registry.register("ClockStatusResponse", ClockStatusResponseSchema);
 registry.register("PeriodTimesheetResponse", PeriodTimesheetResponseSchema);
@@ -2961,9 +2966,10 @@ registry.registerPath({
   },
   responses: {
     201: {
-      description: "Schedule assigned",
+      description:
+        "Schedule assigned. When it starts after the employee's open-ended assignment, that one now ends the day before (`previousEffectiveTo`).",
       content: {
-        "application/json": { schema: z.object({ id: z.guid() }) },
+        "application/json": { schema: CreateScheduleAssignmentResponseSchema },
       },
     },
     400: {
@@ -2979,7 +2985,8 @@ registry.registerPath({
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
     409: {
-      description: "Overlapping assignment",
+      description:
+        "SCHEDULE_OVERLAP: the start is on or before the start of the employee's latest assignment, or inside a closed one. SCHEDULE_PERIOD_CLOSED: the start falls in a month already closed for the employee (TIM-004)",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -3694,11 +3701,17 @@ import type {
   DecideShiftSwapRequest,
 } from '../src/shifts.js';
 import type {
+  AssignShiftsResponse,
+  GenerateRosterResponse,
+  DecideShiftSwapResponse,
+} from '../src/working-time-warnings.js';
+import type {
   NotificationListResponse,
 } from '../src/notifications.js';
 import type {
   TimeEvent,
   CreateScheduleAssignment,
+  CreateScheduleAssignmentResponse,
   ClockRequest,
   ClockStatusResponse,
   PeriodTimesheetResponse,
@@ -4250,15 +4263,15 @@ export class LibreHrApiClient {
     return this.request<ShiftAssignment[]>(\`/v1/shifts/assignments\${qs ? '?' + qs : ''}\`);
   }
 
-  async assignShifts(data: AssignShiftsRequest): Promise<{ success: boolean; count: number }> {
-    return this.request<{ success: boolean; count: number }>('/v1/shifts/assignments', {
+  async assignShifts(data: AssignShiftsRequest): Promise<AssignShiftsResponse> {
+    return this.request<AssignShiftsResponse>('/v1/shifts/assignments', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async generateShiftRoster(data: GenerateRosterRequest): Promise<{ count: number; daysGenerated: number }> {
-    return this.request<{ count: number; daysGenerated: number }>('/v1/shifts/generate-roster', {
+  async generateShiftRoster(data: GenerateRosterRequest): Promise<GenerateRosterResponse> {
+    return this.request<GenerateRosterResponse>('/v1/shifts/generate-roster', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -4276,8 +4289,8 @@ export class LibreHrApiClient {
     });
   }
 
-  async decideShiftSwap(id: string, data: DecideShiftSwapRequest): Promise<ShiftSwap> {
-    return this.request<ShiftSwap>(\`/v1/shifts/swaps/\${id}\`, {
+  async decideShiftSwap(id: string, data: DecideShiftSwapRequest): Promise<DecideShiftSwapResponse> {
+    return this.request<DecideShiftSwapResponse>(\`/v1/shifts/swaps/\${id}\`, {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
@@ -4357,8 +4370,8 @@ export class LibreHrApiClient {
     return this.request<ClockStatusResponse>('/v1/time/current-status');
   }
 
-  async createScheduleAssignment(data: CreateScheduleAssignment): Promise<{ id: string }> {
-    return this.request<{ id: string }>('/v1/schedules/assignments', { method: 'POST', body: JSON.stringify(data) });
+  async createScheduleAssignment(data: CreateScheduleAssignment): Promise<CreateScheduleAssignmentResponse> {
+    return this.request<CreateScheduleAssignmentResponse>('/v1/schedules/assignments', { method: 'POST', body: JSON.stringify(data) });
   }
 
   async clock(data: ClockRequest): Promise<TimeEvent> {

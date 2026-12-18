@@ -9,6 +9,7 @@ import { CreateScheduleAssignmentSchema } from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
 import { EmployeePicker } from "@/components/employee-picker";
 import { useEmployeeSearch } from "@/lib/use-employee-search";
+import { formatCalendarDate } from "@/lib/format";
 import { useWorkingWeekPrefill } from "./use-working-week-template";
 
 import { ChevronLeft } from "lucide-react";
@@ -41,9 +42,10 @@ export default function ScheduleSettingsPage() {
   );
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<
-    "invalid" | "saveError" | "overlap" | null
+    "invalid" | "saveError" | "overlap" | "periodClosed" | null
   >(null);
-  const [saved, setSaved] = React.useState(false);
+  // Saved: true, or the day the replaced schedule now ends on.
+  const [saved, setSaved] = React.useState<true | string | false>(false);
   const template = useWorkingWeekPrefill(setHours);
 
   async function submit(event: React.FormEvent) {
@@ -75,16 +77,19 @@ export default function ScheduleSettingsPage() {
     }
     setSaving(true);
     try {
-      await apiClient.createScheduleAssignment(parsed.data);
-      setSaved(true);
+      const created = await apiClient.createScheduleAssignment(parsed.data);
+      setSaved(created.previousEffectiveTo ?? true);
     } catch (err: unknown) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? err.code
+          : null;
       setError(
-        typeof err === "object" &&
-          err !== null &&
-          "code" in err &&
-          err.code === "SCHEDULE_OVERLAP"
+        code === "SCHEDULE_OVERLAP"
           ? "overlap"
-          : "saveError",
+          : code === "SCHEDULE_PERIOD_CLOSED"
+            ? "periodClosed"
+            : "saveError",
       );
     } finally {
       setSaving(false);
@@ -124,7 +129,11 @@ export default function ScheduleSettingsPage() {
         )}
         {saved && (
           <p role="status" className="text-sm text-success">
-            {t("saved")}
+            {saved === true
+              ? t("saved")
+              : t("savedReplacing", {
+                  date: formatCalendarDate(saved, locale),
+                })}
           </p>
         )}
         <div className="grid gap-4 sm:grid-cols-2">

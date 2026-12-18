@@ -75,5 +75,10 @@ export function mountRecordRoutes(app: Hono, ctx: AppContext): void {
       config.sendWebhook,
     ),
   );
-  app.route("/v1", createShiftRoutes(deps.sql));
+  app.route(
+    "/v1",
+    createShiftRoutes(deps.sql, {
+      workingTimeLimits: ctx.timeTracking.workingTimeLimits,
+    }),
+  );
 }

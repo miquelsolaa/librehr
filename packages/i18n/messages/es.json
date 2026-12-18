@@ -352,7 +352,7 @@
   },
   "scheduleSettings": {
     "title": "Horarios de trabajo",
-    "description": "Asigna un horario semanal explícito a una persona.",
+    "description": "Asigna un horario semanal explícito a una persona. Un horario vigente desde una fecha posterior sustituye al actual a partir de ese día.",
     "employee": "Empleado",
     "selectEmployee": "Selecciona una persona",
     "searchEmployee": "Buscar personas",
@@ -371,7 +371,7 @@
     "loadError": "No se ha podido cargar el personal.",
     "retry": "Reintentar",
     "saveError": "No se ha podido asignar el horario. Inténtalo de nuevo.",
-    "overlap": "Esta persona ya tiene un horario para este periodo.",
+    "overlap": "Esta persona ya tiene un horario desde esta fecha. Un horario nuevo debe empezar después del inicio del actual.",
     "invalid": "Completa todos los campos con valores válidos.",
     "monday": "lunes",
     "tuesday": "martes",
@@ -380,7 +380,9 @@
     "friday": "viernes",
     "saturday": "sábado",
     "sunday": "domingo",
-    "linkDescription": "Configura las horas semanales y el descanso de una persona."
+    "linkDescription": "Configura las horas semanales y el descanso de una persona.",
+    "periodClosed": "Esta fecha cae en un mes ya cerrado para esta persona. Reabre el mes o elige una fecha posterior.",
+    "savedReplacing": "Horario asignado. El horario anterior termina ahora el {date}."
   },
   "retention": {
     "title": "Conservación de datos",
@@ -1066,7 +1068,7 @@
     "nightShiftsCount": "{count, plural, one {# turno de noche} other {# turnos de noche}} (22:00 - 06:00)",
     "noActivePattern": "Sin patrón activo",
     "patternCycle": "Ciclo de {days} días 24/7",
-    "restValidation": "Validación del descanso de 12 h",
+    "restValidation": "El descanso y las horas máximas se comprueban al cambiar el cuadrante",
     "tabRoster": "Cuadrante mensual",
     "tabSwaps": "Solicitudes de cambio de turno",
     "rosterSummary": "{employees, plural, one {# persona programada} other {# personas programadas}} · {templates, plural, one {# plantilla} other {# plantillas}}",
@@ -1155,7 +1157,15 @@
     "transitionOnBreak": "Estás en pausa. Termina la pausa primero o ficha la salida. No se ha registrado nada.",
     "transitionClockedOut": "No has fichado la entrada. Ficha la entrada primero. No se ha registrado nada.",
     "clockConflict": "Tu estado de fichaje ha cambiado en otro lugar, así que esa acción no se ha registrado. Se muestra el estado actual.",
-    "anomalyMissingClockOut": "Falta la salida"
+    "anomalyMissingClockOut": "Falta la salida",
+    "rosterWarningsTitle": "Avisos de jornada",
+    "rosterWarningsIntro": "El cuadrante se ha guardado, pero estos turnos superan un límite de jornada. Revísalos con las personas afectadas.",
+    "rosterWarningRest": "{name}: el turno del {date} empieza {rest} después de acabar el anterior (se requieren {required} de descanso).",
+    "rosterWarningDaily": "{name}: el turno del {date} tiene {worked} de trabajo (máximo {limit}).",
+    "rosterWarningWeekly": "{name}: la semana que empieza el {date} tiene {worked} de trabajo (máximo {limit}).",
+    "rosterWarningsMore": "{count, plural, one {No se muestra # aviso más.} other {No se muestran # avisos más.}}",
+    "rosterWarningsDismiss": "Descartar avisos",
+    "rosterWarningUnknownEmployee": "Una persona"
   },
   "documents": {
     "signInRequired": "Inicia sesión para ver los documentos.",

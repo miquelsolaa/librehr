@@ -15,9 +15,9 @@ import {
   type RotationalPattern,
   type ShiftDefinition,
 } from "@librehr/core";
-import {} from "@librehr/db";
 import { NotFoundError, ValidationError } from "../errors/index.js";
 import { businessToday } from "../lib/business-date.js";
+import { rosterWarnings } from "../lib/roster-warnings.js";
 import { withNightMinutes } from "../lib/shift-night-minutes.js";
 import { requireShiftTemplatesInTenant } from "../lib/tenant-refs.js";
 import { parseJsonBody, parseQuery } from "../lib/validate.js";
@@ -32,7 +32,7 @@ import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
-  const { sql, shiftRepo, employeeRepo } = deps;
+  const { sql, shiftRepo, employeeRepo, workingTimeLimits } = deps;
   // 5. GET /shifts/assignments - Get shift roster
   router.get("/shifts/assignments", requireAuth, async (c) => {
     const user = c.get("user");
@@ -86,7 +86,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
 
     const data = await parseJsonBody(c, AssignShiftsRequestSchema);
 
-    await withUserTenant(sql, user, async (tx) => {
+    const checked = await withUserTenant(sql, user, async (tx) => {
       await requireEmployeesInScope(
         await resolvePolicyContext(c, tx),
         ROSTER_PERMISSION,
@@ -99,7 +99,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
           assignment.shiftTemplateId ? [assignment.shiftTemplateId] : [],
         ),
       );
-      return shiftRepo.assignShifts(
+      await shiftRepo.assignShifts(
         tx,
         data.assignments.map((a) => ({
           employeeId: a.employeeId,
@@ -109,8 +109,14 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
           notes: a.notes ?? undefined,
         })),
       );
+      // TIM-005: saved either way; the caller is told what breaks a limit.
+      return rosterWarnings(c, tx, data.assignments, workingTimeLimits);
     });
-    return c.json({ success: true, count: data.assignments.length });
+    return c.json({
+      success: true,
+      count: data.assignments.length,
+      ...checked,
+    });
   });
 
   // 7. POST /shifts/generate-roster - Generate continuous rotational cycle roster (TIM-004, TIM-005)
@@ -209,6 +215,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
       return {
         count: assignmentsToSave.length,
         daysGenerated: generatedDays.length,
+        ...(await rosterWarnings(c, tx, assignmentsToSave, workingTimeLimits)),
       };
     });
 

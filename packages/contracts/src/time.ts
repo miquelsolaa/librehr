@@ -2,6 +2,7 @@ import { z } from "zod";
 import { storableText } from "./common.js";
 import { ClockActionActorSchema } from "./clock-request.js";
 export * from "./clock-request.js";
+export * from "./schedules.js";
 import { TimeCorrectionStatusSchema } from "./time-queries.js";
 import { TimesheetClosureInfoSchema } from "./time-closures.js";
 
@@ -28,29 +29,6 @@ export const TimeEventSchema = z.object({
   hash: z.string(),
 });
 export type TimeEvent = z.infer<typeof TimeEventSchema>;
-
-export const CreateScheduleAssignmentSchema = z.object({
-  employeeId: z.guid(),
-  name: z.string().trim().min(1).max(100),
-  effectiveFrom: z.string().date(),
-  minimumDailyRestHours: z.number().min(0).max(24),
-  rules: z
-    .array(
-      z.object({
-        dayOfWeek: z.number().int().min(1).max(7),
-        expectedHours: z.number().min(0).max(24),
-        breakMinutes: z.number().int().min(0).max(1440),
-      }),
-    )
-    .length(7)
-    .refine(
-      (rules) => new Set(rules.map((rule) => rule.dayOfWeek)).size === 7,
-      "Configure each day exactly once",
-    ),
-});
-export type CreateScheduleAssignment = z.infer<
-  typeof CreateScheduleAssignmentSchema
->;
 
 export const KioskClockRequestSchema = z.object({
   identifier: z.string().min(1, "Identifier is required"),

@@ -34,7 +34,34 @@ export interface ScheduleSpanRow {
   rules: { dayOfWeek: number; expectedHours: number }[];
 }
 
+/** Outcome of {@link ScheduleRepository.createAssignment}. */
+export type CreateScheduleAssignmentResult =
+  | "NOT_FOUND"
+  | "OVERLAP"
+  | "PERIOD_CLOSED"
+  | {
+      id: string;
+      /** The open-ended assignment this one closed, if any. */
+      previousAssignmentId: string | null;
+      /** The day that assignment now ends on (the new start - 1 day). */
+      previousEffectiveTo: string | null;
+    };
+
 export class ScheduleRepository {
+  /**
+   * Assigns a new schedule from `effectiveFrom` (TIM-004/TIM-005). History
+   * only moves forward:
+   *
+   * - A start after the start of the employee's open-ended assignment
+   *   closes that one on the day before. Its rules are never rewritten.
+   * - A start on or before the latest assignment's start, or inside a
+   *   closed assignment, is an `OVERLAP`: it would rewrite past schedules.
+   * - A start inside a month already closed for the employee (TIM-004) is
+   *   `PERIOD_CLOSED`: the closed snapshot's expected hours must not move.
+   *   Reopen the month first.
+   *
+   * The employee row is locked, so concurrent assignments serialize.
+   */
   async createAssignment(
     tx: TenantTx,
     data: {
@@ -48,16 +75,51 @@ export class ScheduleRepository {
         breakMinutes: number;
       }>;
     },
-  ): Promise<"NOT_FOUND" | "OVERLAP" | { id: string }> {
+  ): Promise<CreateScheduleAssignmentResult> {
     const orgId = tx.__tenantContext.organizationId;
     const employees = await tx<
       { id: string }[]
     >`SELECT id FROM employees WHERE id = ${data.employeeId} AND organization_id = ${orgId} FOR UPDATE`;
     if (!employees[0]) return "NOT_FOUND";
-    const overlaps = await tx<
-      { id: string }[]
-    >`SELECT id FROM employee_schedules WHERE employee_id = ${data.employeeId} AND organization_id = ${orgId} AND (effective_to IS NULL OR effective_to >= ${data.effectiveFrom}::date) LIMIT 1`;
-    if (overlaps[0]) return "OVERLAP";
+    const latest = (
+      await tx<
+        { id: string; effectiveFrom: string; effectiveTo: string | null }[]
+      >`
+        SELECT id, effective_from::text AS "effectiveFrom",
+               effective_to::text AS "effectiveTo"
+        FROM employee_schedules
+        WHERE employee_id = ${data.employeeId} AND organization_id = ${orgId}
+        ORDER BY effective_from DESC, created_at DESC
+        LIMIT 1`
+    )[0];
+    // ISO dates compare as strings.
+    if (
+      latest &&
+      (data.effectiveFrom <= latest.effectiveFrom ||
+        (latest.effectiveTo !== null &&
+          data.effectiveFrom <= latest.effectiveTo))
+    ) {
+      return "OVERLAP";
+    }
+    const closed = await tx<{ one: number }[]>`
+      SELECT 1 AS one FROM (
+        SELECT DISTINCT ON (period_start) action, period_end
+        FROM timesheet_closures
+        WHERE employee_id = ${data.employeeId} AND organization_id = ${orgId}
+        ORDER BY period_start, created_at DESC, id DESC
+      ) current_state
+      WHERE action = 'close' AND period_end >= ${data.effectiveFrom}::date
+      LIMIT 1`;
+    if (closed[0]) return "PERIOD_CLOSED";
+    let previousEffectiveTo: string | null = null;
+    if (latest && latest.effectiveTo === null) {
+      const updated = await tx<{ effectiveTo: string }[]>`
+        UPDATE employee_schedules
+        SET effective_to = ${data.effectiveFrom}::date - 1
+        WHERE id = ${latest.id} AND organization_id = ${orgId}
+        RETURNING effective_to::text AS "effectiveTo"`;
+      previousEffectiveTo = updated[0]?.effectiveTo ?? null;
+    }
     const weeklyHours = data.rules.reduce(
       (sum, rule) => sum + rule.expectedHours,
       0,
@@ -71,7 +133,12 @@ export class ScheduleRepository {
       await tx`INSERT INTO schedule_rules (schedule_id, day_of_week, expected_hours, break_minutes) VALUES (${schedule.id}, ${rule.dayOfWeek}, ${rule.expectedHours}, ${rule.breakMinutes})`;
     }
     await tx`INSERT INTO employee_schedules (employee_id, schedule_id, effective_from) VALUES (${data.employeeId}, ${schedule.id}, ${data.effectiveFrom}::date)`;
-    return schedule;
+    return {
+      id: schedule.id,
+      previousAssignmentId:
+        previousEffectiveTo !== null && latest ? latest.id : null,
+      previousEffectiveTo,
+    };
   }
 
   async list(tx: TenantTx): Promise<ScheduleRow[]> {

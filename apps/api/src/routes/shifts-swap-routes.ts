@@ -7,13 +7,13 @@ import {
   DecideShiftSwapRequestSchema,
   ListShiftSwapsQuerySchema,
 } from "@librehr/contracts";
-import {} from "@librehr/db";
 import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "../errors/index.js";
+import { rosterWarnings } from "../lib/roster-warnings.js";
 import {
   IdParamSchema,
   parseJsonBody,
@@ -33,7 +33,7 @@ import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
-  const { sql, shiftRepo, employeeRepo, auditRepo } = deps;
+  const { sql, shiftRepo, employeeRepo, auditRepo, workingTimeLimits } = deps;
   // 8. GET /shifts/swaps - List shift swap requests
   router.get("/shifts/swaps", requireAuth, async (c) => {
     const user = c.get("user");
@@ -163,7 +163,23 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
           targetEmployeeId: swap.targetEmployeeId,
         },
       });
-      return decided;
+      if (!decided) return null;
+      // TIM-005: an approval moves both rosters on both dates.
+      const checked =
+        data.status === "approved"
+          ? await rosterWarnings(
+              c,
+              tx,
+              [swap.requesterId, swap.targetEmployeeId].flatMap(
+                (employeeId) => [
+                  { employeeId, date: swap.requesterDate },
+                  { employeeId, date: swap.targetDate },
+                ],
+              ),
+              workingTimeLimits,
+            )
+          : { warnings: [], warningCount: 0 };
+      return { ...decided, ...checked };
     });
 
     if (!updated) {
