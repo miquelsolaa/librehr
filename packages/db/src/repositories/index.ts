@@ -14,6 +14,7 @@ export * from "./policy-context.repository.js";
 export * from "./location.repository.js";
 export * from "./invitation.repository.js";
 export * from "./audit.repository.js";
+export * from "./audit-chain.repository.js";
 export * from "./leave.repository.js";
 export * from "./leave-accrual.repository.js";
 export * from "./leave-year-end.repository.js";

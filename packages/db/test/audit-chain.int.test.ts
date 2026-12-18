@@ -40,8 +40,11 @@ describe("ADM-002 audit chain", () => {
         }),
       ),
     );
+    // Entries are linked at commit (0080), so verify in a later transaction.
     await withTenant(db.appSql, { organizationId: orgB }, async (tx) => {
       await tx`INSERT INTO audit_log (action, resource_type) VALUES ('test.other', 'test')`;
+    });
+    await withTenant(db.appSql, { organizationId: orgB }, async (tx) => {
       expect(await tx`SELECT * FROM librehr_verify_audit_chain()`).toEqual([]);
     });
     await withTenant(db.appSql, { organizationId: orgA }, async (tx) => {
