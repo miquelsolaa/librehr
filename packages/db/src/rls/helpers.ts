@@ -43,6 +43,7 @@ export const TENANT_TABLES = [
   "sso_login_requests",
   "document_templates",
   "webhooks",
+  "webhook_delivery_outbox",
   "shift_templates",
   "shift_patterns",
   "shift_pattern_steps",
