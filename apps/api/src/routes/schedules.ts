@@ -104,17 +104,30 @@ export function createScheduleRoutes(sql: Sql) {
       );
     const result = await withUserTenant(sql, user, async (tx) => {
       const created = await scheduleRepo.createAssignment(tx, parsed.data);
-      if (typeof created !== "string")
+      if (typeof created === "string") return created;
+      if (created.previousAssignmentId) {
+        // The replaced assignment's end date is the only change to it.
         await auditRepo.log(tx, {
           actorId: user.id,
-          action: "schedule.assign",
-          resourceType: "schedule",
-          resourceId: created.id,
+          action: "schedule.assignment.close",
+          resourceType: "employee_schedule",
+          resourceId: created.previousAssignmentId,
           metadata: {
             employeeId: parsed.data.employeeId,
-            effectiveFrom: parsed.data.effectiveFrom,
+            effectiveTo: created.previousEffectiveTo,
           },
         });
+      }
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "schedule.assign",
+        resourceType: "schedule",
+        resourceId: created.id,
+        metadata: {
+          employeeId: parsed.data.employeeId,
+          effectiveFrom: parsed.data.effectiveFrom,
+        },
+      });
       return created;
     });
     if (result === "NOT_FOUND")
@@ -133,13 +146,29 @@ export function createScheduleRoutes(sql: Sql) {
         createProblemDetails({
           status: 409,
           title: "Conflict",
-          detail: "Schedule assignment overlaps an existing assignment",
+          detail:
+            "A new schedule must start after the start of the employee's latest schedule and outside any closed one",
           code: "SCHEDULE_OVERLAP",
         }),
         409,
         { "Content-Type": "application/problem+json" },
       );
-    return c.json(result, 201);
+    if (result === "PERIOD_CLOSED")
+      return c.json(
+        createProblemDetails({
+          status: 409,
+          title: "Conflict",
+          detail:
+            "The schedule would start in a month already closed for this employee; reopen it first",
+          code: "SCHEDULE_PERIOD_CLOSED",
+        }),
+        409,
+        { "Content-Type": "application/problem+json" },
+      );
+    return c.json(
+      { id: result.id, previousEffectiveTo: result.previousEffectiveTo },
+      201,
+    );
   });
 
   return router;
