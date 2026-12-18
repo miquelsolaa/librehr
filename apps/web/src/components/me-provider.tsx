@@ -5,6 +5,7 @@ import type { MeResponse } from "@librehr/contracts";
 import { getStoredSession } from "@/lib/auth";
 import { useApiQuery } from "@/lib/use-api-query";
 import type { ApiQueryError } from "@/lib/problem";
+import { TWO_FACTOR_ENROLMENT_EVENT } from "@/lib/two-factor-enrolment";
 import { AUTH_STORAGE_KEY } from "../../public/offline-clock/storage.js";
 
 export interface MeValue {
@@ -30,6 +31,21 @@ export function MeProvider({ children }: { children: React.ReactNode }) {
     // away from them.
     { onUnauthorized: "ignore" },
   );
+  // AUTH-003: any screen refused with TWO_FACTOR_ENROLMENT_REQUIRED makes
+  // the shell ask again; the answer then routes the person to enrolment.
+  // Once the answer already says so, further refusals change nothing.
+  const enrolmentKnown = React.useRef(false);
+  React.useEffect(() => {
+    enrolmentKnown.current = data?.twoFactorEnrolmentRequired === true;
+  }, [data]);
+  React.useEffect(() => {
+    const onRefused = () => {
+      if (!enrolmentKnown.current) refetch();
+    };
+    window.addEventListener(TWO_FACTOR_ENROLMENT_EVENT, onRefused);
+    return () =>
+      window.removeEventListener(TWO_FACTOR_ENROLMENT_EVENT, onRefused);
+  }, [refetch]);
   const value = React.useMemo<MeValue>(
     () => ({ data, loading, error, refresh: refetch }),
     [data, loading, error, refetch],
