@@ -297,9 +297,12 @@ export function createTimeCorrectionRoutes(
         action: `time.correction.${body.decision}`,
         resourceType: "time_correction",
         resourceId: correctionId,
+        // ADM-002: the reason is free text and may name people or health
+        // details; it stays on the correction. Ids and a flag only here.
         metadata: {
           decision: body.decision,
-          reason: body.reason ?? null,
+          employeeId: corr.employeeId,
+          hasReason: Boolean(body.reason?.trim()),
           createdEventId,
         },
       });

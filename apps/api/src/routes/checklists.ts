@@ -232,7 +232,14 @@ export function createChecklistRoutes(sql: Sql) {
         action: "checklist.instantiate",
         resourceType: "checklist_instance",
         resourceId: inst.id,
-        metadata: { title: inst.title, employeeId, baseDate },
+        // ADM-002: the title is free text or names the employee; ids only.
+        metadata: {
+          templateId,
+          type: templateType,
+          employeeId,
+          baseDate,
+          customTitle: customTitle !== undefined,
+        },
       });
 
       return inst;
