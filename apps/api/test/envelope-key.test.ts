@@ -22,6 +22,7 @@ const prodEnv = {
   APP_URL: "https://hr.example.test",
   SESSION_SECRET: "prod-session-secret-4e8b2a6f0c9d3e7a1b5f",
   TIME_CHAIN_KEY: "prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f",
+  WEBHOOK_SECRET_KEY: "Wm9xNVJ0Y0Z3a0h5UDJ2TjhzTDFkRzR6QjdtSzBqWDM=",
 };
 
 describe("envelope master key from ENVELOPE_MASTER_KEY_FILE (DOC-004)", () => {

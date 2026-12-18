@@ -24,7 +24,7 @@ import {
 } from "./queues/time.export-dispatch.js";
 import { createSmtpMailer } from "./lib/smtp-mailer.js";
 import { processBatch, type BatchJob } from "./lib/process-batch.js";
-import { configureEnvelopeKeys, createDatabaseClient } from "@librehr/db";
+import { configureWebhookSecretKey, createDatabaseClient } from "@librehr/db";
 import { sendPinnedRequest } from "@librehr/db/outbound/request";
 import { assertRuntimeRole } from "@librehr/db/db-roles";
 import { SystemClock } from "@librehr/core";
@@ -58,14 +58,10 @@ export async function startWorker(): Promise<void> {
     });
   }
 
-  // Webhook signing secrets are envelope-sealed (ADM-006).
-  if (env.WEBHOOKS.envelope) {
-    configureEnvelopeKeys(env.WEBHOOKS.envelope);
-  } else if (env.NODE_ENV === "production") {
-    logger.warn({
-      msg: "ENVELOPE_MASTER_KEY is not set for the worker: webhook deliveries cannot be signed and will fail until it is set to the API's key",
-    });
-  }
+  // Webhook signing secrets are sealed with WEBHOOK_SECRET_KEY (ADM-006);
+  // loadWorkerEnv refuses a production start without it. The worker holds
+  // no envelope key and decrypts no other field.
+  configureWebhookSecretKey(env.WEBHOOKS.secretKey);
 
   // Handlers run as librehr_worker (NOBYPASSRLS, no UPDATE/DELETE on the
   // append-only tables). Tenant access goes through withTenant and RLS.

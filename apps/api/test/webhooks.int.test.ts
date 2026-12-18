@@ -19,6 +19,7 @@ import type { AddressInfo } from "node:net";
 import { runMigrations } from "@librehr/db/migrate";
 import type { AuthUser, ProblemDetails, WebhookItem } from "@librehr/contracts";
 import { verifyWebhookSignature } from "@librehr/core";
+import { openWebhookSecret, sealWebhookSecret } from "@librehr/db";
 import { createApp } from "../src/app.js";
 import type { AuthPort, AuthSession } from "../src/ports/auth.js";
 import type { OutboundSender } from "../src/lib/outbound-request.js";
@@ -308,6 +309,39 @@ describe("Outbound Webhooks API (ADM-006)", () => {
       { url: string }[]
     >`SELECT url FROM webhooks WHERE id = ${createdId}`;
     expect(row?.url).toBe("https://hooks.slack.com/services/test");
+  });
+
+  // A lost or changed WEBHOOK_SECRET_KEY leaves secrets unreadable: the
+  // admin must still be able to edit, rotate or delete the webhook.
+  it("updates, rotates and deletes a webhook whose secret cannot be opened", async () => {
+    const id = "d1000000-0000-0000-0000-0000000000c9";
+    const unreadable = sealWebhookSecret("whsec_lost", {
+      table: "webhooks",
+      column: "secret",
+      organizationId: orgId,
+      rowId: "d1000000-0000-0000-0000-0000000000ca",
+    });
+    await db.adminSql`
+      INSERT INTO webhooks (id, organization_id, name, url, secret, events)
+      VALUES (${id}, ${orgId}, 'Lost key', 'https://hooks.example.com/lost',
+              ${unreadable}, '["employee.created"]'::jsonb)`;
+    const renamed = await call("PATCH", `/v1/webhooks/${id}`, admin, {
+      name: "Still editable",
+    });
+    expect(renamed.status).toBe(200);
+    const rotated = await call("PATCH", `/v1/webhooks/${id}`, admin, {
+      rotateSecret: true,
+    });
+    expect(rotated.status).toBe(200);
+    const secret = ((await rotated.json()) as WebhookItem).secret ?? "";
+    const [row] = await db.adminSql<{ secret: string }[]>`
+      SELECT secret FROM webhooks WHERE id = ${id}`;
+    const ref = { table: "webhooks", column: "secret", organizationId: orgId };
+    expect(
+      openWebhookSecret(row?.secret ?? "", { ...ref, rowId: id } as const),
+    ).toBe(secret);
+    const deleted = await call("DELETE", `/v1/webhooks/${id}`, admin);
+    expect(deleted.status).toBe(200);
   });
 
   it("re-checks the URL before sending and never sends to a private target", async () => {

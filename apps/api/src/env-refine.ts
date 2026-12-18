@@ -47,7 +47,22 @@ export function refineEnv(env: RawEnv, ctx: z.RefinementCtx): void {
         "every previous key must be base64 of exactly 32 bytes (`openssl rand -base64 32`)",
     });
   }
+  if (!isStrictEnvelopeKey(env.WEBHOOK_SECRET_KEY)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["WEBHOOK_SECRET_KEY"],
+      message: `must be base64 of exactly 32 bytes (${PROD_HINT})`,
+    });
+  }
   if (env.NODE_ENV !== "production") return;
+  if (env.WEBHOOK_SECRET_KEY === env.ENVELOPE_MASTER_KEY) {
+    // The point of a separate key is that the worker never holds this one.
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["WEBHOOK_SECRET_KEY"],
+      message: "must differ from ENVELOPE_MASTER_KEY",
+    });
+  }
   for (const key of FILE_SECRETS) {
     if (env[key] === DEV_SECRET_VALUES[key]) {
       ctx.addIssue({

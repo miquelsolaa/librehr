@@ -86,7 +86,11 @@ describe("CI smoke env", () => {
   it("generates fresh secrets, 32 random bytes for the keys", () => {
     const first = generate();
     const second = generate();
-    for (const name of ["ENVELOPE_MASTER_KEY", "TIME_CHAIN_KEY"]) {
+    for (const name of [
+      "ENVELOPE_MASTER_KEY",
+      "TIME_CHAIN_KEY",
+      "WEBHOOK_SECRET_KEY",
+    ]) {
       const value = first.get(name) ?? "";
       assert.equal(Buffer.from(value, "base64").length, 32, name);
       assert.notEqual(value, second.get(name), `${name} is not reused`);
