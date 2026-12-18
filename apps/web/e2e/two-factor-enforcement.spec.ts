@@ -129,6 +129,9 @@ async function mockEnforcingApi(
 }
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
+  // Next.js streams page metadata after the shell, so under load the <title>
+  // can arrive after the redirect settles; scan once it is there.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
 }
