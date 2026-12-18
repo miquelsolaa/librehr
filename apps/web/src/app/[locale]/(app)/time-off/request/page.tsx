@@ -14,6 +14,7 @@ import {
   type BlackoutPeriod,
 } from "@librehr/contracts";
 import { LeaveNotesField } from "@/components/leave-notes-field";
+import { leaveSubmitErrorKey } from "./submit-error";
 
 export default function RequestLeavePage() {
   const router = useRouter();
@@ -99,19 +100,8 @@ export default function RequestLeavePage() {
 
       router.push(`/${locale}/time-off`);
     } catch (err: unknown) {
-      setError(
-        typeof err === "object" &&
-          err !== null &&
-          "code" in err &&
-          err.code === "COVERAGE_NOT_CONFIGURED"
-          ? t("coverageNotConfigured")
-          : typeof err === "object" &&
-              err !== null &&
-              "code" in err &&
-              err.code === "COVERAGE_UNVERIFIABLE"
-            ? t("coverageUnverifiable")
-            : t("requestFailed"),
-      );
+      // Say why it was refused: retrying the same dates would fail again.
+      setError(t(leaveSubmitErrorKey(err)));
     } finally {
       setSubmitting(false);
     }

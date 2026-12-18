@@ -22,6 +22,7 @@ import {
   actionId,
   CONTENT_ID,
   isGone,
+  isInsufficientBalance,
   isSelfApproval,
   type Item,
 } from "./approvals-items";
@@ -138,7 +139,10 @@ export default function ApprovalsPage() {
           ),
         );
       } else {
-        setFailure(t("decideFailed"));
+        // Shown in the dialog; a balance refusal leaves the request pending.
+        setFailure(
+          t(isInsufficientBalance(e) ? "insufficientBalance" : "decideFailed"),
+        );
       }
     } finally {
       setSubmitting(false);

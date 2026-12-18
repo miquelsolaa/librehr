@@ -59,7 +59,9 @@ export default function TimeOffPage() {
       const client = getApiClient();
       const [balance, requests, blackouts, delegations] = await Promise.all([
         client.getLeaveBalance(),
-        client.listLeaveRequests(),
+        // "My leave requests": the caller's own only, even for an admin or
+        // a manager, whose scope would otherwise list other people's.
+        client.listLeaveRequests({ mine: true }),
         client.listBlackoutPeriods().catch(() => null),
         client.listApprovalDelegations().catch(() => null),
       ]);

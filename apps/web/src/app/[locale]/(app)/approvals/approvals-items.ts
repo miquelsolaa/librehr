@@ -4,14 +4,22 @@ import type {
   PendingLeaveApproval,
   TimeCorrectionItem,
 } from "@librehr/contracts";
-import { statusOf } from "@/lib/problem";
+import { problemOf, statusOf } from "@/lib/problem";
 
 export type Item =
   | { kind: "leave"; item: PendingLeaveApproval }
   | { kind: "correction"; item: TimeCorrectionItem };
 
-/** 403 / 404 / 409: decided elsewhere or no longer ours to decide. */
+/** LEA-004: approving would overdraw a balance that may not go negative. */
+export const isInsufficientBalance = (error: unknown) =>
+  problemOf(error)?.code === "INSUFFICIENT_BALANCE";
+
+/**
+ * 403 / 404 / 409: decided elsewhere or no longer ours to decide. A refusal
+ * for lack of balance is not: the request is still pending.
+ */
 export const isGone = (error: unknown) => {
+  if (isInsufficientBalance(error)) return false;
   const status = statusOf(error);
   return status === 403 || status === 404 || status === 409;
 };
