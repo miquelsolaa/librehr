@@ -66,8 +66,10 @@ export class BetterAuthAdapter implements AuthPort {
     `;
 
     const user = users[0];
-    if (!user || !(await verifyPassword(password, user.password_hash)))
-      return null;
+    // An unknown email still pays one scrypt (verifyPassword's decoy), so the
+    // response time does not reveal which addresses have accounts.
+    const valid = await verifyPassword(password, user?.password_hash ?? null);
+    if (!user || !valid) return null;
 
     // No organization yet: createSession binds the session to the user's
     // default membership through the session token.
