@@ -183,7 +183,8 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
-import type { ListSessionsResponse } from '../src/sessions.js';
+import type { ListSessionsResponse, RevokeOtherSessionsResponse } from '../src/sessions.js';
+import type { TwoFactorResetResponse } from '../src/two-factor-reset.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -395,6 +396,12 @@ export class LibreHrApiClient {
     return this.request<EmployeeProfile>(`/v1/employees/${id}/terminate`, {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async resetMemberTwoFactor(id: string): Promise<TwoFactorResetResponse> {
+    return this.request<TwoFactorResetResponse>(`/v1/employees/${id}/two-factor/reset`, {
+      method: 'POST',
     });
   }
 
@@ -1084,6 +1091,12 @@ export class LibreHrApiClient {
   // Sessions (AUTH-002)
   async listSessions(): Promise<ListSessionsResponse> {
     return this.request<ListSessionsResponse>('/v1/auth/sessions');
+  }
+
+  async revokeOtherSessions(): Promise<RevokeOtherSessionsResponse> {
+    return this.request<RevokeOtherSessionsResponse>('/v1/auth/sessions', {
+      method: 'DELETE',
+    });
   }
 
   async revokeSession(id: string): Promise<{ success: boolean }> {

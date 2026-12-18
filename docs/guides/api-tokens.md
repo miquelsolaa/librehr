@@ -54,5 +54,7 @@ ends, their tokens stop working.
 While the organization requires two-factor authentication (Settings ->
 Security) and the owner has not set it up, the owner's tokens are refused on
 every route with `403 TWO_FACTOR_ENROLMENT_REQUIRED`, and no new token can be
-created. Nothing is deleted while the setting is on, but setting up 2FA then
+created. The owner can still list and revoke their tokens from a signed-in
+browser session, so a leaked token can be cut off before enrolling. Nothing is
+deleted while the setting is on, but setting up 2FA then
 revokes the old tokens as above, so create new ones afterwards.

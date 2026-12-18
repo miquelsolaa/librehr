@@ -1,10 +1,11 @@
 import type { Sql } from "postgres";
 import { z } from "zod";
+import { AccountEmailSchema } from "@librehr/contracts";
 import { lockAuditOrganizations } from "@librehr/db";
 import { hashPassword } from "./password.js";
 
 const input = z.object({
-  email: z.string().email(),
+  email: AccountEmailSchema,
   password: z.string().min(8).max(1024),
 });
 

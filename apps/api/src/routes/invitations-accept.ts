@@ -6,9 +6,14 @@ import {
   isDeviceRole,
   roleHasEmployeeRecord,
 } from "@librehr/contracts";
-import { AuditorAccessRepository, withTenant } from "@librehr/db";
+import {
+  AuditorAccessRepository,
+  LastAdminRepository,
+  withTenant,
+} from "@librehr/db";
 import {
   AppError,
+  LastAdminError,
   SsoBreakGlassRequiredError,
   SsoRequiredError,
   UnauthorizedError,
@@ -59,8 +64,10 @@ export function registerInvitationAcceptRoute(
       });
     }
 
+    // Accounts store addresses in lower case (AUTH-001, 0081).
+    const inviteEmail = invite.email.trim().toLowerCase();
     const existing = await sql<{ password_hash: string | null }[]>`
-      SELECT password_hash FROM users WHERE email = ${invite.email} LIMIT 1
+      SELECT password_hash FROM users WHERE email = ${inviteEmail} LIMIT 1
     `;
     if (
       existing[0] &&
@@ -100,7 +107,7 @@ export function registerInvitationAcceptRoute(
           }[]
         >`
           INSERT INTO users (email, name, password_hash, email_verified)
-          VALUES (${invite.email}, ${name}, ${passwordHash}, true)
+          VALUES (${inviteEmail}, ${name}, ${passwordHash}, true)
           ON CONFLICT (email) DO NOTHING
           RETURNING id, email, name, password_hash, two_factor_enabled
         `;
@@ -115,7 +122,8 @@ export function registerInvitationAcceptRoute(
               two_factor_enabled: boolean;
             }[]
           >`
-            SELECT id, email, name, password_hash, two_factor_enabled FROM users WHERE email = ${invite.email} FOR UPDATE
+            SELECT id, email, name, password_hash, two_factor_enabled FROM users
+            WHERE email = ${inviteEmail} FOR UPDATE
           `;
           const account = rows[0];
           if (
@@ -136,7 +144,7 @@ export function registerInvitationAcceptRoute(
           // only, in the inviting organization.
           const newlyVerified = await tx`
             UPDATE users SET email_verified = true, updated_at = now()
-            WHERE id = ${account.id} AND email = ${invite.email}
+            WHERE id = ${account.id} AND email = ${inviteEmail}
               AND NOT email_verified
           `;
           if (newlyVerified.count > 0) {
@@ -174,14 +182,15 @@ export function registerInvitationAcceptRoute(
           });
         }
 
-        // AUTH-004: accepting a non-admin invitation demotes an existing
-        // admin; it must not remove the last break-glass admin of an
-        // organization that requires SSO. Throwing rolls the acceptance back.
-        if (
-          invite.role !== "admin" &&
-          (await ssoRepo.isLastBreakGlassAdmin(tx, user.id))
-        ) {
-          throw new SsoBreakGlassRequiredError();
+        // Accepting a non-admin invitation demotes an existing admin: never
+        // the last break-glass admin of an organization that requires SSO
+        // (AUTH-004), nor the organization's last active admin. Throwing
+        // rolls the acceptance back.
+        if (invite.role !== "admin") {
+          if (await ssoRepo.isLastBreakGlassAdmin(tx, user.id))
+            throw new SsoBreakGlassRequiredError();
+          if (await new LastAdminRepository().isLastActiveAdmin(tx, user.id))
+            throw new LastAdminError();
         }
 
         // TIM-010 (ADR 0005): a kiosk account is a device, never a person.

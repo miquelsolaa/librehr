@@ -135,6 +135,16 @@ LibreHR is designed to be easily self-hostable on any standard Linux server, VPS
    Never set it higher than your real number of proxies, or clients can spoof
    their IP and escape the limit.
 
+   The compose file passes the same value to the web server, which sits behind
+   the same Caddy. When it renders the first directory page it calls the API
+   with the visitor's address, read from `X-Forwarded-For` through exactly
+   that many hops, so the API counts those calls against the visitor and not
+   against the web container's address that every visitor shares. If your web
+   server and API sit behind different numbers of proxies, set the web
+   server's `TRUST_PROXY` to its own count. With `0` it forwards nothing and
+   its calls count against its own address; if the API refuses them, the
+   directory loads from the browser instead.
+
    The role passwords are applied by `infra/postgres/init/00-roles.sh` only
    when the Postgres data volume is created for the first time. To change them
    later, use `ALTER ROLE ... PASSWORD` in `psql` and update `.env`.
@@ -781,36 +791,58 @@ are accepted but no email is sent, and asking for a verification link
 answers 503 `EMAIL_UNAVAILABLE`; the banner then tells the user that the
 server cannot send email yet.
 
-### Recover an account with a legacy plaintext password
+### Recover an account
 
-Older versions stored some passwords without hashing. Those credentials are
-rejected by the current sign-in implementation. An authorized instance
-operator can assign a new password from an interactive terminal after
-verifying the account owner's identity. The same command recovers an account
-that cannot use the self-service reset (for example an administrator whose
-address was never verified). Back up the database first, protect and expire
-the backup according to your retention policy, and run the current API image
-(or rebuild it from source with the build override). Then run:
+An authorized instance operator can assign a new password from an interactive
+terminal after verifying the account owner's identity, for an account that
+cannot use the self-service reset (for example an administrator whose address
+was never verified). Back up the database first, protect and expire the backup
+according to your retention policy, and run the current API image (or rebuild
+it from source with the build override). Then run:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/recover-account.ts
 ```
 
 The command uses the API container's configured `DATABASE_URL`. It requires a
-TTY, asks for the exact account email and confirmation, and reads the new
-password twice without echoing it. Do not put the password in a command, an
-environment variable, a ticket, or a log. The password must have at least
+TTY, asks for the account email (in any case) and confirmation, and reads the
+new password twice without echoing it. Do not put the password in a command,
+an environment variable, a ticket, or a log. The password must have at least
 eight characters. The password update and revocation of all sessions, personal
 access tokens in every organization, and outstanding password-reset links occur
 in one transaction. Each revoked token produces a `token.revoke` audit entry
-in its organization with no named actor. Two-factor settings remain unchanged.
-Record the recovery authorization in your operator procedures without storing
-the password. Resetting a password does not remove plaintext credentials from
-old backups; secure and expire those backups under your retention policy.
+in its organization with no named actor. Two-factor settings remain unchanged:
+see the next section. Record the recovery authorization in your operator
+procedures without storing the password.
 
 This tool uses the application database role and its existing
 `librehr_revoke_user_tokens` function, which enforces tenant row-level
 security for each token deletion.
+
+### Reset a lost second factor
+
+A member who lost both their authenticator and their recovery codes cannot
+sign in, even with the right password. An administrator of their organization
+resets it from the member's profile (**Reset two-factor authentication**,
+`POST /v1/employees/:id/two-factor/reset`). The member's sessions and personal
+access tokens end, `auth.2fa.reset` is audited, and the member signs in with
+their password and enrols again (at once if the organization requires 2FA).
+An administrator cannot reset their own second factor, nor that of an account
+that also belongs to another organization, because that account's second
+factor protects the other organization too.
+
+Those cases, and an organization whose only administrator lost the factor, go
+to the instance operator. After verifying the account owner's identity, run:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node --import tsx apps/api/src/cli/reset-two-factor.ts
+```
+
+It requires a TTY, asks for the account email and a `YES` confirmation, then
+in one transaction turns two-factor authentication off, ends every session and
+personal access token of the account, and writes an `auth.2fa.reset` audit
+entry with no named actor in each organization the account belongs to. The
+password stays as it is; combine it with `recover-account` if both were lost.
 
 ### Checking an install with `pnpm doctor`
 

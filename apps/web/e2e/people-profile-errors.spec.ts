@@ -126,6 +126,31 @@ test("a failed offboarding keeps the dialog open with an error", async ({
   await expectAxeClean(page);
 });
 
+test("offboarding the last admin explains why it was refused", async ({
+  page,
+}) => {
+  await mockProfile(page);
+  await mockRoute(page, `**/v1/employees/${EMPLOYEE}/terminate`, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        type: "about:blank",
+        title: "Conflict",
+        status: 409,
+        code: "LAST_ADMIN",
+      },
+      headers: { "content-type": "application/problem+json" },
+    }),
+  );
+  await page.goto(`/en/people/${EMPLOYEE}`);
+  await page.getByRole("button", { name: "Offboard Employee" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("button[type=submit]").click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "This person is the organization's only active administrator. Make someone else an administrator first.",
+  );
+});
+
 test("failed saves of contact details, contacts and custom fields say so", async ({
   page,
 }) => {

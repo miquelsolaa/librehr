@@ -48,6 +48,9 @@ GET /v1/auth/sessions
 DELETE /v1/auth/sessions/:id
 DELETE /v1/auth/sessions/:id
 DELETE /v1/auth/sessions/:id
+DELETE /v1/auth/sessions
+DELETE /v1/auth/sessions
+DELETE /v1/auth/sessions
 GET /v1/me
 GET /v1/me
 POST /v1/me/email
@@ -120,6 +123,8 @@ PATCH /v1/employees/:id/memberships/:membershipId
 PATCH /v1/employees/:id/memberships/:membershipId
 POST /v1/employees/:id/memberships/:membershipId/end
 POST /v1/employees/:id/memberships/:membershipId/end
+POST /v1/employees/:id/two-factor/reset
+POST /v1/employees/:id/two-factor/reset
 GET /v1/org/locations
 GET /v1/org/locations
 GET /v1/org/legal-entities

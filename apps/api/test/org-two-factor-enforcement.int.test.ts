@@ -24,6 +24,7 @@ describe("organization 2FA enforcement (AUTH-003)", () => {
   let app: ReturnType<typeof createApp>;
   let a: ScopedOrgFixture;
   let b: ScopedOrgFixture;
+  let c: ScopedOrgFixture;
   let kioskA: string;
   const tokenRepo = new TokenRepository();
 
@@ -63,6 +64,7 @@ describe("organization 2FA enforcement (AUTH-003)", () => {
     await runMigrations(db.connectionString);
     a = await seedScopedOrg(db.sql, "tfa-a");
     b = await seedScopedOrg(db.sql, "tfa-b");
+    c = await seedScopedOrg(db.sql, "tfa-c");
     kioskA = randomUUID();
     await db.sql`
       INSERT INTO users (id, email, name)
@@ -76,6 +78,8 @@ describe("organization 2FA enforcement (AUTH-003)", () => {
     await openSession(kioskA, a.orgId);
     await openSession(b.report.id, b.orgId);
     await openSession(b.admin.id, b.orgId);
+    await openSession(c.admin.id, c.orgId);
+    await openSession(c.report.id, c.orgId);
     const sql = await db.appSql();
     app = createApp({
       sql,
@@ -87,6 +91,9 @@ describe("organization 2FA enforcement (AUTH-003)", () => {
     await setTwoFactor(a.admin.id, true);
     await setTwoFactor(a.manager.id, true);
     await setRequired(a.orgId, true);
+    // Org C requires 2FA while its admin has not enrolled (e.g. the setting
+    // was switched on by an admin who later lost the factor).
+    await setRequired(c.orgId, true);
   }, 120000);
   afterAll(async () => {
     if (db) await db.close();
@@ -204,6 +211,81 @@ describe("organization 2FA enforcement (AUTH-003)", () => {
     const me = await call(b.report.id, "GET", "/v1/me");
     expect(await me.json()).toMatchObject({
       twoFactorEnrolmentRequired: false,
+    });
+  });
+
+  describe("SSO configuration routes", () => {
+    it("refuses an admin without 2FA", async () => {
+      await expectEnrolmentRequired(
+        await call(c.admin.id, "GET", "/v1/sso/config"),
+      );
+      await expectEnrolmentRequired(
+        await call(c.admin.id, "POST", "/v1/sso/config/disable", {}),
+      );
+    });
+
+    it("lets the admin through once enrolled", async () => {
+      await setTwoFactor(c.admin.id, true);
+      try {
+        // No stored configuration: 200 with null.
+        const res = await call(c.admin.id, "GET", "/v1/sso/config");
+        expect(res.status).toBe(200);
+      } finally {
+        await setTwoFactor(c.admin.id, false);
+      }
+    });
+  });
+
+  describe("personal access tokens of a member without 2FA", () => {
+    const createFor = (userId: string, orgId: string, name: string) =>
+      withTenant(db.sql, { organizationId: orgId, userId }, (tx) =>
+        tokenRepo.createToken(tx, { userId, name, scopes: ["read"] }),
+      );
+
+    it("lets the session list and revoke the member's own tokens", async () => {
+      const { token } = await createFor(c.report.id, c.orgId, "leaked");
+      const list = await call(c.report.id, "GET", "/v1/tokens");
+      expect(list.status).toBe(200);
+      expect(
+        ((await list.json()) as { id: string }[]).map((t) => t.id),
+      ).toContain(token.id);
+      const revoke = await call(
+        c.report.id,
+        "DELETE",
+        `/v1/tokens/${token.id}`,
+      );
+      expect(revoke.status).toBe(200);
+      const [row] = await db.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM personal_access_tokens WHERE id = ${token.id}`;
+      expect(row?.n).toBe(0);
+    });
+
+    it("does not reach another member's or another organization's token", async () => {
+      const own = await createFor(c.admin.id, c.orgId, "other member");
+      const foreign = await createFor(b.report.id, b.orgId, "other org");
+      for (const id of [own.token.id, foreign.token.id]) {
+        const res = await call(c.report.id, "DELETE", `/v1/tokens/${id}`);
+        expect(res.status).toBe(404);
+      }
+      await db.sql`DELETE FROM personal_access_tokens
+        WHERE id IN (${own.token.id}, ${foreign.token.id})`;
+    });
+
+    it("still refuses the token itself on the token routes", async () => {
+      const { plainToken, token } = await createFor(
+        c.report.id,
+        c.orgId,
+        "self-revoke",
+      );
+      // Token routes are session-only (none scope) and the token is blocked
+      // anyway: only a session may list or revoke.
+      expect((await call(plainToken, "GET", "/v1/tokens")).status).toBe(403);
+      const res = await call(plainToken, "DELETE", `/v1/tokens/${token.id}`);
+      expect(res.status).toBe(403);
+      const [row] = await db.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM personal_access_tokens WHERE id = ${token.id}`;
+      expect(row?.n).toBe(1);
+      await db.sql`DELETE FROM personal_access_tokens WHERE id = ${token.id}`;
     });
   });
 

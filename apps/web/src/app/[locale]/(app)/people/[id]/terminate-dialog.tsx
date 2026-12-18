@@ -14,7 +14,11 @@ import {
   DialogTrigger,
   Input,
 } from "@librehr/ui";
-import type { EmployeeProfile, TerminationReason } from "@librehr/contracts";
+import {
+  LAST_ADMIN_CODE,
+  type EmployeeProfile,
+  type TerminationReason,
+} from "@librehr/contracts";
 import { apiClient } from "@/lib/api-client";
 import { localIsoDate } from "@/lib/format";
 
@@ -34,12 +38,14 @@ export function TerminateDialog({
     "voluntary_resignation",
   );
   const [termSubmitting, setTermSubmitting] = React.useState(false);
-  const [termError, setTermError] = React.useState(false);
+  const [termError, setTermError] = React.useState<
+    "terminateError" | "terminateLastAdmin" | null
+  >(null);
 
   const handleTerminate = async (e: React.FormEvent) => {
     e.preventDefault();
     setTermSubmitting(true);
-    setTermError(false);
+    setTermError(null);
     try {
       const updated = await apiClient.terminateEmployee(employeeId, {
         terminationDate: termDate,
@@ -47,8 +53,14 @@ export function TerminateDialog({
       });
       onTerminated(updated);
       setTermOpen(false);
-    } catch {
-      setTermError(true);
+    } catch (err) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? err.code
+          : undefined;
+      setTermError(
+        code === LAST_ADMIN_CODE ? "terminateLastAdmin" : "terminateError",
+      );
     } finally {
       setTermSubmitting(false);
     }
@@ -124,7 +136,7 @@ export function TerminateDialog({
 
           {termError && (
             <p role="alert" className="text-sm text-danger">
-              {tProfile("terminateError")}
+              {tProfile(termError)}
             </p>
           )}
           <DialogFooter>

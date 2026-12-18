@@ -7,6 +7,7 @@ export {
 export {
   ConflictError,
   ForbiddenError,
+  LastAdminError,
   LicenseRequiredError,
   NotFoundError,
   SelfApprovalForbiddenError,

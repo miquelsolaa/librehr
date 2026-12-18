@@ -50,6 +50,8 @@ export class BetterAuthAdapter implements AuthPort {
     email: string,
     password: string,
   ): Promise<SessionSubject | null> {
+    // AUTH-001: addresses are stored in lower case (0081).
+    const normalized = email.trim().toLowerCase();
     const users = await this.sql<
       {
         id: string;
@@ -61,13 +63,15 @@ export class BetterAuthAdapter implements AuthPort {
     >`
       SELECT id, email, name, password_hash, COALESCE(two_factor_enabled, false) as two_factor_enabled
       FROM users
-      WHERE email = ${email}
+      WHERE email = ${normalized}
       LIMIT 1
     `;
 
     const user = users[0];
-    if (!user || !(await verifyPassword(password, user.password_hash)))
-      return null;
+    // An unknown email still pays one scrypt (verifyPassword's decoy), so the
+    // response time does not reveal which addresses have accounts.
+    const valid = await verifyPassword(password, user?.password_hash ?? null);
+    if (!user || !valid) return null;
 
     // No organization yet: createSession binds the session to the user's
     // default membership through the session token.

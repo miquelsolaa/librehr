@@ -186,4 +186,62 @@ describe("session management (AUTH-002)", () => {
       expect(JSON.stringify(row)).not.toContain(tokens.get("a-admin-other")!);
     });
   });
+
+  describe("DELETE /v1/auth/sessions (sign out everywhere)", () => {
+    const everywhere = (headers: Record<string, string>) =>
+      app.request("/v1/auth/sessions", { method: "DELETE", headers });
+
+    it("requires a session", async () => {
+      expect((await everywhere({})).status).toBe(401);
+    });
+
+    it("refuses a personal access token with 403 and changes nothing", async () => {
+      const token = await insertSession(ctx.a.peer, "a-peer-everywhere");
+      const raw = await pat(ctx.a.peer);
+      const res = await everywhere({ Authorization: `Bearer ${raw}` });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        code: "TOKEN_SCOPE_INSUFFICIENT",
+      });
+      expect(await isLive(token)).toBe(true);
+    });
+
+    it("ends every other session of the user and keeps the current one", async () => {
+      const current = await insertSession(ctx.b.report, "b-report-current");
+      const other = await insertSession(ctx.b.report, "b-report-other");
+      // A session not yet bound to an organization is the user's too.
+      const unbound = randomUUID();
+      await ctx.db.sql`
+        INSERT INTO sessions (user_id, token, expires_at)
+        VALUES (${ctx.b.report.id}, ${hashBearerToken(unbound)}, now() + interval '1 hour')`;
+      const colleague = await insertSession(ctx.b.manager, "b-manager");
+      const res = await everywhere(cookieFor(current));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ revoked: 2 });
+      expect(await isLive(other)).toBe(false);
+      expect(await isLive(unbound)).toBe(false);
+      expect(await isLive(current)).toBe(true);
+      // Nobody else's sessions, in this tenant or the other one.
+      expect(await isLive(colleague)).toBe(true);
+      expect(await isLive(tokens.get("a-report")!)).toBe(true);
+      expect(await isLive(tokens.get("b-admin")!)).toBe(true);
+    });
+
+    it("answers 0 when there is no other session", async () => {
+      const res = await everywhere(cookieFor(tokens.get("b-report-current")!));
+      expect(await res.json()).toEqual({ revoked: 0 });
+    });
+
+    it("writes an audit row with the count and no token", async () => {
+      const rows = await ctx.db.sql<{ metadata: unknown }[]>`
+        SELECT metadata FROM audit_log
+        WHERE action = 'auth.session.revoke_others'
+          AND actor_id = ${ctx.b.report.id}
+        ORDER BY created_at`;
+      expect(rows.map((r) => r.metadata)).toEqual([
+        { sessionsRevoked: 2 },
+        { sessionsRevoked: 0 },
+      ]);
+    });
+  });
 });

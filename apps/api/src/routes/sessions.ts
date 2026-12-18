@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import { type AuthUser, type UserSession } from "@librehr/contracts";
-import { withTenant, SessionRepository, AuditRepository } from "@librehr/db";
+import {
+  withTenant,
+  SessionRepository,
+  AuditRepository,
+  UserRepository,
+} from "@librehr/db";
 import { NotFoundError } from "../errors/index.js";
 import type { AuthSession } from "../ports/auth.js";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
@@ -28,6 +33,7 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
   const router = new Hono();
   const sessionRepo = new SessionRepository();
   const auditRepo = new AuditRepository();
+  const userRepo = new UserRepository();
 
   const limit = createRateLimiter({
     name: "auth.sessions.user",
@@ -97,6 +103,30 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
 
     if (result.wasCurrent) clearSessionCookie(c, options);
     return c.json({ success: true });
+  });
+
+  // 3. DELETE /sessions - "sign out everywhere": end every session of the
+  // user except the one making the request, in every organization (D-28).
+  router.delete("/sessions", requireAuth, limit, async (c) => {
+    requireInteractiveSession(c);
+    const user = c.get("user");
+    const session = c.get("session") as AuthSession | undefined;
+    // Without the caller's own token every session would go, this one too.
+    if (!session?.token) throw new Error("Interactive session without token");
+    const token = session.token;
+
+    const revoked = await withTenant(sql, tenant(user), async (tx) => {
+      const count = await userRepo.revokeOtherSessions(tx, user.id, token);
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "auth.session.revoke_others",
+        resourceType: "user",
+        resourceId: user.id,
+        metadata: { sessionsRevoked: count },
+      });
+      return count;
+    });
+    return c.json({ revoked });
   });
 
   return router;

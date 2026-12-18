@@ -18,6 +18,7 @@ import { ProfileField } from "./profile-field";
 import { SelfServiceDialog } from "./self-service-dialog";
 import { SensitiveFieldReveal } from "./sensitive-field-reveal";
 import { TerminateDialog } from "./terminate-dialog";
+import { TwoFactorResetCard } from "./two-factor-reset-card";
 import { useEmployeeProfile } from "./use-employee-profile";
 
 export default function EmployeeDetailPage() {
@@ -295,6 +296,10 @@ export default function EmployeeDetailPage() {
 
         {/* Kiosk PIN & Badge Access (TIM-010) */}
         <KioskAccessCard employeeId={id} isAdmin={isAdmin} />
+
+        {isAdmin && !isTerminated && (
+          <TwoFactorResetCard employeeId={id} userId={employee.userId} />
+        )}
       </div>
     </div>
   );

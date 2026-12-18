@@ -471,18 +471,6 @@ describe("POST /v1/me/email/confirm", () => {
     ).toEqual([]);
   });
 
-  it("refuses a normalized address already held by a legacy mixed-case login", async () => {
-    const user = await account();
-    const legacy = await account();
-    await db.adminSql`UPDATE users SET email = 'Legacy@Example.Invalid' WHERE id = ${legacy.id}`;
-
-    const token = await issue(user.session, "legacy@example.invalid");
-    expect((await confirm(user.session, token)).status).toBe(409);
-    expect(await addresses(user.id)).toEqual([
-      { email: user.email, emailVerified: true },
-    ]);
-  });
-
   it("handles two accounts racing for the same address without revoking the loser", async () => {
     const a = await account();
     const b = await account();

@@ -1,5 +1,6 @@
 import type { ZodError } from "zod";
 import {
+  LAST_ADMIN_CODE,
   SSO_BREAK_GLASS_REQUIRED_CODE,
   SSO_REQUIRED_CODE,
 } from "@librehr/contracts";
@@ -114,6 +115,20 @@ export class SsoBreakGlassRequiredError extends ConflictError {
       code: SSO_BREAK_GLASS_REQUIRED_CODE,
       detail:
         "An organization that requires single sign-on needs at least one administrator with two-factor authentication",
+    });
+  }
+}
+
+/**
+ * The change would leave the organization without an active administrator:
+ * nobody could invite people, change settings or undo the change.
+ */
+export class LastAdminError extends ConflictError {
+  constructor() {
+    super({
+      code: LAST_ADMIN_CODE,
+      detail:
+        "The organization needs at least one other active administrator first",
     });
   }
 }

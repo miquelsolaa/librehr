@@ -196,6 +196,8 @@ export const PAT_INTERACTIVE_ONLY: readonly RegExp[] = [
   /^\/v1\/me\/email(\/|$)/,
   /^\/v1\/(auth|tokens|setup|sso)(\/|$)/,
   /^\/v1\/settings\/security(\/|$)/,
+  // AUTH-003: resetting a member's second factor is access control too.
+  /^\/v1\/employees\/[^/]+\/two-factor(\/|$)/,
   // TIM-008: granting or extending auditor access is access control too.
   /^\/v1\/auditors(\/|$)/,
   /^\/v1\/kiosks(\/|$)/,
