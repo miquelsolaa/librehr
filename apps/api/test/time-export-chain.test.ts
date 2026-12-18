@@ -177,4 +177,48 @@ describe("correctedDates (TIM-003 in TIM-006)", () => {
       correctedDates(rows, "Europe/Madrid", "2026-11-01", "2026-11-05"),
     ).toEqual([]);
   });
+
+  // A forgotten clock-out added through an approved correction references
+  // no original punch, yet the day was edited after the fact.
+  const added = (source: string): TimeEventRow => ({
+    ...rows[0]!,
+    id: id(9),
+    seq: 9,
+    eventType: "clock_out",
+    occurredAt: new Date("2026-11-04T16:00:00.000Z"),
+    source,
+    refEventId: null,
+  });
+
+  it("dates a punch added by hand, which references no original", () => {
+    expect(
+      correctedDates(
+        [...rows, added("manual")],
+        "Europe/Madrid",
+        "2026-11-01",
+        "2026-11-05",
+      ),
+    ).toEqual(["2026-11-04"]);
+  });
+
+  it("dates a punch an approved correction request created", () => {
+    const punch = added("import");
+    expect(
+      correctedDates(
+        [...rows, punch],
+        "Europe/Madrid",
+        "2026-11-01",
+        "2026-11-05",
+        new Set([punch.id]),
+      ),
+    ).toEqual(["2026-11-04"]);
+    expect(
+      correctedDates(
+        [...rows, punch],
+        "Europe/Madrid",
+        "2026-11-01",
+        "2026-11-05",
+      ),
+    ).toEqual([]);
+  });
 });

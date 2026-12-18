@@ -175,4 +175,23 @@ export class TimeCorrectionRepository {
 
     return updated[0]!;
   }
+
+  /**
+   * The ids among `eventIds` that an approved correction request created
+   * (TIM-003), so exports can mark their days as corrected even when the
+   * added punch references no original event.
+   */
+  async listCreatedEventIds(
+    tx: TenantTx,
+    eventIds: readonly string[],
+  ): Promise<Set<string>> {
+    if (eventIds.length === 0) return new Set();
+    const rows = await tx<{ id: string }[]>`
+      SELECT created_event_id AS "id"
+      FROM time_corrections
+      WHERE status = 'approved'
+        AND created_event_id = ANY(${[...eventIds]}::uuid[])
+    `;
+    return new Set(rows.map((row) => row.id));
+  }
 }

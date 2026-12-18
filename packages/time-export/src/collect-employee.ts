@@ -3,27 +3,45 @@ import {
   type EmploymentPeriod,
   type InspectionExportEmployee,
 } from "@librehr/core";
-import type { TenantTx, TimeEventRow } from "@librehr/db";
+import {
+  TimeCorrectionRepository,
+  type TenantTx,
+  type TimeEventRow,
+} from "@librehr/db";
 import { verifyEmployeeChain } from "./chain.js";
 import { buildTimesheet } from "./timesheet.js";
 import type { ZoneResolver } from "./zone-resolver.js";
 
+const correctionRepo = new TimeCorrectionRepository();
+
 /**
  * Local dates within the period touched by a TIM-003 correction: the day of
  * the corrected time and the day of the record it replaces, both in
- * `timeZone` (the employee's).
+ * `timeZone` (the employee's). A correction is an event that references
+ * another, a punch entered by hand (source `manual`, which approved
+ * corrections use), or one an approved correction request created
+ * (`createdByCorrection`), so a punch added after the fact to fill a gap
+ * marks its day too.
  */
 export function correctedDates(
   events: readonly TimeEventRow[],
   timeZone: string,
   startDate: string,
   endDate: string,
+  createdByCorrection: ReadonlySet<string> = new Set(),
 ): string[] {
   const byId = new Map(events.map((e) => [e.id, e]));
   const dates = new Set<string>();
   for (const event of events) {
-    if (!event.refEventId) continue;
-    const touched = [event, byId.get(event.refEventId)];
+    const isCorrection =
+      event.refEventId !== null ||
+      event.source === "manual" ||
+      createdByCorrection.has(event.id);
+    if (!isCorrection) continue;
+    const touched = [
+      event,
+      event.refEventId ? byId.get(event.refEventId) : undefined,
+    ];
     for (const item of touched) {
       if (!item) continue;
       const date = dateInZone(item.occurredAt, timeZone);
@@ -63,7 +81,8 @@ export interface CollectedEmployee {
  * is exported with every day flagged, never as absent.
  *
  * Cost per employee: one bounded events query (the period plus a day on each
- * side, and the corrections linked to those events), one schedules query,
+ * side, and the corrections linked to those events), one query for the
+ * events approved correction requests created, one schedules query,
  * and one paged pass over the chain that verifies every stored row once.
  */
 export async function collectExportEmployee(
@@ -88,6 +107,10 @@ export async function collectExportEmployee(
     },
     zones,
   );
+  const createdByCorrection = await correctionRepo.listCreatedEventIds(
+    tx,
+    events.map((event) => event.id),
+  );
   return {
     input: {
       employeeId: subject.id,
@@ -99,6 +122,7 @@ export async function collectExportEmployee(
         timeZone,
         period.startDate,
         period.endDate,
+        createdByCorrection,
       ),
       chainStatus,
       employmentPeriods,
