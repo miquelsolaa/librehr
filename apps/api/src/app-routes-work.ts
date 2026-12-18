@@ -6,6 +6,7 @@ import { createLeavePolicyRoutes } from "./routes/leave-policies.js";
 import { createCalendarRoutes } from "./routes/calendar.js";
 import { createNotificationRoutes } from "./routes/notifications.js";
 import { createTimeRoutes } from "./routes/time.js";
+import { createTimeDayEventRoutes } from "./routes/time-day-events.js";
 import { createTimeExportRoutes } from "./routes/time-export.js";
 import { createTimeExportEmployeesRoutes } from "./routes/time-export-employees.js";
 import { createTimeExportJobRoutes } from "./routes/time-export-jobs.js";
@@ -47,6 +48,7 @@ export function mountWorkRoutes(app: Hono, ctx: AppContext): void {
     "/v1",
     createTimeRoutes(deps.sql, { sign: signTimeEvent, config: timeTracking }),
   );
+  app.route("/v1", createTimeDayEventRoutes(deps.sql));
   app.route(
     "/v1",
     createTimeExportRoutes(deps.sql, {

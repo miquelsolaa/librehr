@@ -71,7 +71,7 @@ describe("idempotent replay of client-dated punches (TIM-001, TIM-003)", () => {
 
   it("records concurrent replays of one punch once, in a linear chain", async () => {
     const body = {
-      eventType: "clock_out",
+      eventType: "clock_in",
       occurredAt: new Date(Date.now() - 10_000).toISOString(),
     };
     const responses = await Promise.all(
@@ -114,15 +114,20 @@ describe("idempotent replay of client-dated punches (TIM-001, TIM-003)", () => {
 
   it("keeps punches without occurredAt non-idempotent, as before", async () => {
     const before = (await chainOf(b.report.employeeId)).length;
+    // Two valid punches in a row (a second clock-in would be refused, 409).
     await post("/time/clock", { eventType: "clock_in" }, b.report);
-    await post("/time/clock", { eventType: "clock_in" }, b.report);
+    await post("/time/clock", { eventType: "clock_out" }, b.report);
     expect(await chainOf(b.report.employeeId)).toHaveLength(before + 2);
   });
 
   it("never matches another tenant's identical punch", async () => {
+    // Both employees are clocked out before the shared punch, so it is valid.
+    expect(
+      (await post("/time/clock", { eventType: "clock_out" }, a.report)).status,
+    ).toBe(201);
     const body = {
       eventType: "clock_in",
-      occurredAt: new Date(Date.now() - 15_000).toISOString(),
+      occurredAt: new Date(Date.now() + 5_000).toISOString(),
     };
     const own = await post("/time/clock", body, a.report);
     const other = await post("/time/clock", body, b.report);
@@ -173,8 +178,9 @@ describe("idempotent replay of client-dated punches (TIM-001, TIM-003)", () => {
 
   it("refuses a replay if the active account differs from the tap's owner", async () => {
     const expectedActor = { userId: a.report.id, organizationId: a.orgId };
-    const occurredAt = new Date().toISOString();
-    const punch = { eventType: "clock_in", occurredAt, expectedActor };
+    // After the previous test's clock-in, so it is the valid next punch.
+    const occurredAt = new Date(Date.now() + 10_000).toISOString();
+    const punch = { eventType: "clock_out", occurredAt, expectedActor };
     const correction = {
       proposedEventType: "clock_in",
       proposedOccurredAt: occurredAt,

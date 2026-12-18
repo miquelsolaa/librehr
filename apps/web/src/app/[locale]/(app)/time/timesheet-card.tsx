@@ -51,6 +51,12 @@ export function TimesheetCard({
                 <tr key={d.date} className="hover:bg-surface">
                   <td className="py-3 font-medium text-foreground">
                     {formatCalendarDate(d.date, locale)}
+                    {/* TIM-003: a punch without its clock-out stays visible. */}
+                    {d.hasAnomaly && (
+                      <span className="ml-2 rounded-sm bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground">
+                        {t("anomalyMissingClockOut")}
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 text-muted-foreground">
                     {formatMinutes(d.totalWorkedMinutes)}

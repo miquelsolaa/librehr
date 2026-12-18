@@ -4,7 +4,11 @@ import {
   createProblemDetails,
   KioskClockRequestSchema,
 } from "@librehr/contracts";
-import { hashKioskPin, verifyKioskPin } from "@librehr/core";
+import {
+  CLOCK_STATUS_AFTER,
+  hashKioskPin,
+  verifyKioskPin,
+} from "@librehr/core";
 import {
   TimeRepository,
   EmployeeRepository,
@@ -23,6 +27,7 @@ import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 import { queueTimeClocked } from "../lib/webhook-outbox.js";
+import { assertClockTransition } from "../lib/clock-state.js";
 function genericInvalid() {
   return createProblemDetails({
     status: 401,
@@ -188,6 +193,11 @@ export function createTimeKioskRoutes(
           await employeeRepo.upgradeKioskPinHash(tx, found.id, upgradedHash);
         }
 
+        // TIM-010: the tapped action must be valid for the current status
+        // (no clock-in while on a break), checked under the chain lock.
+        await timeRepo.lockEmployeeChain(tx, user.organizationId, found.id);
+        await assertClockTransition(tx, found.id, eventType);
+
         const event = await timeRepo.appendEvent(tx, options.sign, {
           organizationId: user.organizationId,
           employeeId: found.id,
@@ -213,19 +223,12 @@ export function createTimeKioskRoutes(
         return event;
       });
 
-      let newStatus: "clocked_in" | "on_break" | "clocked_out" = "clocked_out";
-      if (eventType === "clock_in" || eventType === "break_end") {
-        newStatus = "clocked_in";
-      } else if (eventType === "break_start") {
-        newStatus = "on_break";
-      }
-
       return c.json({
         success: true,
         employeeName: found.preferredName || found.firstName,
         eventType,
         occurredAt: created.occurredAt.toISOString(),
-        newStatus,
+        newStatus: CLOCK_STATUS_AFTER[eventType],
       });
     },
   );

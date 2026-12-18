@@ -24,3 +24,23 @@ export class TimeEventOutOfWindowError extends AppError {
     });
   }
 }
+
+/**
+ * A clock action that is invalid for the employee's current clock status
+ * (TIM-001, TIM-010), such as a clock-in while on a break or a break that
+ * never started being ended. Recording it would leave a session without an
+ * end on the legal record, so nothing is stored. `currentStatus` and
+ * `attempted` let the client explain the refusal; an offline queue treats
+ * the 409 as final.
+ */
+export class InvalidClockTransitionError extends AppError {
+  constructor(currentStatus: string, attempted: string) {
+    super({
+      status: 409,
+      title: "Invalid clock action",
+      code: "INVALID_CLOCK_TRANSITION",
+      detail: `A ${attempted} punch is not valid while ${currentStatus}. Nothing was recorded.`,
+      extensions: { currentStatus, attempted },
+    });
+  }
+}

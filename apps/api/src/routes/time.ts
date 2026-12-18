@@ -22,6 +22,7 @@ import { ForbiddenError, TimeEventOutOfWindowError } from "../errors/index.js";
 import { parseJsonBody } from "../lib/validate.js";
 import { requireMatchingClockActor } from "../lib/clock-action-actor.js";
 import { buildTimesheet } from "../lib/timesheet.js";
+import { assertClockTransition, loadClockState } from "../lib/clock-state.js";
 import { loadTimesheetClosure } from "../lib/timesheet-closure.js";
 import type { TimeTrackingConfig } from "../lib/time-tracking-config.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
@@ -46,10 +47,10 @@ export function createTimeRoutes(
       const emp = await employeeRepo.findByUserId(tx, user.id);
       if (!emp) return null;
 
-      const latest = await timeRepo.getLatestEvent(tx, emp.id);
-      if (!latest) {
-        return { status: "clocked_out", lastEvent: null };
-      }
+      // Corrections applied, so the actions offered match what POST
+      // /time/clock accepts (TIM-001, TIM-003).
+      const { status, lastEvent: latest } = await loadClockState(tx, emp.id);
+      if (!latest) return { status, lastEvent: null };
 
       const lastEvent = {
         id: latest.id,
@@ -65,13 +66,7 @@ export function createTimeRoutes(
         hash: latest.hash,
       };
 
-      if (latest.eventType === "clock_in" || latest.eventType === "break_end") {
-        return { status: "clocked_in", lastEvent };
-      }
-      if (latest.eventType === "break_start") {
-        return { status: "on_break", lastEvent };
-      }
-      return { status: "clocked_out", lastEvent };
+      return { status, lastEvent };
     });
 
     if (!result) {
@@ -142,6 +137,11 @@ export function createTimeRoutes(
         actorId: user.id,
         reason: clockData.notes,
       };
+      // TIM-001: a punch must be valid for the current status (no second
+      // clock-in, no break outside work), checked under the chain lock.
+      await timeRepo.lockEmployeeChain(tx, user.organizationId, emp.id);
+      const checkTransition = () =>
+        assertClockTransition(tx, emp.id, clockData.eventType);
       // A retry can recover a stored punch after the clock window closes.
       // An older punch with no stored match still needs a correction.
       if (occurredAt) {
@@ -150,11 +150,13 @@ export function createTimeRoutes(
           options.sign,
           { ...input, occurredAt },
           withinWindow,
+          checkTransition,
         );
         if (!recorded) throw new TimeEventOutOfWindowError(tolerance);
         if (recorded.created) await queueTimeClocked(tx, recorded.event);
         return recorded;
       }
+      await checkTransition();
       const event = await timeRepo.appendEvent(tx, options.sign, input);
       await queueTimeClocked(tx, event);
       return { event, created: true };

@@ -109,6 +109,7 @@ const TABLE: readonly (readonly [string, string, PatRouteScope])[] = [
   // Time tracking.
   ["GET", "/v1/time/current-status", "read"],
   ["GET", "/v1/time/timesheet", "read"],
+  ["GET", "/v1/time/events", "read"],
   ["GET", "/v1/time/corrections", "read"],
   ["GET", "/v1/time/time-bank", "read"],
   ["GET", "/v1/time/closures", "read"],

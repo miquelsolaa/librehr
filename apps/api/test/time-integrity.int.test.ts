@@ -9,7 +9,9 @@ import {
 } from "@librehr/testing";
 import { runMigrations } from "@librehr/db/migrate";
 import { legacyKioskPinHashForTests, hashKioskPin } from "@librehr/core";
+import { TimeRepository, withTenant } from "@librehr/db";
 import { createApp } from "../src/app.js";
+import { createTimeChainSigner } from "../src/lib/time-chain.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
 
@@ -92,19 +94,44 @@ describe("time-record integrity and kiosk (TIM-002, TIM-003, TIM-010)", () => {
     expect(res.status).toBe(401);
   });
 
-  it("concurrent clock-ins produce one linear chain", async () => {
+  it("concurrent clock-ins record one punch and refuse the rest", async () => {
     const responses = await Promise.all(
       Array.from({ length: 8 }, () =>
         clock({ eventType: "clock_in" }, org.peer),
       ),
     );
-    expect(responses.map((r) => r.status)).toEqual(Array(8).fill(201));
+    // TIM-001: the status check runs under the chain lock, so only one of
+    // them finds the employee clocked out.
+    expect(responses.map((r) => r.status).sort()).toEqual([
+      201,
+      ...Array<number>(7).fill(409),
+    ]);
+    const chain = await chainOf(org.peer.employeeId);
+    expect(chain.map((r) => r.seq)).toEqual([1]);
+    expect(chain[0]?.source).toBe("web");
+  });
 
+  it("concurrent appends produce one linear chain", async () => {
+    // Dated in the past so the peer's current status stays clocked in.
+    const sign = createTimeChainSigner(KEY);
+    await Promise.all(
+      Array.from({ length: 7 }, (_, i) =>
+        withTenant(appSql, { organizationId: org.orgId }, (tx) =>
+          new TimeRepository().appendEvent(tx, sign, {
+            organizationId: org.orgId,
+            employeeId: org.peer.employeeId,
+            eventType: i % 2 === 0 ? "clock_in" : "clock_out",
+            occurredAt: new Date(Date.UTC(2026, 0, 5, 8 + i)),
+            source: "web",
+            actorId: org.peer.id,
+          }),
+        ),
+      ),
+    );
     const chain = await chainOf(org.peer.employeeId);
     expect(chain.map((r) => r.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     chain.forEach((row, i) => {
       expect(row.prevHash).toBe(i === 0 ? null : chain[i - 1]!.hash);
-      expect(row.source).toBe("web");
     });
   });
 
@@ -179,8 +206,9 @@ describe("time-record integrity and kiosk (TIM-002, TIM-003, TIM-010)", () => {
   });
 
   it("still accepts paired surrogates (emoji) in notes", async () => {
+    // The report is clocked in since the 30-seconds-ago punch.
     const res = await clock({
-      eventType: "clock_in",
+      eventType: "clock_out",
       notes: "on site \u{1F44D}",
     });
     expect(res.status).toBe(201);
@@ -192,11 +220,12 @@ describe("time-record integrity and kiosk (TIM-002, TIM-003, TIM-010)", () => {
     identifier: string,
     pin: string,
     ip: string,
+    eventType = "clock_in",
   ) =>
     target.request("/v1/time/kiosk/clock", {
       method: "POST",
       headers: { ...as(person, true), "X-Forwarded-For": ip },
-      body: JSON.stringify({ identifier, pin, eventType: "clock_in" }),
+      body: JSON.stringify({ identifier, pin, eventType }),
     });
 
   it("requires the time.kiosk permission", async () => {
@@ -462,12 +491,14 @@ describe("time-record integrity and kiosk (TIM-002, TIM-003, TIM-010)", () => {
       WHERE id = ${org.peer.employeeId}
     `;
 
+    // The peer is clocked in since the concurrent clock-ins above.
     const first = await kioskClock(
       app,
       org.admin,
       org.peer.email,
       "4321",
       "10.0.3.1",
+      "clock_out",
     );
     expect(first.status).toBe(200);
 

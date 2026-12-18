@@ -23,19 +23,24 @@ export interface PeriodTimesheetSummary {
 
 /**
  * Aggregates folded sessions and matches them against daily schedule rules.
+ * A day is an anomaly when one of its sessions has no clock-out, or when
+ * `openSessionCarriedOver` says a session opened earlier is still open.
  */
 export function calculateDailyTimesheet(
   date: string,
   sessions: WorkSession[],
   scheduleRule?: ScheduleRule,
+  options: { openSessionCarriedOver?: boolean } = {},
 ): DayTimesheetSummary {
   const dayOfWeek = isoDayOfWeek(date);
   let totalWorkedMinutes = 0;
   let totalBreakMinutes = 0;
-  let hasAnomaly = false;
+  // A session still open from an earlier day leaves this day unresolved.
+  let hasAnomaly = options.openSessionCarriedOver === true;
 
   for (const s of sessions) {
-    if (s.isOpen) {
+    // Open, or closed only by a later clock-in: the clock-out is missing.
+    if (s.isOpen || !s.clockOut) {
       hasAnomaly = true;
     }
     totalWorkedMinutes += s.netWorkedDurationMinutes;

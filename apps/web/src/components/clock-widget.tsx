@@ -36,6 +36,7 @@ function dialArc(iso: string, now: number): { from: number; span: number } {
 export interface DaySession {
   clockIn: string;
   clockOut?: string | undefined;
+  isOpen?: boolean | undefined;
 }
 
 /** Today's sessions as faint arcs, limited to the twelve hours on the dial. */
@@ -45,6 +46,8 @@ function dialStretches(
 ): { from: number; span: number }[] {
   return sessions.flatMap((session) => {
     const start = Math.max(Date.parse(session.clockIn), now - DIAL_MS);
+    // A session closed without a clock-out (an anomaly) has no known end.
+    if (!session.clockOut && session.isOpen === false) return [];
     const end = session.clockOut ? Date.parse(session.clockOut) : now;
     if (!(end > start)) return [];
     return [
@@ -268,6 +271,11 @@ export function ClockWidget({
           )}
         </div>
         {actions}
+        {error === "conflict" && (
+          <p role="alert" className="text-xs text-foreground">
+            {t("clockConflict")}
+          </p>
+        )}
         <OfflineClockNotice />
       </div>
     </div>

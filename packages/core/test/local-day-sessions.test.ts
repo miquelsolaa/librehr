@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { splitSessionsByLocalDay } from "../src/time/local-day-sessions.js";
+import {
+  daysAfterOpenSession,
+  splitSessionsByLocalDay,
+} from "../src/time/local-day-sessions.js";
 import type { WorkSession } from "../src/time/fold-sessions.js";
 
 const session: WorkSession = {
@@ -56,7 +59,7 @@ describe("local calendar day sessions", () => {
       ).get("2026-03-29")?.[0]?.grossDurationMinutes,
     ).toBe(1380);
   });
-  it("marks an open session crossing the period as an anomaly", () => {
+  it("keeps an open session on its clock-in day only, without a fabricated start later", () => {
     const open: WorkSession = {
       clockIn: "2026-11-02T22:00:00Z",
       isOpen: true,
@@ -65,13 +68,22 @@ describe("local calendar day sessions", () => {
       totalBreakMinutes: 0,
       netWorkedDurationMinutes: 0,
     };
-    expect(
-      splitSessionsByLocalDay(
+    const days = splitSessionsByLocalDay(
+      [open],
+      "2026-11-02",
+      "2026-11-03",
+      "Europe/Madrid",
+    );
+    expect(days.get("2026-11-02")?.[0]?.isOpen).toBe(true);
+    expect(days.get("2026-11-03")).toEqual([]);
+    // The later day is still flagged, through daysAfterOpenSession.
+    expect([
+      ...daysAfterOpenSession(
         [open],
         "2026-11-03",
         "2026-11-03",
         "Europe/Madrid",
-      ).get("2026-11-03")?.[0]?.isOpen,
-    ).toBe(true);
+      ),
+    ]).toEqual(["2026-11-03"]);
   });
 });

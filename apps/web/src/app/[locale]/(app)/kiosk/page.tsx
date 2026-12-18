@@ -2,18 +2,13 @@
 
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
-import {
-  Coffee,
-  LogOut,
-  LogIn,
-  Delete,
-  CheckCircle2,
-  AlertCircle,
-  Tablet,
-} from "lucide-react";
+import { Delete, AlertCircle, Tablet } from "lucide-react";
 import { getApiClient } from "@/lib/api-client";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { clockTransitionMessage } from "@/lib/clock-labels";
 import type { KioskClockResponse } from "@librehr/contracts";
+import { KioskActions } from "./kiosk-actions";
+import { KioskSuccess } from "./kiosk-success";
 
 export default function KioskModePage() {
   const t = useTranslations("timeTracking");
@@ -127,8 +122,10 @@ export default function KioskModePage() {
       });
 
       setSuccessEvent(res);
-    } catch {
-      setError(t("kioskPinPrompt"));
+    } catch (err) {
+      // A refused action (e.g. clock-in while on a break) says what to do.
+      const refusal = clockTransitionMessage(err);
+      setError(t(refusal ?? "kioskPinPrompt"));
     } finally {
       setLoading(false);
     }
@@ -156,27 +153,7 @@ export default function KioskModePage() {
       {/* Main Terminal Card */}
       <div className="w-full max-w-lg rounded-2xl border bg-surface p-6 shadow-xl sm:p-8">
         {successEvent ? (
-          /* Success Screen with Auto-reset Countdown */
-          <div className="flex flex-col items-center justify-center py-8 text-center animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10 text-success">
-              <CheckCircle2 className="h-10 w-10" />
-            </div>
-            <h2 className="mt-4 text-2xl font-semibold tracking-tight text-foreground">
-              {t("kioskClockSuccess", { name: successEvent.employeeName })}
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {formatDateTime(successEvent.occurredAt, locale, {
-                dateStyle: undefined,
-                timeStyle: undefined,
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-              })}
-            </p>
-            <div className="mt-6 rounded-lg bg-surface px-4 py-2 text-xs font-medium text-muted-foreground">
-              {t("kioskResetting", { seconds: countdown })}
-            </div>
-          </div>
+          <KioskSuccess event={successEvent} countdown={countdown} />
         ) : (
           /* Clock-in Terminal Input & Keypad */
           <div className="space-y-6">
@@ -269,36 +246,10 @@ export default function KioskModePage() {
               </button>
             </div>
 
-            {/* Action Clock Buttons */}
-            <div className="grid grid-cols-3 gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => handleKioskClock("clock_in")}
-                disabled={loading || !identifier || pin.length < 4}
-                className="flex h-14 flex-col items-center justify-center rounded-xl bg-success text-background font-semibold shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-40"
-              >
-                <LogIn className="h-5 w-5 mb-0.5" aria-hidden="true" />
-                <span className="text-xs">{t("kioskActionIn")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleKioskClock("break_start")}
-                disabled={loading || !identifier || pin.length < 4}
-                className="flex h-14 flex-col items-center justify-center rounded-xl bg-warning text-background font-semibold shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-40"
-              >
-                <Coffee className="h-5 w-5 mb-0.5" aria-hidden="true" />
-                <span className="text-xs">{t("kioskActionBreak")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleKioskClock("clock_out")}
-                disabled={loading || !identifier || pin.length < 4}
-                className="flex h-14 flex-col items-center justify-center rounded-xl bg-danger text-background font-semibold shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-40"
-              >
-                <LogOut className="h-5 w-5 mb-0.5" aria-hidden="true" />
-                <span className="text-xs">{t("kioskActionOut")}</span>
-              </button>
-            </div>
+            <KioskActions
+              disabled={loading || !identifier || pin.length < 4}
+              onAction={(eventType) => void handleKioskClock(eventType)}
+            />
           </div>
         )}
       </div>
