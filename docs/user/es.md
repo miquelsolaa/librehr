@@ -15,7 +15,9 @@ Si tu cuenta permite confirmar la contraseña actual, abre el **Menú de la cuen
 1. Abre **Jornada** y selecciona **Fichar Entrada** al empezar a trabajar.
 2. Selecciona **Iniciar Pausa** al hacer una pausa y **Reanudar Jornada** al volver.
 3. Selecciona **Fichar Salida** al terminar. Comprueba el estado después de cada acción. Si aparece un error, comprueba el estado antes de repetir la acción.
-4. Revisa los registros de cada día. Para corregir un fichaje olvidado o incorrecto, abre la página de correcciones desde **Jornada**, indica la hora propuesta y explica el cambio. La solicitud queda pendiente de aprobación.
+4. Revisa los registros de cada día. Los días sin fichaje de salida aparecen marcados. Para corregir un fichaje, abre la página de correcciones desde **Jornada**, elige el fichaje erróneo en **Fichaje que se corrige** (o déjalo en añadir un fichaje que falta), indica la hora propuesta y explica el cambio. La solicitud queda pendiente de aprobación; una vez aprobada, la nueva hora sustituye a la original en tus totales y la original se conserva en el registro.
+
+LibreHR solo acepta un fichaje coherente con tu estado actual: no puedes fichar la entrada dos veces ni fichar la entrada durante una pausa. En un quiosco compartido, usa **Fin pausa** al volver al trabajo; la pantalla de confirmación muestra lo que se ha registrado y tu nuevo estado.
 
 Si LibreHR no está disponible, puedes volver a abrir la aplicación instalada o visitar Inicio o Tiempo con el mismo navegador y fichar sin conexión. Abre LibreHR con conexión primero para que el navegador pueda preparar la pantalla y comprobar el estado del fichaje. El estado está disponible sin conexión durante las 24 horas posteriores a la última comprobación correcta. Los fichajes guardados se quedan en este dispositivo hasta que vuelvas a Tiempo con conexión y con la misma cuenta.
 

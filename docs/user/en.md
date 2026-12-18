@@ -15,7 +15,9 @@ If your account can confirm its current password, open the **Account menu** and 
 1. Open **Time tracking** and select **Clock In** when you start work.
 2. Select **Start Break** when you stop for a break and **End Break** when you resume work.
 3. Select **Clock Out** when you finish. Check the displayed status after each action. If the screen reports an error, check the status before repeating the action.
-4. Review the daily entries in your timesheet. To fix a missed or incorrect punch, open the corrections page from **Time tracking**, enter the proposed time and explain the change. The request awaits approval.
+4. Review the daily entries in your timesheet. Days with a missing clock-out are marked. To fix a punch, open the corrections page from **Time tracking**, choose the punch that is wrong under **Punch to correct** (or leave it on adding a missing punch), enter the proposed time and explain the change. The request awaits approval; once approved, the new time replaces the original in your totals and the original stays on record.
+
+LibreHR only accepts a punch that fits your current status: you cannot clock in twice, or clock in while on a break. At a shared kiosk, use **End break** when you resume work; the confirmation screen shows what was recorded and your new status.
 
 If LibreHR is unavailable, you can reopen the installed app or revisit Home or Time in the same browser and record punches offline. Open LibreHR online first so the browser can prepare the offline screen and check your clock status. That status is available offline for 24 hours after the last successful online check. Saved punches stay on this device until you return to Time online with the same account.
 

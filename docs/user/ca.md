@@ -15,7 +15,9 @@ Si el compte permet confirmar la contrasenya actual, obre el **Menú del compte*
 1. Obre **Jornada** i selecciona **Fitxar Entrada** quan comencis a treballar.
 2. Selecciona **Iniciar Pausa** quan facis una pausa i **Reanudar Jornada** quan tornis a treballar.
 3. Selecciona **Fitxar Sortida** quan acabis. Comprova l'estat després de cada acció. Si apareix un error, comprova l'estat abans de repetir l'acció.
-4. Revisa els registres de cada dia. Per corregir un fitxatge oblidat o incorrecte, obre la pàgina de correccions des de **Jornada**, indica l'hora proposada i explica el canvi. La sol·licitud queda pendent d'aprovació.
+4. Revisa els registres de cada dia. Els dies sense fitxatge de sortida apareixen marcats. Per corregir un fitxatge, obre la pàgina de correccions des de **Jornada**, tria el fitxatge erroni a **Fitxatge que es corregeix** (o deixa-ho en afegir un fitxatge que falta), indica l'hora proposada i explica el canvi. La sol·licitud queda pendent d'aprovació; un cop aprovada, la nova hora substitueix l'original als teus totals i l'original es conserva al registre.
+
+LibreHR només accepta un fitxatge coherent amb el teu estat actual: no pots fitxar l'entrada dues vegades ni fitxar l'entrada durant una pausa. En un quiosc compartit, fes servir **Fi pausa** quan tornis a la feina; la pantalla de confirmació mostra què s'ha registrat i el teu nou estat.
 
 Si LibreHR no està disponible, pots tornar a obrir l'aplicació instal·lada o visitar Inici o Temps amb el mateix navegador i fitxar sense connexió. Obre LibreHR amb connexió primer perquè el navegador pugui preparar la pantalla i comprovar l'estat del fitxatge. L'estat està disponible sense connexió durant les 24 hores posteriors a l'última comprovació correcta. Els fitxatges desats es queden en aquest dispositiu fins que tornis a Temps amb connexió i amb el mateix compte.
 
