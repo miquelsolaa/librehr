@@ -48,7 +48,7 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
         });
       }
 
-      // A reversal takes effect today in the employee's location zone.
+      // "Started" is judged on today in the employee's location zone.
       const owner = isSelf
         ? currentEmp
         : await employeeRepo.findById(tx, req.employeeId);
@@ -76,7 +76,7 @@ export function registerLeaveCancelRoute(router: Hono, deps: LeaveRouteDeps) {
       // The repository locks the row and re-reads its status, so a
       // concurrent cancel or decision is seen here. Anything unexpected
       // (database, audit) propagates to the 500 handler, which hides it.
-      const outcome = await leaveRepo.cancelLeaveRequest(tx, requestId, today);
+      const outcome = await leaveRepo.cancelLeaveRequest(tx, requestId);
       if (!outcome.ok) {
         if (outcome.reason === "NOT_FOUND") {
           throw new AppError({
