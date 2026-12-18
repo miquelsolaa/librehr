@@ -83,6 +83,16 @@ Give a second admin two-factor authentication first. The rule applies to
 the stored setting even when enforcement is inactive on the instance, so it
 cannot lock members out once the licence comes back.
 
+## Require 2FA and SSO
+
+"Require 2FA for all members" (Settings -> Security, AUTH-003) is separate
+from "Require SSO" and applies to SSO sign-ins too: a member with TOTP enters
+the code after the identity provider, and a member without it reaches only
+2FA setup and sign-out until they set it up. If your identity provider already
+enforces multi-factor authentication and you do not want a second factor in
+LibreHR as well, leave "Require 2FA" off. Break-glass admins have 2FA by
+definition, so the two settings never conflict for them.
+
 ## Operator recovery
 
 When no break-glass admin can sign in, in this order:

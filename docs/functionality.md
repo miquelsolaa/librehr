@@ -115,7 +115,13 @@ the README use fictional data and do not demonstrate a live integration.
   change reporting periods where enforcement is off. Enforcement controls are managed separately.
 
 - **Security** (`/settings/security`): Organization security settings, two-factor controls and what
-  leads of departments, projects and areas see of their members (ORG-007).
+  leads of departments, projects and areas see of their members (ORG-007). "Require 2FA for all
+  members" (AUTH-003) is enforced by the API: a member without TOTP, auditors included, gets `403
+TWO_FACTOR_ENROLMENT_REQUIRED` everywhere except `GET /v1/me`, `/v1/auth/*` (2FA setup, sign-out,
+  sessions) and the public sign-in routes, and the web app shows only this page, with a notice, until
+  2FA is on. Their personal access tokens are refused and they cannot create new ones. Kiosk device
+  accounts are exempt. Only an admin who has 2FA can switch the setting on
+  (`409 TWO_FACTOR_REQUIRED_TO_ENFORCE`).
 
 - **Inspector access** (`/settings/auditors`): Admins invite auditors (read-only inspectors) with
   the last day of access (organization time zone), extend or revoke their access, cancel pending

@@ -16,6 +16,23 @@ establish whether older entries were altered before the upgrade; the chain also 
 independent external anchor. Authorized retention keeps hash-only links. Verification and
 its limitations are described in [COMPLIANCE.md](../../COMPLIANCE.md).
 
+## "Require 2FA" is now enforced
+
+The organization setting "Require 2FA for all members" (Settings -> Security)
+used to be stored without effect. From this release the API enforces it, with
+no migration. In an organization that has it on, every member without
+two-factor authentication, auditors included, can only set it up or sign out
+after the upgrade: every other route answers `403` with code
+`TWO_FACTOR_ENROLMENT_REQUIRED` and the web app opens the security page with
+a notice. Their personal access tokens are refused until they set it up
+(which then revokes them). Kiosk device accounts are not affected.
+
+Before upgrading, check whether any organization has the setting on and warn
+its members, or switch it off until they are ready. An admin who has 2FA can
+switch it off at any time; an admin without it sets it up first, like everyone
+else. Only an admin who has 2FA can switch it on (`409
+TWO_FACTOR_REQUIRED_TO_ENFORCE`).
+
 ## Personal access tokens reach fewer routes
 
 Token scopes are now an allow-list ([api-tokens.md](api-tokens.md)). Existing
