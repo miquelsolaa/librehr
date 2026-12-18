@@ -44,3 +44,21 @@ export class InvalidClockTransitionError extends AppError {
     });
   }
 }
+
+/**
+ * A correction whose proposed time is later than the server clock plus the
+ * clock tolerance (TIM-003). Refused when submitted and again when approved:
+ * a future punch would stay the employee's latest event, and so decide
+ * their clock status, until that time comes. Nothing is stored.
+ */
+export class TimeCorrectionInFutureError extends AppError {
+  constructor() {
+    super({
+      status: 422,
+      title: "Correction in the future",
+      code: "CORRECTION_IN_FUTURE",
+      detail:
+        "proposedOccurredAt is in the future. A correction can only record a time that has already passed.",
+    });
+  }
+}

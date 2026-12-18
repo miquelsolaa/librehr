@@ -8,6 +8,7 @@ import type { CreateTimeCorrection, DayTimeEvent } from "@librehr/contracts";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
 import { CLOCK_ACTION_LABEL } from "@/lib/clock-labels";
+import { problemOf } from "@/lib/problem";
 import { useDayEvents } from "./use-day-events";
 
 type ProposedType = DayTimeEvent["eventType"];
@@ -88,8 +89,15 @@ export function CorrectionForm({
       setReason("");
       setTarget("");
       await onSubmitted();
-    } catch {
-      setError(t("correctionFailed"));
+    } catch (err) {
+      // TIM-003: a correction can only record a time that has passed.
+      setError(
+        t(
+          problemOf(err)?.code === "CORRECTION_IN_FUTURE"
+            ? "correctionInFuture"
+            : "correctionFailed",
+        ),
+      );
     } finally {
       setSubmitting(false);
     }

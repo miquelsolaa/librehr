@@ -15,7 +15,7 @@ import { DepartmentRepository } from "@librehr/db";
 import { businessZoneResolver } from "../lib/business-date.js";
 import { loadHeadcountSnapshots } from "../lib/headcount-source.js";
 import { buildPeriodTimesheets } from "@librehr/time-export";
-import { daysOff, loadReportPeriod } from "../lib/report-period.js";
+import { loadReportPeriod } from "../lib/report-period.js";
 import { parseQuery } from "../lib/validate.js";
 
 /** Employees whose timesheets are loaded together. */
@@ -73,7 +73,8 @@ export function createSummaryHandler(sql: Sql, options: ReportSummaryOptions) {
             if (!timesheet) throw new Error("Missing period timesheet");
             balances.push(
               timesheet.ok
-                ? periodOvertime(timesheet.days, daysOff(employee))
+                ? // Expected hours already net of holidays and leave.
+                  periodOvertime(timesheet.days)
                 : null,
             );
           }

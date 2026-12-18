@@ -83,15 +83,31 @@ export const WorkSessionSchema = z.object({
 });
 export type WorkSession = z.infer<typeof WorkSessionSchema>;
 
+/**
+ * Why a timesheet day needs review (TIM-003, TIM-004, TIM-005):
+ * `missing_clock_out` (a session has no clock-out), `unmatched_clock_out`
+ * (a clock-out closed no session) and `insufficient_rest` (work started less
+ * than the schedule's minimum daily rest after the previous workday ended).
+ */
+export const TimesheetAnomalySchema = z.enum([
+  "missing_clock_out",
+  "unmatched_clock_out",
+  "insufficient_rest",
+]);
+export type TimesheetAnomaly = z.infer<typeof TimesheetAnomalySchema>;
+
 export const DayTimesheetSummarySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   dayOfWeek: z.number().int().min(1).max(7),
   sessions: z.array(WorkSessionSchema),
   totalWorkedMinutes: z.number(),
   totalBreakMinutes: z.number(),
+  /** The schedule's hours less holidays and approved leave (half days half). */
   expectedHours: z.number(),
   overtimeMinutes: z.number(),
   hasAnomaly: z.boolean(),
+  /** The reasons behind `hasAnomaly`, each kind once. */
+  anomalies: z.array(TimesheetAnomalySchema).optional(),
 });
 export type DayTimesheetSummary = z.infer<typeof DayTimesheetSummarySchema>;
 

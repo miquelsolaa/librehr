@@ -97,15 +97,16 @@ export interface GestoriaRowInput {
     isPaid: boolean;
     days: number;
   }[];
-  /** The month's timesheet; null without a configured schedule. */
+  /**
+   * The month's timesheet, its expected hours already net of holidays and
+   * approved leave (TIM-004); null without a configured schedule.
+   */
   timesheetDays:
     | readonly Pick<
         DayTimesheetSummary,
         "date" | "totalWorkedMinutes" | "expectedHours"
       >[]
     | null;
-  /** Share of each day not owed (holidays, absences). */
-  daysOff: ReadonlyMap<string, number>;
 }
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -138,9 +139,7 @@ export function buildGestoriaRow(input: GestoriaRowInput): GestoriaRow {
   const employedDays = datesInRange(input.startDate, input.endDate).filter(
     (date) => isEmployedOn(input.employmentPeriods, date),
   ).length;
-  const time = input.timesheetDays
-    ? periodOvertime(input.timesheetDays, input.daysOff)
-    : null;
+  const time = input.timesheetDays ? periodOvertime(input.timesheetDays) : null;
   return {
     period: input.period,
     nationalId: input.nationalId,

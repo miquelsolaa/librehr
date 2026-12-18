@@ -32,6 +32,8 @@ export interface ScheduleSpanRow {
   effectiveFrom: string | null;
   effectiveTo: string | null;
   rules: { dayOfWeek: number; expectedHours: number }[];
+  /** TIM-005 rest required before a workday under this schedule. */
+  minimumDailyRestHours: number;
 }
 
 /** Outcome of {@link ScheduleRepository.createAssignment}. */
@@ -218,6 +220,7 @@ export class ScheduleRepository {
         isDefault: boolean;
         effectiveFrom: string | null;
         effectiveTo: string | null;
+        minimumDailyRestHours: number;
         dayOfWeek: number | null;
         expectedHours: number | null;
       }[]
@@ -241,9 +244,12 @@ export class ScheduleRepository {
       SELECT s.employee_id AS "employeeId", s.schedule_id AS "scheduleId", s.is_default AS "isDefault",
              s.effective_from::text AS "effectiveFrom",
              s.effective_to::text AS "effectiveTo",
+             sch.minimum_daily_rest_hours::float AS "minimumDailyRestHours",
              r.day_of_week AS "dayOfWeek",
              r.expected_hours::float AS "expectedHours"
       FROM spans s
+      JOIN schedules sch
+        ON sch.id = s.schedule_id AND sch.organization_id = ${orgId}
       LEFT JOIN schedule_rules r
         ON r.schedule_id = s.schedule_id AND r.organization_id = ${orgId}
       ORDER BY s.is_default, s.effective_from, r.day_of_week
@@ -265,6 +271,7 @@ export class ScheduleRepository {
           effectiveFrom: row.effectiveFrom,
           effectiveTo: row.effectiveTo,
           rules: [],
+          minimumDailyRestHours: row.minimumDailyRestHours,
         };
         spans.set(key, span);
       }

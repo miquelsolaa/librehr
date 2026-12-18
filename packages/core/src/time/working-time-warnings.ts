@@ -131,6 +131,77 @@ function minutesBetween(from: Temporal.Instant, to: Temporal.Instant): number {
   return Math.round((to.epochMilliseconds - from.epochMilliseconds) / 60_000);
 }
 
+export type MinimumRestWarning = Extract<
+  WorkingTimeWarning,
+  { kind: "minimum_rest" }
+>;
+
+/**
+ * One stretch of work in real time: a rostered shift resolved with
+ * {@link rosteredShiftInterval}, or a clocked workday (TIM-004).
+ */
+export interface WorkedInterval {
+  /** Business date the work starts on, YYYY-MM-DD. */
+  date: string;
+  start: Temporal.Instant;
+  end: Temporal.Instant;
+  /** Rest required before this interval; falls back to the default. */
+  minimumRestHours?: number | undefined;
+}
+
+/** The TIM-005 rest rule between two consecutive intervals, else null. */
+function restWarning(
+  previous: WorkedInterval,
+  current: WorkedInterval,
+  defaultRestHours: number,
+): MinimumRestWarning | null {
+  const required = Math.round(
+    (current.minimumRestHours ?? defaultRestHours) * 60,
+  );
+  const rest = Math.max(0, minutesBetween(previous.end, current.start));
+  if (rest >= required) return null;
+  return {
+    kind: "minimum_rest",
+    date: current.date,
+    previousDate: previous.date,
+    restMinutes: rest,
+    requiredMinutes: required,
+  };
+}
+
+/**
+ * TIM-005 minimum rest (ET art. 34.3) over worked intervals in real time:
+ * a warning for each interval that starts less than its required rest after
+ * the end of the one before it (by start). The same rule as the roster
+ * warnings of {@link findWorkingTimeWarnings}, for clocked work.
+ *
+ * @example
+ * findMinimumRestWarnings(
+ *   [
+ *     { date: "2026-11-02", start: Temporal.Instant.from("2026-11-02T13:00:00Z"), end: Temporal.Instant.from("2026-11-02T21:00:00Z") },
+ *     { date: "2026-11-03", start: Temporal.Instant.from("2026-11-03T05:00:00Z"), end: Temporal.Instant.from("2026-11-03T13:00:00Z") },
+ *   ],
+ *   12,
+ * ); // => [{ kind: "minimum_rest", date: "2026-11-03", previousDate: "2026-11-02", restMinutes: 480, requiredMinutes: 720 }]
+ */
+export function findMinimumRestWarnings(
+  intervals: readonly WorkedInterval[],
+  defaultRestHours: number,
+): MinimumRestWarning[] {
+  const sorted = [...intervals].sort((a, b) =>
+    Temporal.Instant.compare(a.start, b.start),
+  );
+  const warnings: MinimumRestWarning[] = [];
+  sorted.forEach((current, index) => {
+    const previous = sorted[index - 1];
+    const warning = previous
+      ? restWarning(previous, current, defaultRestHours)
+      : null;
+    if (warning) warnings.push(warning);
+  });
+  return warnings;
+}
+
 function isoWeekMonday(date: string): string {
   const day = Temporal.PlainDate.from(date);
   return day.subtract({ days: day.dayOfWeek - 1 }).toString();
@@ -229,21 +300,18 @@ export function findWorkingTimeWarnings(
 
   resolved.forEach((current, index) => {
     const previous = resolved[index - 1];
-    if (previous) {
-      const required = Math.round(
-        (current.shift.minimumRestHours ?? limits.minimumDailyRestHours) * 60,
-      );
-      const rest = Math.max(0, minutesBetween(previous.end, current.start));
-      if (rest < required) {
-        warnings.push({
-          kind: "minimum_rest",
-          date: current.shift.date,
-          previousDate: previous.shift.date,
-          restMinutes: rest,
-          requiredMinutes: required,
-        });
-      }
-    }
+    const rest = previous
+      ? restWarning(
+          { date: previous.shift.date, ...previous },
+          {
+            date: current.shift.date,
+            ...current,
+            minimumRestHours: current.shift.minimumRestHours,
+          },
+          limits.minimumDailyRestHours,
+        )
+      : null;
+    if (rest) warnings.push(rest);
     const worked = Math.max(
       0,
       minutesBetween(current.start, current.end) - current.shift.breakMinutes,

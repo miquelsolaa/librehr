@@ -14,6 +14,10 @@ export type Item =
 export const isInsufficientBalance = (error: unknown) =>
   problemOf(error)?.code === "INSUFFICIENT_BALANCE";
 
+/** TIM-003: the correction's time is in the future; reject it instead. */
+export const isCorrectionInFuture = (error: unknown) =>
+  problemOf(error)?.code === "CORRECTION_IN_FUTURE";
+
 /**
  * LEA-004: the days the approval would leave the balance short, when the API
  * says so. The approver may then confirm the approval anyway.

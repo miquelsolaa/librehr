@@ -94,6 +94,7 @@ function snapshotTotals(summary: PeriodTimesheetSummary) {
       expectedHours: day.expectedHours,
       overtimeMinutes: day.overtimeMinutes,
       hasAnomaly: day.hasAnomaly,
+      anomalies: day.anomalies,
     })),
   };
 }

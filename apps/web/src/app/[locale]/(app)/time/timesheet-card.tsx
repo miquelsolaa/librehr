@@ -1,8 +1,24 @@
 // The month's timesheet table for the time page.
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import type { PeriodTimesheetResponse } from "@librehr/contracts";
+import type {
+  DayTimesheetSummary,
+  PeriodTimesheetResponse,
+  TimesheetAnomaly,
+} from "@librehr/contracts";
 import { formatCalendarDate } from "@/lib/format";
+
+const ANOMALY_LABEL_KEYS = {
+  missing_clock_out: "anomalyMissingClockOut",
+  unmatched_clock_out: "anomalyUnmatchedClockOut",
+  insufficient_rest: "anomalyInsufficientRest",
+} as const satisfies Record<TimesheetAnomaly, string>;
+
+/** The day's anomaly kinds; without the optional list, a flagged day reads as a missing clock-out. */
+function anomaliesOf(day: DayTimesheetSummary): TimesheetAnomaly[] {
+  if (day.anomalies) return day.anomalies;
+  return day.hasAnomaly ? ["missing_clock_out"] : [];
+}
 
 export function TimesheetCard({
   timesheet,
@@ -51,12 +67,15 @@ export function TimesheetCard({
                 <tr key={d.date} className="hover:bg-surface">
                   <td className="py-3 font-medium text-foreground">
                     {formatCalendarDate(d.date, locale)}
-                    {/* TIM-003: a punch without its clock-out stays visible. */}
-                    {d.hasAnomaly && (
-                      <span className="ml-2 rounded-sm bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground">
-                        {t("anomalyMissingClockOut")}
+                    {/* TIM-003/TIM-005: punches to review and short rest. */}
+                    {anomaliesOf(d).map((kind) => (
+                      <span
+                        key={kind}
+                        className="ml-2 rounded-sm bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-foreground"
+                      >
+                        {t(ANOMALY_LABEL_KEYS[kind])}
                       </span>
-                    )}
+                    ))}
                   </td>
                   <td className="py-3 text-muted-foreground">
                     {formatMinutes(d.totalWorkedMinutes)}

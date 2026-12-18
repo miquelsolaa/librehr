@@ -34,7 +34,9 @@ Values go in steps of 0.25 h and the daily maximum may not exceed the weekly one
 - `maximum_weekly_hours` (every ISO week): worked time of the shifts starting in one Monday-to-Sunday week above the weekly maximum.
 - `maximum_annual_hours` (annual average): worked time of the shifts starting in one calendar year above the weekly maximum × days in the year / 7 (2085.7 h for 40 h in a 365-day year), dated 1 January. ET art. 34.1 lets a 40-hour week be an annual average, so a long week alone is not flagged. This is an upper bound: holidays and vacation are not deducted, and a part-year contract is checked against the whole year, so compare it with the annual hours of your collective agreement.
 
-Only the days the change touched are reported, together with the shifts around them (the whole calendar year with the annual average). Clock records are not checked against these limits yet.
+Only the days the change touched are reported, together with the shifts around them (the whole calendar year with the annual average).
+
+Clock records are checked against the minimum rest only. The timesheet (time page, month close and the TIM-006 export) flags a day as `insufficient_rest` when its first clock-in comes less than the schedule's minimum daily rest after the last clock-out of the previous workday, using the same rule and time zone as the roster warnings. Sessions are grouped into workdays by the local date of their clock-in, so a split shift is one workday and a night shift belongs to the day it starts. A workday with no clock-out is not checked, since it is already flagged as a missing clock-out. Clocked hours are not checked against the daily or weekly maximum.
 
 Coverage and schedule changes are recorded in the audit log. Authorization is enforced by the API. Working-time exports use each employee location’s time zone, falling back to the organization time zone, and read the adjacent day on either side of the requested period. Longer shifts crossing a period edge can be truncated at the edge of that window. Exports do not calculate payroll; see the [working-time export guide](time-exports.md) for limits.
 

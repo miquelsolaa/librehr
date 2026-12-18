@@ -300,7 +300,7 @@ describe("webhook deliveries are queued with each event (ADM-006)", () => {
           new TimeCorrectionRepository().create(tx, {
             employeeId: ctx.a.report.employeeId,
             proposedEventType: "clock_in",
-            proposedOccurredAt: new Date("2030-03-04T08:00:00Z"),
+            proposedOccurredAt: new Date("2026-03-04T08:00:00Z"),
             reason: "Forgot to clock in",
           }),
       );
@@ -311,7 +311,7 @@ describe("webhook deliveries are queued with each event (ADM-006)", () => {
       );
       expect(res.status).toBe(200);
       const payload = await clocked("manual", ctx.a.report.employeeId);
-      expect(payload["occurredAt"]).toBe("2030-03-04T08:00:00.000Z");
+      expect(payload["occurredAt"]).toBe("2026-03-04T08:00:00.000Z");
     });
   });
 

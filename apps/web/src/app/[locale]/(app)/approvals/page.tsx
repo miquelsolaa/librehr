@@ -22,6 +22,7 @@ import {
   actionId,
   CONTENT_ID,
   isGone,
+  isCorrectionInFuture,
   isInsufficientBalance,
   isSelfApproval,
   shortfallOf,
@@ -151,7 +152,13 @@ export default function ApprovalsPage() {
       } else {
         // Shown in the dialog; a balance refusal leaves the request pending.
         setFailure(
-          t(isInsufficientBalance(e) ? "insufficientBalance" : "decideFailed"),
+          t(
+            isInsufficientBalance(e)
+              ? "insufficientBalance"
+              : isCorrectionInFuture(e)
+                ? "correctionInFuture"
+                : "decideFailed",
+          ),
         );
       }
     } finally {

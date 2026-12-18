@@ -63,9 +63,13 @@ the README use fictional data and do not demonstrate a live integration.
 - **Time** (`/time`): Clock controls and a month-by-month timesheet. A schedule must be configured
   for calculated totals. A closed month (TIM-004) shows its frozen totals and the time entries
   recorded after closing; administrators close ended months and reopen one employee's month with a
-  reason.
+  reason. Holidays of the employee's location and approved leave expect no hours (half on a half
+  day). Each day names what needs review: a missing clock-out, a clock-out without a clock-in, or
+  short rest before the day (TIM-005).
 
-- **Corrections** (`/time/corrections`): Time correction request interface.
+- **Corrections** (`/time/corrections`): Time correction request interface. A correction cannot
+  record a time in the future (beyond the clock tolerance); it is refused on submission and on
+  approval.
 
 - **Time export** (`/time/export`): Official working-time record (TIM-006) for a date range
   (default: current month) in a chosen document language (ca/es/en): preview on screen, or download
