@@ -32,7 +32,7 @@ import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
-  const { sql, shiftRepo, employeeRepo, workingTimeLimits } = deps;
+  const { sql, shiftRepo, employeeRepo } = deps;
   // 5. GET /shifts/assignments - Get shift roster
   router.get("/shifts/assignments", requireAuth, async (c) => {
     const user = c.get("user");
@@ -110,7 +110,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
         })),
       );
       // TIM-005: saved either way; the caller is told what breaks a limit.
-      return rosterWarnings(c, tx, data.assignments, workingTimeLimits);
+      return rosterWarnings(c, tx, data.assignments);
     });
     return c.json({
       success: true,
@@ -215,7 +215,7 @@ export function registerShiftRosterRoutes(router: Hono, deps: ShiftRouteDeps) {
       return {
         count: assignmentsToSave.length,
         daysGenerated: generatedDays.length,
-        ...(await rosterWarnings(c, tx, assignmentsToSave, workingTimeLimits)),
+        ...(await rosterWarnings(c, tx, assignmentsToSave)),
       };
     });
 

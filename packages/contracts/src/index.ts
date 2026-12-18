@@ -32,6 +32,7 @@ export * from "./org-chart.js";
 export * from "./webhooks.js";
 export * from "./shifts.js";
 export * from "./working-time-warnings.js";
+export * from "./working-time-policy.js";
 export * from "./edition.js";
 export * from "./approvals.js";
 export * from "../generated/client.js";

@@ -180,21 +180,18 @@ describe("roster working-time warnings", () => {
     ]);
   });
 
-  it("warns about maximum daily and weekly hours from the configuration", async () => {
-    const strict = createApp({
-      sql: await db.appSql(),
-      authPort: fixtureAuthPort([a.admin]),
-      timeTracking: {
-        workingTimeLimits: { maximumDailyHours: 7.5, maximumWeeklyHours: 20 },
-      },
+  it("warns about maximum daily and weekly hours from the organization's policy", async () => {
+    const saved = await send(a.admin, "PATCH", "settings/working-time", {
+      maximumDailyHours: 7.5,
+      maximumWeeklyHours: 20,
     });
+    expect(saved.status).toBe(200);
     const employeeId = a.admin.employeeId;
     const res = await assign(
       a.admin,
       ["2027-03-01", "2027-03-02", "2027-03-03"].map(
         (date) => [employeeId, date, "E"] as [string, string, string],
       ),
-      strict,
     );
     const { warnings } = (await res.json()) as WarningsBody;
     expect(warnings.map((w) => [w.kind, w.date])).toEqual([
@@ -207,6 +204,69 @@ describe("roster working-time warnings", () => {
       workedMinutes: 1440,
       limitMinutes: 1200,
     });
+    const reset = await send(a.admin, "PATCH", "settings/working-time", {
+      maximumDailyHours: 9,
+      maximumWeeklyHours: 40,
+    });
+    expect(reset.status).toBe(200);
+  });
+
+  it("averages weekly hours over the year when the policy says so", async () => {
+    const employeeId = a.auditor.employeeId;
+    const saved = await send(a.admin, "PATCH", "settings/working-time", {
+      maximumDailyHours: 8,
+      maximumWeeklyHours: 8,
+      weeklyHoursAveraging: "annual",
+    });
+    expect(saved.status).toBe(200);
+    // 8 h a week averaged over 2028 (366 days) is 418.3 h (25097 min). Sixty
+    // 8 h days from 3 January are already rostered (beyond any other test).
+    await db.sql`
+      INSERT INTO shift_assignments (organization_id, employee_id, date, shift_template_id)
+      SELECT ${a.orgId}, ${employeeId}, d::date, ${templates["E"]!}
+      FROM generate_series('2028-01-03'::date, '2028-03-02'::date, '1 day') d`;
+    const res = await assign(a.admin, [[employeeId, "2028-08-07", "E"]]);
+    expect(res.status).toBe(200);
+    // No weekly warning although each of those weeks has 56 h.
+    expect(((await res.json()) as WarningsBody).warnings).toEqual([
+      {
+        kind: "maximum_annual_hours",
+        employeeId,
+        date: "2028-01-01",
+        workedMinutes: 61 * 480,
+        limitMinutes: 25097,
+      },
+    ]);
+    // A change in another year is not concerned by 2028's total.
+    const other = await assign(a.admin, [[employeeId, "2029-08-06", "E"]]);
+    expect(((await other.json()) as WarningsBody).warnings).toEqual([]);
+    const reset = await send(a.admin, "PATCH", "settings/working-time", {
+      maximumDailyHours: 9,
+      maximumWeeklyHours: 40,
+      weeklyHoursAveraging: "iso_week",
+    });
+    expect(reset.status).toBe(200);
+  });
+
+  it("falls back to the policy's rest when no schedule applies", async () => {
+    const employeeId = a.auditor.employeeId;
+    const saved = await send(a.admin, "PATCH", "settings/working-time", {
+      minimumDailyRestHours: 7,
+    });
+    expect(saved.status).toBe(200);
+    // 22:00 to 06:00 is 8 h, enough for a 7 h policy.
+    const res = await assign(a.admin, [
+      [employeeId, "2027-09-06", "A"],
+      [employeeId, "2027-09-07", "M"],
+    ]);
+    expect(((await res.json()) as WarningsBody).warnings).toEqual([]);
+    await send(a.admin, "PATCH", "settings/working-time", {
+      minimumDailyRestHours: 12,
+    });
+    const strict = await assign(a.admin, [[employeeId, "2027-09-07", "M"]]);
+    expect(((await strict.json()) as WarningsBody).warnings).toEqual([
+      expect.objectContaining({ kind: "minimum_rest", requiredMinutes: 720 }),
+    ]);
   });
 
   it("reports warnings when a roster is generated", async () => {

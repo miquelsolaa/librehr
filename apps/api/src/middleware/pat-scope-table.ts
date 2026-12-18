@@ -184,6 +184,8 @@ const TABLE: readonly (readonly [string, string, PatRouteScope])[] = [
   ["GET", "/v1/invitations/:token", "none"],
   ["POST", "/v1/invitations/accept", "none"],
   ["GET PATCH", "/v1/settings/retention", "none"],
+  // TIM-005: changing the working-time policy needs an administrator session.
+  ["GET PATCH", "/v1/settings/working-time", "none"],
 ];
 
 /**

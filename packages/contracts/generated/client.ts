@@ -27,6 +27,7 @@ import type {
   SsoAuthorizeResponse,
 } from '../src/auth.js';
 import type { RetentionSettings, RetentionSettingsPatch } from '../src/retention.js';
+import type { WorkingTimePolicyPatch, WorkingTimePolicySettings } from '../src/working-time-policy.js';
 import type { EditionResponse } from '../src/edition.js';
 import type {
   OrganizationResponse,
@@ -1186,6 +1187,17 @@ export class LibreHrApiClient {
 
   async updateRetentionSettings(data: RetentionSettingsPatch): Promise<RetentionSettings> {
     return this.request('/v1/settings/retention', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getWorkingTimePolicySettings(): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time');
+  }
+
+  async updateWorkingTimePolicySettings(data: WorkingTimePolicyPatch): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time', {
       method: 'PATCH',
       body: JSON.stringify(data),
     });

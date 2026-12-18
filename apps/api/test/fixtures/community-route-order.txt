@@ -324,6 +324,12 @@ GET /v1/settings/retention
 PATCH /v1/settings/retention
 PATCH /v1/settings/retention
 PATCH /v1/settings/retention
+GET /v1/settings/working-time
+GET /v1/settings/working-time
+GET /v1/settings/working-time
+PATCH /v1/settings/working-time
+PATCH /v1/settings/working-time
+PATCH /v1/settings/working-time
 GET /v1/settings/security
 GET /v1/settings/security
 PATCH /v1/settings/security

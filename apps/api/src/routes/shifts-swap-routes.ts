@@ -33,7 +33,7 @@ import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
-  const { sql, shiftRepo, employeeRepo, auditRepo, workingTimeLimits } = deps;
+  const { sql, shiftRepo, employeeRepo, auditRepo } = deps;
   // 8. GET /shifts/swaps - List shift swap requests
   router.get("/shifts/swaps", requireAuth, async (c) => {
     const user = c.get("user");
@@ -176,7 +176,6 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
                   { employeeId, date: swap.targetDate },
                 ],
               ),
-              workingTimeLimits,
             )
           : { warnings: [], warningCount: 0 };
       return { ...decided, ...checked };
