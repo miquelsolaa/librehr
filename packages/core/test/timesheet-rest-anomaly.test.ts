@@ -10,7 +10,8 @@ import {
 import { findClockedRestWarnings } from "../src/time/clocked-rest.js";
 
 // TIM-005: the timesheet flags a workday that starts less than the minimum
-// daily rest (the schedule's, else the statutory 12 h) after the previous
+// daily rest (the schedule's, else the organization policy's, else the
+// statutory 12 h) after the previous
 // workday ended, measured in real time in the employee's zone. A clock-out
 // that closed no session is flagged on its day instead of vanishing.
 
@@ -41,7 +42,11 @@ const closed = (clockIn: string, clockOut: string): WorkSession => {
 const anomalies = (
   sessions: WorkSession[],
   schedules: ScheduleSpan[] = [span()],
-  extra: { unmatchedClockOuts?: string[]; timeZone?: string } = {},
+  extra: {
+    unmatchedClockOuts?: string[];
+    timeZone?: string;
+    defaultMinimumDailyRestHours?: number;
+  } = {},
 ) => {
   const result = buildLocalPeriodTimesheet({
     startDate: "2026-11-02",
@@ -50,6 +55,7 @@ const anomalies = (
     sessions,
     schedules,
     unmatchedClockOuts: extra.unmatchedClockOuts,
+    defaultMinimumDailyRestHours: extra.defaultMinimumDailyRestHours,
   });
   if (!result.ok) throw new Error("unconfigured");
   return Object.fromEntries(
@@ -99,6 +105,35 @@ describe("rest-period anomalies (TIM-005)", () => {
     expect(anomalies(sessions, [span(14)])["2026-11-03"]).toEqual([
       "insufficient_rest",
     ]);
+  });
+
+  it("falls back to the organization policy's rest, after the schedule's", () => {
+    const sessions = [
+      closed("2026-11-02T08:00:00Z", "2026-11-02T19:00:00Z"),
+      closed("2026-11-03T05:00:00Z", "2026-11-03T13:00:00Z"),
+    ];
+    // 10 h of rest: a 9 h policy accepts it when no schedule sets a rest...
+    const policy9 = { defaultMinimumDailyRestHours: 9 };
+    expect(anomalies(sessions, [span()], policy9)["2026-11-03"]).toEqual([]);
+    expect(
+      anomalies(sessions, [span()], { defaultMinimumDailyRestHours: 11 })[
+        "2026-11-03"
+      ],
+    ).toEqual(["insufficient_rest"]);
+    // ...but the schedule in force wins over the policy, as in the roster.
+    expect(anomalies(sessions, [span(12)], policy9)["2026-11-03"]).toEqual([
+      "insufficient_rest",
+    ]);
+    const explicit: ScheduleSpan = {
+      ...span(9),
+      isDefault: false,
+      effectiveFrom: "2026-11-01",
+    };
+    expect(
+      anomalies(sessions, [span(12), explicit], {
+        defaultMinimumDailyRestHours: 14,
+      })["2026-11-03"],
+    ).toEqual([]);
   });
 
   it("checks the first day against the day before the period", () => {

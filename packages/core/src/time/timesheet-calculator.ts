@@ -7,8 +7,9 @@ import type { ScheduleRule } from "./schedules.js";
  * - `missing_clock_out`: a session of the day, or one still open from an
  *   earlier day, has no clock-out.
  * - `unmatched_clock_out`: a clock-out on the day closed no session.
- * - `insufficient_rest`: work on the day started less than the schedule's
- *   minimum daily rest after the previous workday ended (ET art. 34.3).
+ * - `insufficient_rest`: work on the day started less than the minimum daily
+ *   rest (the schedule's, else the organization policy's) after the previous
+ *   workday ended (ET art. 34.3).
  */
 export type TimesheetAnomaly =
   "missing_clock_out" | "unmatched_clock_out" | "insufficient_rest";
