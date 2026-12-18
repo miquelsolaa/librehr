@@ -122,3 +122,40 @@ export type AuditLogEntry = z.infer<typeof AuditLogEntrySchema>;
 
 export const AuditLogListResponseSchema = z.array(AuditLogEntrySchema);
 export type AuditLogListResponse = z.infer<typeof AuditLogListResponseSchema>;
+
+/** Kinds of break the ADM-002 audit-chain verifier reports. */
+export const AuditChainProblemKindSchema = z.enum([
+  "broken_link",
+  "purged_row_present",
+  "missing_row",
+  "row_mismatch",
+  "unlinked_row",
+  "tail_rewound",
+]);
+
+/** Result of the newest daily audit-log chain verification run. */
+export const AuditChainVerificationSchema = z.object({
+  /** Calendar day the run was scheduled for. */
+  runDate: z.string().date(),
+  /** When the run recorded its result. */
+  verifiedAt: z.string().datetime(),
+  status: z.enum(["verified", "tampered"]),
+  linksChecked: z.number().int().min(0),
+  problemCount: z.number().int().min(0),
+  /** Problem counts per kind; never entry contents. */
+  problems: z.partialRecord(AuditChainProblemKindSchema, z.number().int()),
+});
+export type AuditChainVerification = z.infer<
+  typeof AuditChainVerificationSchema
+>;
+
+/**
+ * GET /v1/audit/chain-status (ADM-002): the newest verification of the
+ * organization's audit-log hash chain, or null before the first run.
+ */
+export const AuditChainStatusResponseSchema = z.object({
+  lastRun: AuditChainVerificationSchema.nullable(),
+});
+export type AuditChainStatusResponse = z.infer<
+  typeof AuditChainStatusResponseSchema
+>;

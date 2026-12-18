@@ -23,6 +23,15 @@ describe("security settings and audit authorization", () => {
         VALUES (${tenant.orgId}, ${tenant.admin.id}, 'fixture.security.review',
                 'employee', ${tenant.report.employeeId})`,
       );
+      const linksChecked = tenant === ctx.a ? 41 : 73;
+      await withTenant(
+        ctx.db.sql,
+        { organizationId: tenant.orgId },
+        (tx) => tx`
+        INSERT INTO audit_log (organization_id, action, resource_type, metadata)
+        VALUES (${tenant.orgId}, 'audit.chain_verified', 'audit_chain',
+                ${tx.json({ runDate: "2026-12-18", status: "verified", linksChecked, problemCount: 0, problems: {} })})`,
+      );
     }
     await ctx.db.sql`
       UPDATE organizations SET auditor_access_max_days = 37
@@ -116,6 +125,28 @@ describe("security settings and audit authorization", () => {
         label: "filtering by another tenant's employee",
         request: (c) => ({
           path: `/v1/audit?resourceId=${c.b.report.employeeId}`,
+        }),
+        expect: 200,
+      },
+    ],
+  });
+
+  describeEndpoint(get, {
+    method: "GET",
+    route: "/v1/audit/chain-status",
+    path: () => "/v1/audit/chain-status",
+    allow: ["admin", "auditor"],
+    deny: ["manager", "report", "peer"],
+    success: {
+      status: 200,
+      assert: (body) =>
+        expect(body).toMatchObject({ lastRun: { linksChecked: 41 } }),
+    },
+    crossTenant: [
+      {
+        label: "ignores another organization id",
+        request: (c) => ({
+          path: `/v1/audit/chain-status?organizationId=${c.b.orgId}`,
         }),
         expect: 200,
       },

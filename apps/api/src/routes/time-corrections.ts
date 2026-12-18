@@ -44,6 +44,7 @@ import {
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
 import { queueTimeClocked } from "../lib/webhook-outbox.js";
+import { logInspectorRead } from "../lib/inspector-access.js";
 export function createTimeCorrectionRoutes(
   sql: Sql,
   options: {
@@ -80,7 +81,19 @@ export function createTimeCorrectionRoutes(
         employeeId: filter.employeeId,
         status,
       });
-      return rows.filter((r) => inEmployeeFilter(filter, r.employeeId));
+      const visible = rows.filter((r) =>
+        inEmployeeFilter(filter, r.employeeId),
+      );
+      await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.time_corrections_access",
+        resourceType: "time_correction",
+        metadata: {
+          employeeId: requestedEmpId ?? null,
+          status: status ?? null,
+          count: visible.length,
+        },
+      });
+      return visible;
     });
 
     return c.json(items.map(toTimeCorrectionResponse));
@@ -284,9 +297,12 @@ export function createTimeCorrectionRoutes(
         action: `time.correction.${body.decision}`,
         resourceType: "time_correction",
         resourceId: correctionId,
+        // ADM-002: the reason is free text and may name people or health
+        // details; it stays on the correction. Ids and a flag only here.
         metadata: {
           decision: body.decision,
-          reason: body.reason ?? null,
+          employeeId: corr.employeeId,
+          hasReason: Boolean(body.reason?.trim()),
           createdEventId,
         },
       });

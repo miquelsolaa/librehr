@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
+  AuditChainVerificationSchema,
   createProblemDetails,
   encodeAuditCursor,
   ExportAuditLogQuerySchema,
@@ -9,6 +10,7 @@ import {
 import { csvCell, csvDocument } from "@librehr/core";
 import {
   withTenant,
+  AUDIT_CHAIN_VERIFIED_ACTION,
   AuditRepository,
   type AuditLogPageRow,
   type TenantTx,
@@ -21,6 +23,7 @@ import { createUserRateLimiter } from "../middleware/rate-limit.js";
 import { can } from "../policies/can.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { logInspectorRead } from "../lib/inspector-access.js";
 export interface AuditRouteOptions {
   rateLimitStore: RateLimitStore;
   trustProxy?: number | undefined;
@@ -112,7 +115,23 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
     const { cursor, ...filters } = parseQuery(c, ListAuditLogQuerySchema);
 
     const logs = await withUserTenant(sql, user, async (tx) => {
-      return auditRepo.list(tx, { ...filters, before: cursor });
+      const rows = await auditRepo.list(tx, { ...filters, before: cursor });
+      // TIM-008: an inspector reading the audit trail is itself logged,
+      // with the filter ids, dates and row count only.
+      await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.audit_log_access",
+        resourceType: "audit_log",
+        metadata: {
+          resourceType: filters.resourceType ?? null,
+          resourceId: filters.resourceId ?? null,
+          actorId: filters.actorId ?? null,
+          from: filters.from ?? null,
+          to: filters.to ?? null,
+          paged: cursor !== undefined,
+          count: rows.length,
+        },
+      });
+      return rows;
     });
 
     // Each row carries the cursor that continues after it, so a client pages
@@ -122,6 +141,40 @@ export function createAuditRoutes(sql: Sql, options: AuditRouteOptions) {
         ...row,
         cursor: encodeAuditCursor({ createdAt: createdAtExact, id: row.id }),
       })),
+    );
+  });
+
+  // ADM-002: the newest daily verification of the audit-log hash chain
+  // (worker audit.verify-chain), so admins see a break without SQL access.
+  router.get("/audit/chain-status", requireAuth, async (c) => {
+    const user = c.get("user");
+    const allowed = can(
+      {
+        userId: user.id,
+        organizationId: user.organizationId,
+        role: user.role,
+      },
+      "audit.read",
+    );
+    if (!allowed) return forbiddenAuditProblem(c);
+
+    const last = await withUserTenant(sql, user, (tx) =>
+      auditRepo.latestByAction(tx, AUDIT_CHAIN_VERIFIED_ACTION),
+    );
+    // Stored by the worker; anything that does not parse is reported as no
+    // usable run rather than as a verified chain.
+    const parsed = AuditChainVerificationSchema.omit({
+      verifiedAt: true,
+    }).safeParse(last?.metadata);
+    return c.json(
+      {
+        lastRun:
+          last && parsed.success
+            ? { ...parsed.data, verifiedAt: last.createdAt.toISOString() }
+            : null,
+      },
+      200,
+      { "Cache-Control": "no-store" },
     );
   });
 

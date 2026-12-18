@@ -32,9 +32,10 @@ export const auditLog = pgTable(
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
     // Database-managed chain; all writers are covered by the insert trigger.
-    chainSeq: bigint("chain_seq", { mode: "number" }).notNull(),
+    // NULL only inside the inserting transaction: linked at commit (0080).
+    chainSeq: bigint("chain_seq", { mode: "number" }),
     prevHash: text("prev_hash"),
-    hash: text("hash").notNull(),
+    hash: text("hash"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .defaultNow()
       .notNull(),

@@ -32,6 +32,7 @@ import {
 import { mayRoster, ROSTER_PERMISSION } from "./shifts-deps.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { logInspectorRead } from "../lib/inspector-access.js";
 export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
   const { sql, shiftRepo, employeeRepo, auditRepo, workingTimeLimits } = deps;
   // 8. GET /shifts/swaps - List shift swap requests
@@ -52,11 +53,17 @@ export function registerShiftSwapRoutes(router: Hono, deps: ShiftRouteDeps) {
       if (filter.employeeId) filterObj.employeeId = filter.employeeId;
 
       const rows = await shiftRepo.getShiftSwaps(tx, filterObj);
-      return rows.filter(
+      const visible = rows.filter(
         (s) =>
           inEmployeeFilter(filter, s.requesterId) ||
           inEmployeeFilter(filter, s.targetEmployeeId),
       );
+      await logInspectorRead(auditRepo, tx, user, {
+        action: "inspector.shift_swaps_access",
+        resourceType: "shift_swap",
+        metadata: { status: status ?? null, count: visible.length },
+      });
+      return visible;
     });
     return c.json(swaps);
   });

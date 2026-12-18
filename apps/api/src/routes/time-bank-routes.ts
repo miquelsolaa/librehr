@@ -23,6 +23,7 @@ import {
 } from "../policies/context.js";
 
 import { withUserTenant } from "../lib/with-user-tenant.js";
+import { logInspectorRead } from "../lib/inspector-access.js";
 export interface TimeBankRouteDeps {
   sql: Sql;
   timeBankRepo: TimeBankRepository;
@@ -74,6 +75,11 @@ export function registerTimeBankRoutes(router: Hono, deps: TimeBankRouteDeps) {
             "FORBIDDEN",
             "You do not have permission to view this time bank",
           );
+        await logInspectorRead(auditRepo, tx, user, {
+          action: "inspector.time_bank_access",
+          resourceType: "time_bank",
+          resourceId: employeeId,
+        });
       }
 
       const records = await timeBankRepo.getTimeBankRecords(tx, employeeId);

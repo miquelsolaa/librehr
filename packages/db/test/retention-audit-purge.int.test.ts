@@ -123,6 +123,58 @@ describe("audit_log retention purge (0053)", () => {
     ).toBe(0);
   });
 
+  it("keeps time and inspector entries for four years whatever the period (0080)", async () => {
+    const org = randomUUID();
+    await db.adminSql`INSERT INTO organizations (id, name, slug)
+      VALUES (${org}, ${org}, ${org})`;
+    // Ages relative to now, so the four-year floor is tested, not a date.
+    await withTenant(db.adminSql, { organizationId: org }, async (tx) => {
+      await tx`INSERT INTO audit_log (action, resource_type, created_at) VALUES
+        ('time.export', 'time_export', now() - interval '2 years'),
+        ('inspector.timesheet_access', 'timesheet', now() - interval '3 years'),
+        ('time.correction.reject', 'time_correction', now() - interval '1000 days'),
+        ('employee.update', 'employee', now() - interval '2 years'),
+        ('time.export', 'time_export', now() - interval '5 years'),
+        ('inspector.timesheet_access', 'timesheet', now() - interval '5 years')`;
+    });
+    await enable(org, 365);
+    const cutoff = new Date(Date.now() - 400 * 86_400_000);
+    // The report counts what the purge will delete, floor included.
+    const far = new Date("1900-01-01T00:00:00Z");
+    const counts = await asWorker(org, (tx) =>
+      repo.countEligible(tx, {
+        timeRecords: far,
+        leaveRecords: "1900-01-01",
+        auditLog: cutoff,
+        deletedDocuments: far,
+        statutoryDocuments: far,
+        statutoryDocumentCategories: [],
+        notifications: far,
+        invitations: far,
+      }),
+    );
+    expect(counts.auditLog).toBe(3);
+    const deleted = await asWorker(org, (tx) =>
+      repo.purgeAuditLog(tx, cutoff, KEEP),
+    );
+    expect(deleted).toBe(3);
+    const left = await db.adminSql<{ action: string }[]>`
+      SELECT action FROM audit_log WHERE organization_id = ${org}
+      ORDER BY created_at`;
+    expect(left.map((r) => r.action)).toEqual([
+      "inspector.timesheet_access",
+      "time.correction.reject",
+      "time.export",
+    ]);
+    // Purged entries leave their links: the chain still verifies.
+    expect(
+      await asWorker(
+        org,
+        (tx) => tx`SELECT * FROM librehr_verify_audit_chain()`,
+      ),
+    ).toEqual([]);
+  });
+
   it("is not callable by the API role", async () => {
     await expect(
       withTenant(db.appSql, { organizationId: orgA }, (tx) =>

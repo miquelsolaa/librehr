@@ -68,6 +68,7 @@ import {
   OrgGroupKindSchema,
 } from "../src/org-groups.js";
 import {
+  AuditChainStatusResponseSchema,
   AuditLogListResponseSchema,
   ExportAuditLogQuerySchema,
   ListAuditLogQuerySchema,
@@ -3049,6 +3050,29 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/v1/audit/chain-status",
+  summary:
+    "Newest daily verification of the organization's audit-log hash chain (ADM-002): status, links checked and problem counts per kind, or null before the first run. Admins and auditors only (audit.read)",
+  responses: {
+    200: {
+      description: "Newest verification result",
+      content: {
+        "application/json": { schema: AuditChainStatusResponseSchema },
+      },
+    },
+    401: {
+      description: "Not authenticated",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: requires audit.read (admin or auditor)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/v1/audit/export",
   summary:
     "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export with filter ids, dates and row count only",
@@ -3666,7 +3690,7 @@ import type {
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
-import type { AuditLogListResponse } from '../src/audit.js';
+import type { AuditChainStatusResponse, AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -4851,6 +4875,10 @@ export class LibreHrApiClient {
   async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<AuditLogListResponse> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<AuditLogListResponse>(\`/v1/audit?\${params}\`);
+  }
+
+  async getAuditChainStatus(): Promise<AuditChainStatusResponse> {
+    return this.request<AuditChainStatusResponse>('/v1/audit/chain-status');
   }
 
   async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string } = {}): Promise<string> {

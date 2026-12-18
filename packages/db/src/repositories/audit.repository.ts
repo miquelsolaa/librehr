@@ -142,9 +142,12 @@ export class AuditRepository {
   }
 
   /**
-   * Entries whose subject is the given employee record or user account. Only
-   * the entries' own subject is matched: entries about other people that
-   * merely name this person in their details are not returned here.
+   * Entries whose subject is the given employee record or user account
+   * (GDPR art. 15 export): the employee or user itself, the employee's
+   * timesheet or time bank (including inspector access to them), and
+   * entries whose ids name the employee as their subject (`employeeId`, or
+   * either side of a shift swap), such as document downloads, time
+   * corrections and checklists. Free-text details are never searched.
    */
   async listAboutSubject(
     tx: TenantTx,
@@ -157,9 +160,13 @@ export class AuditRepository {
       FROM audit_log
       WHERE organization_id = ${tx.__tenantContext.organizationId}
         AND (
-          (resource_type = 'employee' AND resource_id = ${subject.employeeId})
+          (resource_type IN ('employee', 'timesheet', 'time_bank')
+            AND resource_id = ${subject.employeeId})
           OR (${subject.userId}::uuid IS NOT NULL
               AND resource_type = 'user' AND resource_id = ${subject.userId})
+          OR metadata->>'employeeId' = ${subject.employeeId}
+          OR metadata->>'requesterId' = ${subject.employeeId}
+          OR metadata->>'targetEmployeeId' = ${subject.employeeId}
         )
       ORDER BY created_at ASC, id ASC
     `;

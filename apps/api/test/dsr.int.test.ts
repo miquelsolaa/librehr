@@ -174,7 +174,14 @@ describe("GET /v1/employees/:id/dsr-export", () => {
         ) => tx`INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, metadata)
         VALUES (${orgId}, ${m.id}, 'employee.update', 'employee', ${r.employeeId}, '{"note":"AUDIT-DETAIL"}'),
                (${orgId}, ${r.id}, 'employee.update', 'employee', ${m.employeeId}, null),
-               (${orgId}, ${r.id}, 'auth.sign_in', 'user', ${r.id}, null)`,
+               (${orgId}, ${r.id}, 'auth.sign_in', 'user', ${r.id}, null),
+               (${orgId}, ${m.id}, 'inspector.timesheet_access', 'timesheet', ${r.employeeId}, null),
+               (${orgId}, ${m.id}, 'document.download', 'document', ${m.employeeId},
+                 ${tx.json({ employeeId: r.employeeId })}),
+               (${orgId}, ${m.id}, 'shift.swap.approved', 'shift_swap', ${m.employeeId},
+                 ${tx.json({ requesterId: m.employeeId, targetEmployeeId: r.employeeId })}),
+               (${orgId}, ${m.id}, 'document.download', 'document', ${r.employeeId},
+                 ${tx.json({ employeeId: m.employeeId })})`,
       );
 
       const hashRows = await db.sql<{ passwordHash: string | null }[]>`
@@ -227,6 +234,18 @@ describe("GET /v1/employees/:id/dsr-export", () => {
       );
       expect(
         exported.auditEntries.filter((e) => e.action === "employee.update"),
+      ).toHaveLength(1);
+      // Finding 79: inspector access, downloads and swaps naming the subject
+      // are included; an entry about someone else is not.
+      expect(actions).toEqual(
+        expect.arrayContaining([
+          "inspector.timesheet_access",
+          "document.download",
+          "shift.swap.approved",
+        ]),
+      );
+      expect(
+        exported.auditEntries.filter((e) => e.action === "document.download"),
       ).toHaveLength(1);
       for (const e of exported.auditEntries) {
         expect(e).not.toHaveProperty("actorId");

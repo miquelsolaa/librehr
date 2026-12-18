@@ -442,7 +442,12 @@
     "shown": "{count, plural, one {# entry shown} other {# entries shown}}",
     "loadMore": "Load older entries",
     "retry": "Try again",
-    "listError": "The audit log could not be loaded."
+    "listError": "The audit log could not be loaded.",
+    "chainTitle": "Integrity check",
+    "chainVerified": "The audit log hash chain verified on {date}: {count, plural, one {# entry} other {# entries}} checked.",
+    "chainTampered": "The audit log hash chain did not verify on {date}: {count, plural, one {# problem} other {# problems}} found. Entries may have been altered or removed outside the application. Contact your system administrator.",
+    "chainNever": "The audit log hash chain has not been checked yet. The check runs daily.",
+    "chainError": "The integrity check result could not be loaded."
   },
   "settings": {
     "coverageLabel": "Minimum presence (%)",
