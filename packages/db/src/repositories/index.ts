@@ -29,6 +29,7 @@ export * from "./document.repository.js";
 export * from "./document-version.repository.js";
 export * from "./checklist.repository.js";
 export * from "./dsr.repository.js";
+export * from "./dsr-coverage.js";
 export * from "./token.repository.js";
 export * from "./report.repository.js";
 export * from "./custom-field.repository.js";

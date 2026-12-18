@@ -4,6 +4,13 @@ Historical entries record what was understood at the time and are not legal sign
 
 All legal and regulatory revisions affecting LibreHR are tracked here.
 
+## [2026-12-18] - Complete data-subject access export (`ADM-004`, GDPR art. 15)
+
+- **Every personal-data table is exported:** `GET /v1/employees/:id/dsr-export` now also returns the login account and role, personal access tokens (names, scopes and dates), SSO identities, invitations, leave policy assignments, schedules, shift assignments and swaps, time bank records, monthly timesheet closures, approval delegations, departments and groups the person leads, and document acknowledgements. Documents list every stored version, not only the latest, and no longer carry storage keys or uploader ids.
+- **Drift guard:** each table column that identifies a person is classified as exported or deliberately excluded with a reason (`packages/db/src/repositories/dsr-coverage.ts`); a test fails when a migration adds one without a decision.
+- **Deliberately excluded:** single-use credential tokens, other people's ids when they acted on the person's records (approvers, uploaders, actors), the time-record hash chain head, sessions (global to the account across organizations), and the notice email and webhook delivery outboxes (transient queues the API may only insert into). Where another person is involved (shift swaps, delegations), only the subject's role is exported.
+- **Format:** the export is JSON metadata. Document files are downloaded separately through the documents API.
+
 ## [2026-12-04] - Audit log retention enforcement (`ADM-005`, #193)
 
 - **First retention delete path, off by default:** the daily `retention.enforce` job can delete `audit_log` entries older than the organization's `audit_log` period (default 1095 days, still **pending confirmation by counsel**). It does so only when the instance sets `RETENTION_ENFORCEMENT_ENABLED=true` **and** the organization switched enforcement on for `audit_log` (`retention_policies.enforcement_enabled`, migration 0053). Both default to off, so upgrading changes nothing; no default period changed.
@@ -48,7 +55,7 @@ All legal and regulatory revisions affecting LibreHR are tracked here.
 
 ## [2026-11-02] - Milestone M4: Documents, Payslips & GDPR Subject Access Requests
 
-- **GDPR Article 15 (Right of Access / DSR):** Implemented automated Data Subject Request export (`GET /v1/people/:id/dsr-export`) packaging all personal data, contracts, time records, and leave ledgers into a secure zip archive.
+- **GDPR Article 15 (Right of Access / DSR):** Implemented automated Data Subject Request export (`GET /v1/employees/:id/dsr-export`) of personal data, contracts, time records and leave ledgers. _Corrected 2026-12-18: the export is JSON metadata, not a zip archive, document files are downloaded separately, and several categories were only added on 2026-12-18 (see that entry)._
 - **Confidential Document Storage (`DOC-001`):** Applied fine-grained tenant and user ACLs to document repository with envelope-encrypted storage references.
 - **Spanish Payslip Distribution (`DOC-004`):** Bulk distribution parses and verifies NIF/NIE before delivering individual payslips, preventing cross-employee data exposure.
 
