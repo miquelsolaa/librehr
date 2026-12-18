@@ -1,5 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import postgres, { type Sql } from "postgres";
 import {
   createRoleSeparatedDatabase,
   getTestDatabase,
@@ -8,10 +12,18 @@ import {
 } from "@librehr/testing";
 import { runMigrations } from "../src/migrate.js";
 
-// AUTH-003 (0084): review follow-ups to 0081.
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MIGRATION_PATH = path.resolve(
+  __dirname,
+  "../migrations/0084_two_factor_reset_hardening.sql",
+);
+
+// AUTH-001 / AUTH-003 (0084): review follow-ups to 0081.
 describe("two-factor reset hardening (0084)", () => {
   let base: TestDatabase;
   let db: RoleSeparatedDatabase;
+  let owner: Sql;
+  let migration: string;
 
   const user = async (tag: string) => {
     const id = randomUUID();
@@ -28,6 +40,11 @@ describe("two-factor reset hardening (0084)", () => {
   const member = (orgId: string, userId: string) =>
     db.adminSql`INSERT INTO memberships (organization_id, user_id, role)
       VALUES (${orgId}, ${userId}, 'employee')`;
+  const emailOf = async (id: string) =>
+    (
+      await db.adminSql<{ email: string }[]>`
+        SELECT email FROM users WHERE id = ${id}`
+    )[0]!.email;
 
   beforeAll(async () => {
     const database = await getTestDatabase();
@@ -35,11 +52,36 @@ describe("two-factor reset hardening (0084)", () => {
     base = database;
     db = await createRoleSeparatedDatabase(base);
     await runMigrations(db.ownerConnectionString);
+    owner = postgres(db.ownerConnectionString, { max: 1, onnotice: () => {} });
+    migration = fs.readFileSync(MIGRATION_PATH, "utf-8");
   }, 60000);
 
   afterAll(async () => {
+    if (owner) await owner.end();
     if (db) await db.close();
     if (base) await base.close();
+  });
+
+  it("lower-cases open verification links so they keep working", async () => {
+    const id = await user("link");
+    const upper = (await emailOf(id)).toUpperCase();
+    const open = `open-${id}`;
+    const spent = `spent-${id}`;
+    await db.adminSql`INSERT INTO email_verification_tokens
+      (user_id, email, token_hash, expires_at, used_at) VALUES
+      (${id}, ${upper}, ${open}, now() + interval '1 day', NULL),
+      (${id}, ${upper}, ${spent}, now() + interval '1 day', now())`;
+    const link = async (hash: string) =>
+      db.appSql<{ userId: string }[]>`
+        SELECT user_id AS "userId"
+        FROM librehr_auth_email_verification_link(${hash})`;
+    // An address issued before 0081 no longer matched the account.
+    expect(await link(open)).toHaveLength(0);
+    await owner.begin((tx) => tx.unsafe(migration));
+    expect(await link(open)).toEqual([{ userId: id }]);
+    const [left] = await db.adminSql<{ email: string }[]>`
+      SELECT email FROM email_verification_tokens WHERE token_hash = ${spent}`;
+    expect(left?.email).toBe(upper);
   });
 
   it("counts any membership elsewhere, lapsed or terminated", async () => {
