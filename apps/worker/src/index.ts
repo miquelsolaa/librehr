@@ -6,6 +6,10 @@ import {
   dispatchNoticeEmails,
   handleNoticeEmailDispatch,
 } from "./queues/notice-email.dispatch.js";
+import {
+  dispatchWebhookDeliveries,
+  handleWebhookDispatch,
+} from "./queues/webhook.dispatch.js";
 import { handleLeaveAccrue } from "./queues/leave.accrue.js";
 import { handleTimeCloseDay } from "./queues/time.close-day.js";
 import { handleRetentionEnforce } from "./queues/retention.enforce.js";
@@ -20,7 +24,8 @@ import {
 } from "./queues/time.export-dispatch.js";
 import { createSmtpMailer } from "./lib/smtp-mailer.js";
 import { processBatch, type BatchJob } from "./lib/process-batch.js";
-import { createDatabaseClient } from "@librehr/db";
+import { configureEnvelopeKeys, createDatabaseClient } from "@librehr/db";
+import { sendPinnedRequest } from "@librehr/db/outbound/request";
 import { assertRuntimeRole } from "@librehr/db/db-roles";
 import { SystemClock } from "@librehr/core";
 import { enqueue, type QueueName } from "./lib/enqueue.js";
@@ -50,6 +55,15 @@ export async function startWorker(): Promise<void> {
   if (!mailer) {
     logger.warn({
       msg: "SMTP_HOST is not set: email.send jobs will fail and be retried until SMTP is configured",
+    });
+  }
+
+  // Webhook signing secrets are envelope-sealed (ADM-006).
+  if (env.WEBHOOKS.envelope) {
+    configureEnvelopeKeys(env.WEBHOOKS.envelope);
+  } else if (env.NODE_ENV === "production") {
+    logger.warn({
+      msg: "ENVELOPE_MASTER_KEY is not set for the worker: webhook deliveries cannot be signed and will fail until it is set to the API's key",
     });
   }
 
@@ -157,6 +171,23 @@ export async function startWorker(): Promise<void> {
     "* * * * *",
     {},
     { tz: "UTC", singletonKey: "notice.email.dispatch", missed: "once" },
+  );
+  await register("webhook.dispatch", (job) =>
+    handleWebhookDispatch(job, () =>
+      dispatchWebhookDeliveries({
+        sql,
+        send: sendPinnedRequest,
+        urlPolicy: { allowPrivate: env.WEBHOOKS.allowPrivate },
+        retentionDays: env.WEBHOOKS.retentionDays,
+        logger,
+      }),
+    ),
+  );
+  await boss.schedule(
+    "webhook.dispatch",
+    "* * * * *",
+    {},
+    { tz: "UTC", singletonKey: "webhook.dispatch", missed: "once" },
   );
   await register("time.export.dispatch", (job) =>
     handleTimeExportDispatch(job, {
