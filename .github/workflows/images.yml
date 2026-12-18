@@ -45,6 +45,10 @@ env:
   # the repository's owner, so the check below refuses to push unless the
   # variable names that owner.
   IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE }}
+  # No build telemetry from Next.js or Turborepo (the Dockerfiles set these too).
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
 
 jobs:
   plan:
