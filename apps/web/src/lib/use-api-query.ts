@@ -5,16 +5,16 @@ import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import type { LibreHrApiClient } from "@librehr/contracts";
 import { getApiClient } from "@/lib/api-client";
-import { clearStoredSession } from "@/lib/auth";
+import { endExpiredSession } from "@/lib/auth";
 import { createQueryRunner } from "@/lib/api-query";
 import type { ApiQueryError } from "@/lib/problem";
 
 export interface UseApiQueryOptions {
   /**
    * What a 401 does. `"signIn"` (default) forgets the cached profile and
-   * opens the sign-in page, as ending the current session does elsewhere.
-   * `"ignore"` only reports the error, for parts of the shell that must not
-   * take the page away from a screen with its own signed-out state.
+   * opens the sign-in page with a return path, as ending the current session
+   * does elsewhere. `"ignore"` only reports the error, for secondary shell
+   * queries: the shell's `GET /v1/me` is the one place that signs out.
    */
   onUnauthorized?: "signIn" | "ignore";
 }
@@ -103,8 +103,10 @@ export function useApiQuery<T>(
         outcome.error.status === 401 &&
         current.options.onUnauthorized !== "ignore"
       ) {
-        clearStoredSession();
-        current.router.replace(`/${current.locale}/sign-in`);
+        endExpiredSession(
+          (href) => current.router.replace(href),
+          current.locale,
+        );
       }
     });
     runner.run(key, (signal) =>

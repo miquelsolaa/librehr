@@ -11,6 +11,7 @@ import {
 } from "@librehr/contracts";
 import { getApiClient } from "@/lib/api-client";
 import { setStoredSession } from "@/lib/auth";
+import { RETURN_TO_PARAM, safeReturnPath } from "@/lib/return-path";
 import { DayRingPanel } from "./day-ring-panel";
 import { PasswordForm, SsoDiscoveryForm, TwoFactorForm } from "./sign-in-forms";
 
@@ -40,6 +41,16 @@ export default function SignInPage() {
   const locale = (params?.["locale"] as string | undefined) ?? "ca";
 
   const tAuth = useTranslations("auth");
+
+  // Where to go once signed in: the page an expired session left, when the
+  // address bar names a safe same-origin path, else home.
+  const continueAfterSignIn = React.useCallback(() => {
+    const returnTo = safeReturnPath(
+      new URLSearchParams(window.location.search).get(RETURN_TO_PARAM),
+      window.location.origin,
+    );
+    router.push(returnTo ?? `/${locale}/home`);
+  }, [router, locale]);
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -122,7 +133,7 @@ export default function SignInPage() {
           role: res.user.role,
         });
 
-        router.push(`/${locale}/home`);
+        continueAfterSignIn();
       }
     } catch (err) {
       if (isSsoRequired(err)) showSsoRequired(email);
@@ -154,7 +165,7 @@ export default function SignInPage() {
         role: res.user.role,
       });
 
-      router.push(`/${locale}/home`);
+      continueAfterSignIn();
     } catch (err) {
       if (isSsoRequired(err)) {
         setChallengeToken(null);
