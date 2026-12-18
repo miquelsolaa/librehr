@@ -336,10 +336,13 @@ describe("Outbound Webhooks API (ADM-006)", () => {
     const secret = ((await rotated.json()) as WebhookItem).secret ?? "";
     const [row] = await db.adminSql<{ secret: string }[]>`
       SELECT secret FROM webhooks WHERE id = ${id}`;
-    const ref = { table: "webhooks", column: "secret", organizationId: orgId };
-    expect(
-      openWebhookSecret(row?.secret ?? "", { ...ref, rowId: id } as const),
-    ).toBe(secret);
+    const ref = {
+      table: "webhooks",
+      column: "secret",
+      organizationId: orgId,
+      rowId: id,
+    } as const;
+    expect(openWebhookSecret(row?.secret ?? "", ref)).toBe(secret);
     const deleted = await call("DELETE", `/v1/webhooks/${id}`, admin);
     expect(deleted.status).toBe(200);
   });
