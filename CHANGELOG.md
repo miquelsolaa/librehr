@@ -7,6 +7,8 @@ Entries record changes when they were made; later entries can supersede earlier 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-08
+
 ### Added
 
 - **Working-week template (`ORG-001`):** Settings > Organization records the working week as hours for each weekday (quarter-hour steps, 0 to 24). The setup wizard accepts it optionally. The work schedule form prefills its daily hours from the template; an administrator reviews and saves each assignment, and assignments stay per employee. No time, leave or accrual calculation reads the template (`docs/guides/schedules-and-coverage.md`).
