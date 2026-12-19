@@ -15,8 +15,7 @@ services:
       LIBREHR_APP_PASSWORD: librehr_dev_password
       LIBREHR_WORKER_PASSWORD: librehr_dev_password
     # Postgres 18 keeps its data in /var/lib/postgresql/18/docker and declares
-    # the volume at /var/lib/postgresql: mount there, not at .../data. A new
-    # volume name, so an old Postgres 16 dev volume is never mounted here.
+    # the volume at /var/lib/postgresql: mount there, not at .../data.
     volumes:
       - librehr_dev_pgdata18:/var/lib/postgresql
       - ../postgres/init:/docker-entrypoint-initdb.d:ro
