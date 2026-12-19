@@ -1,4 +1,5 @@
 import { LibreHrApiClient } from "@librehr/contracts";
+import { reportEnrolmentRequired } from "./two-factor-enrolment";
 
 // Inlined at build time. Unset (local dev) targets the API dev server; an
 // empty string means "same origin as the web app" (production behind the
@@ -15,11 +16,15 @@ const API_BASE_URL =
 function createClient(): LibreHrApiClient {
   return new LibreHrApiClient({
     baseUrl: API_BASE_URL,
-    fetchFn: (input, init) =>
-      fetch(input, {
+    fetchFn: async (input, init) => {
+      const response = await fetch(input, {
         ...init,
         credentials: "include",
-      }),
+      });
+      // AUTH-003: lets the shell send a person who must enrol 2FA there.
+      reportEnrolmentRequired(response);
+      return response;
+    },
   });
 }
 

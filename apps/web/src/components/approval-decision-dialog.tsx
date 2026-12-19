@@ -39,6 +39,11 @@ export interface ApprovalDecisionDialogProps {
    */
   selfApproval?: boolean | undefined;
   /**
+   * LEA-004: the approval would leave the balance this many days short. The
+   * dialog asks the approver to confirm; confirming approves anyway.
+   */
+  shortfallDays?: number | null | undefined;
+  /**
    * Where focus goes when the dialog closes. Without it, focus returns to the
    * button that opened it, which is gone once the request is decided.
    */
@@ -60,6 +65,7 @@ export function ApprovalDecisionDialog({
   onOpenChange,
   onConfirm,
   selfApproval = false,
+  shortfallDays = null,
   onCloseAutoFocus,
 }: ApprovalDecisionDialogProps) {
   const t = useTranslations("approvals");
@@ -136,6 +142,14 @@ export function ApprovalDecisionDialog({
               </p>
             )}
           </div>
+          {shortfallDays !== null && (
+            <p
+              role="alert"
+              className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground"
+            >
+              {t("overdrawWarning", { days: shortfallDays })}
+            </p>
+          )}
           {failure && (
             <p role="alert" className="text-sm text-danger">
               {failure}
@@ -155,7 +169,11 @@ export function ApprovalDecisionDialog({
               variant={reject ? "danger" : "default"}
               disabled={submitting}
             >
-              {reject ? t("confirmReject") : t("confirmApprove")}
+              {reject
+                ? t("confirmReject")
+                : shortfallDays !== null
+                  ? t("confirmOverdraw")
+                  : t("confirmApprove")}
             </Button>
           </DialogFooter>
         </form>

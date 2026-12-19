@@ -160,11 +160,20 @@ start or more than 366 days; `401` without a session; `403` without
   zone, generation time (UTC and local), who generated it (name and role) and
   the export id.
 - One row per employee and day: clock-in and clock-out times, break minutes,
-  worked minutes, expected minutes, the difference, an anomaly flag (a session
-  left open), a "corrected" flag (a correction changed or replaced a record of
-  that day), the integrity status of the employee's time records
+  worked minutes, expected minutes, the difference, an anomaly flag (a
+  clock-in without its clock-out: still open, or followed by another
+  clock-in; it is listed on its clock-in day as `09:00-`, and later days of a
+  still-open session are flagged without repeating the start time; a
+  clock-out that closed no session; or work that started less than the
+  schedule's minimum daily rest after the previous workday ended), a
+  "corrected" flag (a correction changed or replaced a record of that day, or
+  an approved correction added a punch to it), the integrity status of the employee's time records
   (verified, tampered, legacy or no data), the time zone of the row and
   whether the employee was employed that day (see "Employment days" above).
+- Expected minutes come from the schedule in force that day, less time not
+  owed: 0 on a holiday of the employee's location calendar and on a day of
+  approved leave, half on a half day of leave. The timesheet on the time
+  page, the month-close snapshot and the reports use the same figure.
 
 The integrity status checks every stored record of the employee: each
 record's keyed signature, the order and links of the chain, and the anchor

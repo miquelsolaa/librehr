@@ -57,12 +57,32 @@ function isoDay(date: Date, days: number): string {
   return shifted.toISOString().slice(0, 10);
 }
 
-// A Tuesday and Wednesday about five weeks ahead: two working days, since a
-// new location has no holidays configured.
+// A Tuesday and Wednesday about five weeks ahead, moved a week on while
+// either is a fixed Spanish national holiday: a new location has no holiday
+// calendar, so the statutory fallback applies and the request must be two
+// working days.
+const FIXED_NATIONAL_HOLIDAYS = new Set([
+  "01-01",
+  "01-06",
+  "05-01",
+  "08-15",
+  "10-12",
+  "11-01",
+  "12-06",
+  "12-08",
+  "12-25",
+]);
 const today = new Date();
-const daysToTuesday = (2 - today.getUTCDay() + 7) % 7;
-const LEAVE_START = isoDay(today, daysToTuesday + 35);
-const LEAVE_END = isoDay(today, daysToTuesday + 36);
+let leaveOffset = ((2 - today.getUTCDay() + 7) % 7) + 35;
+while (
+  [0, 1].some((extra) =>
+    FIXED_NATIONAL_HOLIDAYS.has(isoDay(today, leaveOffset + extra).slice(5)),
+  )
+) {
+  leaveOffset += 7;
+}
+const LEAVE_START = isoDay(today, leaveOffset);
+const LEAVE_END = isoDay(today, leaveOffset + 1);
 
 async function signInAs(
   page: Page,
@@ -164,17 +184,16 @@ test("the installed app opens an offline clock in a fresh tab and replays to the
     reopened.getByRole("button", { name: "Clock Out" }),
   ).toBeVisible();
 
+  // The session expired while offline: back online, the replay is refused
+  // and the shell's 401 opens sign-in with a way back to the time page. The
+  // punch stays on the device and is sent once the same person signs in.
   await context.clearCookies({ name: "librehr_session" });
   await context.setOffline(false);
-  await expect(reopened).toHaveURL(/\/en\/time$/);
-  await expect(
-    reopened
-      .getByRole("main")
-      .getByRole("alert")
-      .filter({ hasText: "could not be sent" }),
-  ).toBeVisible();
-
-  await signInAs(reopened, EMPLOYEE_EMAIL, EMPLOYEE_PASSWORD);
+  await expect(reopened).toHaveURL(/\/en\/sign-in(\?|$)/);
+  await reopened.getByLabel("Email address").fill(EMPLOYEE_EMAIL);
+  await reopened.getByLabel("Password").fill(EMPLOYEE_PASSWORD);
+  await reopened.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(reopened).toHaveURL(/\/en\/(time|home)$/);
   await expect
     .poll(() => apiGet<ClockStatus>(reopened.request, "/time/current-status"))
     .toMatchObject({

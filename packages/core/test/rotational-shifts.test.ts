@@ -3,7 +3,6 @@ import {
   calculateNightHours,
   resolveShiftForDate,
   generateRotationalRoster,
-  validateShiftRestPeriods,
   CANONICAL_SHIFTS,
   CONTINUOUS_6X2_PATTERN,
 } from "../src/index.js";
@@ -106,29 +105,5 @@ describe("Rotational Shifts & Continuous Cycle Systems (TIM-004, TIM-005)", () =
     expect(roster.length).toBe(8);
     const codes = roster.map((r) => r.shiftCode);
     expect(codes).toEqual(["M", "M", "T", "T", "N", "N", "OFF", "OFF"]);
-  });
-
-  it("detects statutory 12-hour minimum rest period violations (ET art. 34.3)", () => {
-    // Afternoon shift (14:00 - 22:00) followed next day by Morning shift (06:00 - 14:00)
-    // End 22:00 -> Start 06:00 = 8h rest (< 12h required!)
-    const invalidSequence = [
-      { date: "2026-11-01", startTime: "14:00", endTime: "22:00" },
-      { date: "2026-11-02", startTime: "06:00", endTime: "14:00" },
-    ];
-
-    const violations = validateShiftRestPeriods(invalidSequence, 12);
-    expect(violations.length).toBe(1);
-    expect(violations[0]?.actualRestHours).toBe(8);
-    expect(violations[0]?.requiredRestHours).toBe(12);
-
-    // Morning shift (06:00 - 14:00) followed next day by Afternoon shift (14:00 - 22:00)
-    // End 14:00 -> Start 14:00 = 24h rest (compliant!)
-    const validSequence = [
-      { date: "2026-11-01", startTime: "06:00", endTime: "14:00" },
-      { date: "2026-11-02", startTime: "14:00", endTime: "22:00" },
-    ];
-
-    const noViolations = validateShiftRestPeriods(validSequence, 12);
-    expect(noViolations.length).toBe(0);
   });
 });

@@ -1,8 +1,5 @@
 import { z } from "zod";
-import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { MembershipTargetTypeSchema } from "./memberships.js";
-
-extendZodWithOpenApi(z);
 
 /**
  * ORG-007: a secondary membership active today, drawn as a dotted line to
@@ -34,28 +31,26 @@ export interface OrgChartNode {
   directReports: OrgChartNode[];
 }
 
-export const OrgChartNodeSchema: z.ZodType<OrgChartNode> = z
-  .lazy(() =>
-    z.object({
-      id: z.guid(),
-      name: z.string(),
-      preferredName: z.string().nullable(),
-      email: z.string().email(),
-      jobTitle: z.string().nullable(),
-      departmentId: z.guid().nullable(),
-      departmentName: z.string().nullable(),
-      locationName: z.string().nullable(),
-      managerId: z.guid().nullable(),
-      secondaryMemberships: z.array(OrgChartMembershipSchema),
-      directReportsCount: z.number().int(),
-      totalTeamCount: z.number().int(),
-      directReports: z.array(OrgChartNodeSchema),
-    }),
-  )
-  .openapi({
-    type: "object",
-    description: "Org chart hierarchy node",
-  });
+// The OpenAPI description of this recursive schema is attached by the
+// generator (scripts/generate-openapi.ts): importing the OpenAPI extension
+// here would ship it to the browser with every page.
+export const OrgChartNodeSchema: z.ZodType<OrgChartNode> = z.lazy(() =>
+  z.object({
+    id: z.guid(),
+    name: z.string(),
+    preferredName: z.string().nullable(),
+    email: z.string().email(),
+    jobTitle: z.string().nullable(),
+    departmentId: z.guid().nullable(),
+    departmentName: z.string().nullable(),
+    locationName: z.string().nullable(),
+    managerId: z.guid().nullable(),
+    secondaryMemberships: z.array(OrgChartMembershipSchema),
+    directReportsCount: z.number().int(),
+    totalTeamCount: z.number().int(),
+    directReports: z.array(OrgChartNodeSchema),
+  }),
+);
 
 export const OrgChartResponseSchema = z.object({
   roots: z.array(OrgChartNodeSchema),

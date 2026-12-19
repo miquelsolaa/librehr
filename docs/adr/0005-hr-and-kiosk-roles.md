@@ -2,9 +2,14 @@
 
 ## Status
 
-Proposed, needs human review. The roles in "Proposal" are not implemented.
-The "Decision: sole-approver exception" section records what PR #108
-implements.
+Partly accepted.
+
+- **Kiosk device role (section 2): accepted and implemented**, 2026-12-11,
+  decided by the owner. See "Decision: kiosk device role".
+- **HR Admin role (section 1): proposed**, needs human review, not
+  implemented.
+- The "Decision: sole-approver exception" section records what PR #108
+  implements.
 
 ## Date
 
@@ -89,6 +94,41 @@ have no exception.
   so this race is benign.
 - Adding `hr_admin` (below) means fewer organizations need the exception.
 
+## Decision: kiosk device role (accepted 2026-12-11, implemented)
+
+**Decision.** Section 2 of the proposal is adopted as written: a built-in
+`kiosk` role whose single permission is `time.kiosk` at organization scope.
+
+**What was built.**
+
+- `ROLE_PERMISSIONS.kiosk` holds `time.kiosk` only. `admin` keeps
+  `time.kiosk`, so existing installs that run the kiosk from an admin session
+  keep working; a dedicated kiosk account is the documented recommendation
+  (`docs/guides/self-hosting.md`). Removing it from `admin` is left for a
+  later release.
+- The API is the enforcement point. Besides the permission check on the kiosk
+  route, a global middleware (`apps/api/src/middleware/device-role.ts`)
+  refuses every `/v1` route for a device role except the kiosk punch,
+  `GET /v1/me` and the sign-in surface, so routes that only require a session
+  and routes added later are closed by default.
+- A kiosk account is invited by an admin from an interactive session, with a
+  mandatory last day of access and no department, like an auditor (TIM-008).
+  The same maximum access period applies. Migration 0076 enforces the end
+  date in the database. Accepting creates a membership and no employee
+  record, so the account is not headcount, is not in time exports and is not
+  an approver for the sole-approver exception (approvers are derived from
+  `leave.request.approve`, which the role lacks).
+- An account that already has an employee record in the organization cannot
+  accept a kiosk invitation.
+- Personal access tokens cannot operate a kiosk, and a kiosk account cannot
+  create tokens.
+- The web shell shows a kiosk account the kiosk screen only.
+
+**Not built.** Renewal is a new invitation to the same address; there is no
+screen to extend or revoke a kiosk account (the auditor screen manages
+auditors only). Binding a device to a location (open question 3) is still
+open.
+
 ## Proposal
 
 ### 1. Add an `hr_admin` role
@@ -130,13 +170,14 @@ linked employee and is invited by an admin with a mandatory
 `access_expires_at`, like auditors (TIM-008), so it can be revoked or allowed
 to lapse.
 
-| Permission      | `kiosk` (proposed) |
+| Permission      | `kiosk` (accepted) |
 | --------------- | ------------------ |
 | `time.kiosk`    | organization       |
 | every other one | none               |
 
-With `kiosk`, `admin` can lose `time.kiosk` and shared devices no longer need
-an admin session. The kiosk route already rate-limits and locks out failed
+With `kiosk`, shared devices no longer need an admin session, and `admin`
+can lose `time.kiosk` in a later release (it keeps it for now, see the
+decision above). The kiosk route already rate-limits and locks out failed
 PINs. That does not change.
 
 ### 3. Replace role-string checks with permissions

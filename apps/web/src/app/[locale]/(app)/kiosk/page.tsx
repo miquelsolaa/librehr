@@ -1,21 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { useTranslations } from "next-intl";
-import {
-  Coffee,
-  LogOut,
-  LogIn,
-  Delete,
-  CheckCircle2,
-  AlertCircle,
-  Tablet,
-} from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { AlertCircle, Tablet } from "lucide-react";
+import { Button } from "@librehr/ui";
 import { getApiClient } from "@/lib/api-client";
+import { endExpiredSession } from "@/lib/auth";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { kioskFailure } from "@/lib/kiosk-failure";
 import type { KioskClockResponse } from "@librehr/contracts";
+import { KioskActions } from "./kiosk-actions";
+import { KIOSK_PIN_MAX, KIOSK_PIN_MIN, KioskPinPad } from "./kiosk-pin-pad";
+import { KioskSuccess } from "./kiosk-success";
 
 export default function KioskModePage() {
   const t = useTranslations("timeTracking");
+  // The app's language, not the tablet's browser setting.
+  const locale = useLocale();
+  const router = useRouter();
 
   const [currentTime, setCurrentTime] = React.useState<string>("");
   const [currentDate, setCurrentDate] = React.useState<string>("");
@@ -23,6 +26,8 @@ export default function KioskModePage() {
   const [pin, setPin] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // The device session ended: the error offers to sign the kiosk in again.
+  const [signedOut, setSignedOut] = React.useState(false);
   const [successEvent, setSuccessEvent] =
     React.useState<KioskClockResponse | null>(null);
   const [countdown, setCountdown] = React.useState<number>(0);
@@ -32,7 +37,9 @@ export default function KioskModePage() {
     const updateTime = () => {
       const now = new Date();
       setCurrentTime(
-        now.toLocaleTimeString([], {
+        formatDateTime(now, locale, {
+          dateStyle: undefined,
+          timeStyle: undefined,
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
@@ -40,7 +47,8 @@ export default function KioskModePage() {
         }),
       );
       setCurrentDate(
-        now.toLocaleDateString([], {
+        formatDate(now, locale, {
+          dateStyle: undefined,
           weekday: "long",
           year: "numeric",
           month: "long",
@@ -52,7 +60,7 @@ export default function KioskModePage() {
     updateTime();
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [locale]);
 
   // Auto-reset countdown after successful clock event
   React.useEffect(() => {
@@ -76,23 +84,28 @@ export default function KioskModePage() {
     return () => clearInterval(interval);
   }, [successEvent]);
 
+  const clearError = () => {
+    setError(null);
+    setSignedOut(false);
+  };
+
   const handleKeypadPress = (val: string) => {
     if (loading || successEvent) return;
-    setError(null);
-    if (pin.length < 8) {
+    clearError();
+    if (pin.length < KIOSK_PIN_MAX) {
       setPin((prev) => prev + val);
     }
   };
 
   const handleBackspace = () => {
     if (loading || successEvent) return;
-    setError(null);
+    clearError();
     setPin((prev) => prev.slice(0, -1));
   };
 
   const handleClear = () => {
     if (loading || successEvent) return;
-    setError(null);
+    clearError();
     setPin("");
   };
 
@@ -103,13 +116,13 @@ export default function KioskModePage() {
       setError(t("kioskIdentifier"));
       return;
     }
-    if (pin.length < 4) {
+    if (pin.length < KIOSK_PIN_MIN) {
       setError(t("kioskPinPrompt"));
       return;
     }
 
     setLoading(true);
-    setError(null);
+    clearError();
 
     const client = getApiClient();
 
@@ -121,8 +134,38 @@ export default function KioskModePage() {
       });
 
       setSuccessEvent(res);
-    } catch {
-      setError(t("kioskPinPrompt"));
+    } catch (err) {
+      // Name the real cause: blaming the PIN for a lockout, an offline
+      // tablet or a signed-out device only prompts more attempts.
+      const failure = kioskFailure(err);
+      switch (failure.kind) {
+        case "transition":
+          // The PIN was right; it stays for the action that fits.
+          setError(t(failure.key));
+          break;
+        case "wrongPin":
+          setPin("");
+          setError(t("kioskWrongPin"));
+          break;
+        case "locked":
+          setPin("");
+          setError(
+            failure.retryAfterSeconds === null
+              ? t("kioskLockedNoTime")
+              : t("kioskLocked", { seconds: failure.retryAfterSeconds }),
+          );
+          break;
+        case "offline":
+          setError(t("kioskOffline"));
+          break;
+        case "signedOut":
+          setPin("");
+          setSignedOut(true);
+          setError(t("kioskSignedOut"));
+          break;
+        default:
+          setError(t("actionFailed"));
+      }
     } finally {
       setLoading(false);
     }
@@ -150,25 +193,7 @@ export default function KioskModePage() {
       {/* Main Terminal Card */}
       <div className="w-full max-w-lg rounded-2xl border bg-surface p-6 shadow-xl sm:p-8">
         {successEvent ? (
-          /* Success Screen with Auto-reset Countdown */
-          <div className="flex flex-col items-center justify-center py-8 text-center animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10 text-success">
-              <CheckCircle2 className="h-10 w-10" />
-            </div>
-            <h2 className="mt-4 text-2xl font-semibold tracking-tight text-foreground">
-              {t("kioskClockSuccess", { name: successEvent.employeeName })}
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {new Date(successEvent.occurredAt).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-              })}
-            </p>
-            <div className="mt-6 rounded-lg bg-surface px-4 py-2 text-xs font-medium text-muted-foreground">
-              {t("kioskResetting", { seconds: countdown })}
-            </div>
-          </div>
+          <KioskSuccess event={successEvent} countdown={countdown} />
         ) : (
           /* Clock-in Terminal Input & Keypad */
           <div className="space-y-6">
@@ -178,7 +203,19 @@ export default function KioskModePage() {
                 className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger"
               >
                 <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{error}</span>
+                <span className="flex-1">{error}</span>
+                {signedOut && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      endExpiredSession((href) => router.push(href), locale)
+                    }
+                  >
+                    {t("kioskSignInAgain")}
+                  </Button>
+                )}
               </div>
             )}
 
@@ -202,95 +239,18 @@ export default function KioskModePage() {
               />
             </div>
 
-            {/* PIN Display Dots */}
-            <div>
-              <label className="mb-1.5 block text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {t("kioskPin")}
-              </label>
-              <div className="flex h-12 items-center justify-center gap-3 rounded-xl border bg-surface px-4">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className={`h-4 w-4 rounded-full transition-all duration-150 ${
-                      i < pin.length
-                        ? "scale-110 bg-primary"
-                        : "border-2 border-muted-foreground/30 bg-background"
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
+            <KioskPinPad
+              length={pin.length}
+              disabled={loading}
+              onDigit={handleKeypadPress}
+              onBackspace={handleBackspace}
+              onClear={handleClear}
+            />
 
-            {/* Big Touch Keypad */}
-            <div className="grid grid-cols-3 gap-3">
-              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
-                <button
-                  key={digit}
-                  type="button"
-                  onClick={() => handleKeypadPress(digit)}
-                  disabled={loading}
-                  className="flex h-14 items-center justify-center rounded-xl border bg-background text-2xl font-bold shadow-xs transition active:scale-95 active:bg-surface hover:bg-accent"
-                >
-                  {digit}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={handleClear}
-                disabled={loading || pin.length === 0}
-                className="flex h-14 items-center justify-center rounded-xl border bg-surface text-sm font-semibold transition active:scale-95 disabled:opacity-40"
-              >
-                {t("kioskClear")}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleKeypadPress("0")}
-                disabled={loading}
-                className="flex h-14 items-center justify-center rounded-xl border bg-background text-2xl font-bold shadow-xs transition active:scale-95 active:bg-surface hover:bg-accent"
-              >
-                0
-              </button>
-              <button
-                type="button"
-                onClick={handleBackspace}
-                aria-label={t("kioskBackspace")}
-                disabled={loading || pin.length === 0}
-                className="flex h-14 items-center justify-center rounded-xl border bg-surface text-muted-foreground transition active:scale-95 disabled:opacity-40 hover:text-foreground"
-              >
-                <Delete className="h-6 w-6" aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Action Clock Buttons */}
-            <div className="grid grid-cols-3 gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => handleKioskClock("clock_in")}
-                disabled={loading || !identifier || pin.length < 4}
-                className="flex h-14 flex-col items-center justify-center rounded-xl bg-success text-background font-semibold shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-40"
-              >
-                <LogIn className="h-5 w-5 mb-0.5" aria-hidden="true" />
-                <span className="text-xs">{t("kioskActionIn")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleKioskClock("break_start")}
-                disabled={loading || !identifier || pin.length < 4}
-                className="flex h-14 flex-col items-center justify-center rounded-xl bg-warning text-background font-semibold shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-40"
-              >
-                <Coffee className="h-5 w-5 mb-0.5" aria-hidden="true" />
-                <span className="text-xs">{t("kioskActionBreak")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleKioskClock("clock_out")}
-                disabled={loading || !identifier || pin.length < 4}
-                className="flex h-14 flex-col items-center justify-center rounded-xl bg-danger text-background font-semibold shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-40"
-              >
-                <LogOut className="h-5 w-5 mb-0.5" aria-hidden="true" />
-                <span className="text-xs">{t("kioskActionOut")}</span>
-              </button>
-            </div>
+            <KioskActions
+              disabled={loading || !identifier || pin.length < KIOSK_PIN_MIN}
+              onAction={(eventType) => void handleKioskClock(eventType)}
+            />
           </div>
         )}
       </div>

@@ -1,4 +1,8 @@
 import type { Sql } from "postgres";
+import {
+  AUDIT_LOG_TIME_RECORD_FLOOR_DAYS,
+  AUDIT_LOG_TIME_RECORD_PREFIXES,
+} from "@librehr/core";
 import type { TenantTx } from "../with-tenant.js";
 
 /** A configured period (a `retention_policies` row). */
@@ -89,6 +93,10 @@ export class RetentionRepository {
   ): Promise<RetentionEligibleCounts> {
     const org = tx.__tenantContext.organizationId;
     const statutory = [...cutoffs.statutoryDocumentCategories];
+    // The purge's four-year floor (0080), so the report counts what it deletes.
+    const timeRecordPatterns = AUDIT_LOG_TIME_RECORD_PREFIXES.map(
+      (p) => `${p}%`,
+    );
     const rows = await tx<Record<keyof RetentionEligibleCounts, number>[]>`
       SELECT
         (SELECT count(*) FROM time_events
@@ -105,7 +113,10 @@ export class RetentionRepository {
         )::int AS "leaveRecords",
         (SELECT count(*) FROM audit_log
           WHERE organization_id = ${org}
-            AND created_at < ${cutoffs.auditLog})::int AS "auditLog",
+            AND created_at < ${cutoffs.auditLog}
+            AND NOT (action LIKE ANY(${timeRecordPatterns}::text[])
+              AND created_at >= now() - make_interval(days => ${AUDIT_LOG_TIME_RECORD_FLOOR_DAYS}))
+        )::int AS "auditLog",
         (SELECT count(*) FROM documents
           WHERE organization_id = ${org}
             AND deleted_at < ${cutoffs.deletedDocuments}

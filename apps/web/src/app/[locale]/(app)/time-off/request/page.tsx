@@ -8,12 +8,12 @@ import { AlertTriangle, ChevronLeft, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { getStoredSession } from "@/lib/auth";
 import { getApiClient } from "@/lib/api-client";
-import {
-  LEAVE_NOTES_MAX_LENGTH,
-  type LeaveType,
-  type BlackoutPeriod,
-} from "@librehr/contracts";
+import { LEAVE_NOTES_MAX_LENGTH } from "@librehr/contracts";
 import { LeaveNotesField } from "@/components/leave-notes-field";
+import { LoadError } from "@/components/load-error";
+import { leaveSubmitErrorKey } from "./submit-error";
+import { useLeaveFormOptions } from "./use-leave-form-options";
+import { HalfDayCheckbox } from "./half-day-checkbox";
 
 export default function RequestLeavePage() {
   const router = useRouter();
@@ -24,9 +24,10 @@ export default function RequestLeavePage() {
   const tNav = useTranslations("nav");
   const tCommon = useTranslations("common");
 
-  const [leaveTypes, setLeaveTypes] = React.useState<LeaveType[]>([]);
-  const [blackouts, setBlackouts] = React.useState<BlackoutPeriod[]>([]);
-  const [selectedType, setSelectedType] = React.useState("");
+  const { leaveTypes, blackouts, typesFailed, retry } = useLeaveFormOptions();
+  const [chosenType, setSelectedType] = React.useState("");
+  // The first type is preselected once the types arrive.
+  const selectedType = chosenType || leaveTypes[0]?.id || "";
   const [startDate, setStartDate] = React.useState("");
   const [endDate, setEndDate] = React.useState("");
   const [halfDayStart, setHalfDayStart] = React.useState(false);
@@ -36,25 +37,6 @@ export default function RequestLeavePage() {
   // PRIV-8 (D-17): the server refuses longer notes; the form blocks them first.
   const notesTooLong = notes.length > LEAVE_NOTES_MAX_LENGTH;
   const [error, setError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    const session = getStoredSession();
-    if (!session) return;
-
-    const client = getApiClient();
-    Promise.all([
-      client.listLeaveTypes().catch(() => []),
-      client.listBlackoutPeriods().catch(() => []),
-    ])
-      .then(([types, bo]: [LeaveType[], BlackoutPeriod[]]) => {
-        setLeaveTypes(types);
-        setBlackouts(bo);
-        if (types.length > 0 && types[0]) {
-          setSelectedType(types[0].id);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   const activeBlackoutConflict = React.useMemo(() => {
     if (!startDate || !endDate) return null;
@@ -71,6 +53,8 @@ export default function RequestLeavePage() {
   const currentType = React.useMemo(() => {
     return leaveTypes.find((t) => t.id === selectedType);
   }, [leaveTypes, selectedType]);
+  // LEA-001: a whole-days type never sends half days, even if ticked before.
+  const halfDaysAllowed = currentType?.halfDaysAllowed !== false;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,26 +76,15 @@ export default function RequestLeavePage() {
         leaveTypeId: selectedType,
         startDate,
         endDate,
-        halfDayStart,
-        halfDayEnd,
+        halfDayStart: halfDaysAllowed && halfDayStart,
+        halfDayEnd: halfDaysAllowed && halfDayEnd,
         notes: notes || undefined,
       });
 
       router.push(`/${locale}/time-off`);
     } catch (err: unknown) {
-      setError(
-        typeof err === "object" &&
-          err !== null &&
-          "code" in err &&
-          err.code === "COVERAGE_NOT_CONFIGURED"
-          ? t("coverageNotConfigured")
-          : typeof err === "object" &&
-              err !== null &&
-              "code" in err &&
-              err.code === "COVERAGE_UNVERIFIABLE"
-            ? t("coverageUnverifiable")
-            : t("requestFailed"),
-      );
+      // Say why it was refused: retrying the same dates would fail again.
+      setError(t(leaveSubmitErrorKey(err)));
     } finally {
       setSubmitting(false);
     }
@@ -173,22 +146,30 @@ export default function RequestLeavePage() {
             >
               {t("leaveType")}
             </label>
-            <select
-              id="leave-type"
-              value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value)}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
-              required
-            >
-              {leaveTypes.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}{" "}
-                  {type.isPaid
-                    ? `(${t("paidLeave")})`
-                    : `(${t("unpaidLeave")})`}
-                </option>
-              ))}
-            </select>
+            {typesFailed ? (
+              <LoadError
+                message={t("leaveTypesLoadError")}
+                retryLabel={t("retry")}
+                onRetry={retry}
+              />
+            ) : (
+              <select
+                id="leave-type"
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value)}
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
+                required
+              >
+                {leaveTypes.map((type) => (
+                  <option key={type.id} value={type.id}>
+                    {type.name}{" "}
+                    {type.isPaid
+                      ? `(${t("paidLeave")})`
+                      : `(${t("unpaidLeave")})`}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {currentType && (
               <div className="mt-2.5 rounded-lg border border-border bg-surface-raised/60 p-3 space-y-1.5 text-xs">
@@ -200,6 +181,15 @@ export default function RequestLeavePage() {
                     <Badge variant="outline" className="font-mono text-xs">
                       {currentType.legalReference}
                     </Badge>
+                  )}
+                  {currentType.countsWorkingDays === false && (
+                    <Badge variant="outline">{t("countsCalendarDays")}</Badge>
+                  )}
+                  {!halfDaysAllowed && (
+                    <Badge variant="outline">{t("wholeDaysOnly")}</Badge>
+                  )}
+                  {currentType.requiresApproval === false && (
+                    <Badge variant="outline">{t("noApprovalNeeded")}</Badge>
                   )}
                   {currentType.requiresAttachment && (
                     <Badge variant="warning" className="gap-1 text-xs">
@@ -232,21 +222,14 @@ export default function RequestLeavePage() {
                 onChange={(e) => setStartDate(e.target.value)}
                 required
               />
-              <div className="mt-2 flex items-center gap-2">
-                <input
-                  type="checkbox"
+              {halfDaysAllowed && (
+                <HalfDayCheckbox
                   id="halfDayStart"
+                  label={t("halfDayStart")}
                   checked={halfDayStart}
-                  onChange={(e) => setHalfDayStart(e.target.checked)}
-                  className="rounded-sm border-border text-primary focus:ring-focus-ring"
+                  onChange={setHalfDayStart}
                 />
-                <label
-                  htmlFor="halfDayStart"
-                  className="text-xs text-muted-foreground"
-                >
-                  {t("halfDayStart")}
-                </label>
-              </div>
+              )}
             </div>
 
             <div>
@@ -263,21 +246,14 @@ export default function RequestLeavePage() {
                 onChange={(e) => setEndDate(e.target.value)}
                 required
               />
-              <div className="mt-2 flex items-center gap-2">
-                <input
-                  type="checkbox"
+              {halfDaysAllowed && (
+                <HalfDayCheckbox
                   id="halfDayEnd"
+                  label={t("halfDayEnd")}
                   checked={halfDayEnd}
-                  onChange={(e) => setHalfDayEnd(e.target.checked)}
-                  className="rounded-sm border-border text-primary focus:ring-focus-ring"
+                  onChange={setHalfDayEnd}
                 />
-                <label
-                  htmlFor="halfDayEnd"
-                  className="text-xs text-muted-foreground"
-                >
-                  {t("halfDayEnd")}
-                </label>
-              </div>
+              )}
             </div>
           </div>
 
@@ -294,7 +270,7 @@ export default function RequestLeavePage() {
             <Button
               type="submit"
               variant="default"
-              disabled={submitting || notesTooLong}
+              disabled={submitting || notesTooLong || !selectedType}
             >
               {submitting ? t("submitting") : t("submitRequest")}
             </Button>

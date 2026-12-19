@@ -36,6 +36,8 @@ vi.mock("@librehr/db", async (importOriginal) => ({
 
 const { configureSchedule, dispatchDueJobs } =
   await import("../src/lib/scheduler.js");
+const { EnqueuedIndex, MAX_JOBS_PER_PERIOD } =
+  await import("../src/lib/enqueued-index.js");
 const { handleSchedulerTick } = await import("../src/queues/scheduler.tick.js");
 const { InvalidPayloadError } = await import("../src/lib/job-errors.js");
 const { QUEUE_RETENTION } = await import("../src/lib/queue-setup.js");
@@ -67,8 +69,15 @@ function fakeBoss() {
         return `job-${jobs.length}`;
       },
     ),
-    findJobs: vi.fn(async (name: string, opts: { key: string }) =>
-      jobs.filter((j) => j.name === name && j.key === opts.key),
+    findJobs: vi.fn(
+      async (name: string, opts: { key?: string; limit?: number }) =>
+        jobs
+          .filter(
+            (j) =>
+              j.name === name && (opts.key === undefined || j.key === opts.key),
+          )
+          .slice(0, opts.limit ?? 1000)
+          .map((j) => ({ state: j.state, singletonKey: j.key })),
     ),
   };
 }
@@ -85,7 +94,147 @@ beforeEach(() => {
   logger.error.mockClear();
 });
 
+describe("EnqueuedIndex", () => {
+  const payload = (organizationId: string, closeDate: string) => ({
+    organizationId,
+    closeDate,
+  });
+
+  it("lists a queue once, then answers from memory", async () => {
+    const boss = fakeBoss();
+    await boss.send(
+      "time.close-day",
+      {},
+      {
+        singletonKey: `${ORG_A}:2026-11-10`,
+      },
+    );
+    boss.jobs[0]!.state = "completed";
+    const index = new EnqueuedIndex(boss);
+
+    expect(
+      await index.enqueueOnce("time.close-day", payload(ORG_A, "2026-11-10")),
+    ).toBe(false);
+    expect(
+      await index.enqueueOnce("time.close-day", payload(ORG_B, "2026-11-10")),
+    ).toBe(true);
+    // The key just sent is known without asking pg-boss again.
+    expect(
+      await index.enqueueOnce("time.close-day", payload(ORG_B, "2026-11-10")),
+    ).toBe(false);
+    expect(boss.findJobs).toHaveBeenCalledTimes(1);
+    expect(boss.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores cancelled jobs, so an operator can have a period re-run", async () => {
+    const boss = fakeBoss();
+    await boss.send(
+      "time.close-day",
+      {},
+      {
+        singletonKey: `${ORG_A}:2026-11-10`,
+      },
+    );
+    boss.jobs[0]!.state = "cancelled";
+    expect(
+      await new EnqueuedIndex(boss).enqueueOnce(
+        "time.close-day",
+        payload(ORG_A, "2026-11-10"),
+      ),
+    ).toBe(true);
+  });
+
+  it("re-sends a failed period, also when each key is looked up", async () => {
+    const boss = fakeBoss();
+    for (const day of ["08", "09", "10"]) {
+      await boss.send(
+        "time.close-day",
+        {},
+        { singletonKey: `${ORG_A}:2026-11-${day}` },
+      );
+    }
+    for (const job of boss.jobs) job.state = "failed";
+    boss.jobs[0]!.state = "completed";
+    // Limit 2 with 3 jobs: lookUp path.
+    const index = new EnqueuedIndex(boss, 2);
+    expect(
+      await index.enqueueOnce("time.close-day", payload(ORG_A, "2026-11-08")),
+    ).toBe(false);
+    expect(
+      await index.enqueueOnce("time.close-day", payload(ORG_A, "2026-11-09")),
+    ).toBe(true);
+    // Listed path.
+    expect(
+      await new EnqueuedIndex(boss).enqueueOnce(
+        "time.close-day",
+        payload(ORG_A, "2026-11-10"),
+      ),
+    ).toBe(true);
+  });
+
+  it("looks each key up when the queue holds more jobs than the limit", async () => {
+    const boss = fakeBoss();
+    for (const day of ["08", "09", "10"]) {
+      await boss.send(
+        "time.close-day",
+        {},
+        {
+          singletonKey: `${ORG_A}:2026-11-${day}`,
+        },
+      );
+    }
+    for (const job of boss.jobs) job.state = "completed";
+    // Limit 2 with 3 jobs: the list is truncated and must not be trusted.
+    const index = new EnqueuedIndex(boss, 2);
+    expect(
+      await index.enqueueOnce("time.close-day", payload(ORG_A, "2026-11-10")),
+    ).toBe(false);
+    expect(
+      await index.enqueueOnce("time.close-day", payload(ORG_A, "2026-11-11")),
+    ).toBe(true);
+    expect(boss.findJobs.mock.calls.map(([, opts]) => opts)).toEqual([
+      { limit: 2 },
+      { key: `${ORG_A}:2026-11-10` },
+      { key: `${ORG_A}:2026-11-11` },
+    ]);
+  });
+});
+
 describe("dispatchDueJobs", () => {
+  it("reads the enqueued periods once per queue, not per organization", async () => {
+    orgs.push(
+      { organizationId: ORG_A, timeZone: "Europe/Madrid" },
+      { organizationId: ORG_B, timeZone: "Europe/Madrid" },
+    );
+    const boss = fakeBoss();
+    const deps = {
+      sql,
+      boss,
+      logger,
+      clock: clockAt("2026-11-12T08:00:00Z"),
+      config: {
+        enabled: true,
+        graceMinutes: 30,
+        jobs: ["time.close-day", "audit.verify-chain"] as const,
+      },
+    };
+    expect(await dispatchDueJobs(deps, "tick-1")).toMatchObject({
+      enqueued: 8,
+      alreadyEnqueued: 0,
+    });
+    // Two queues, two organizations, two days each: 8 lookups before.
+    expect(boss.findJobs).toHaveBeenCalledTimes(2);
+
+    boss.findJobs.mockClear();
+    expect(await dispatchDueJobs(deps, "tick-2")).toMatchObject({
+      enqueued: 0,
+      alreadyEnqueued: 8,
+    });
+    expect(boss.findJobs).toHaveBeenCalledTimes(2);
+    // Each organization's zones are still read in its own tenant context.
+    expect(tenantCalls).toEqual([ORG_A, ORG_B, ORG_A, ORG_B]);
+  });
+
   it("enqueues each due job per organization with its payload and singleton key", async () => {
     orgs.push({ organizationId: ORG_A, timeZone: "Europe/Madrid" });
     const boss = fakeBoss();
@@ -149,7 +298,7 @@ describe("dispatchDueJobs", () => {
     expect(tenantCalls).toEqual([ORG_A]);
   });
 
-  it("does not enqueue a period again once its job has run or failed", async () => {
+  it("does not enqueue a period again once its job has run, but re-drives a failed one (audit 29)", async () => {
     orgs.push({ organizationId: ORG_A, timeZone: "Europe/Madrid" });
     const boss = fakeBoss();
     const deps = {
@@ -168,13 +317,26 @@ describe("dispatchDueJobs", () => {
     boss.jobs[0]!.state = "completed";
     boss.jobs[1]!.state = "failed";
 
+    // The failed period (retries exhausted) is sent again; the completed
+    // one is not.
     const again = await dispatchDueJobs(deps, "tick-2");
-    expect(again).toMatchObject({ enqueued: 0, alreadyEnqueued: 2 });
-    expect(boss.jobs).toHaveLength(2);
+    expect(again).toMatchObject({ enqueued: 1, alreadyEnqueued: 1 });
+    expect(boss.jobs).toHaveLength(3);
+    expect(boss.jobs[2]!.key).toBe(boss.jobs[1]!.key);
+
+    // Bounded: after MAX_JOBS_PER_PERIOD failed jobs the period is left alone.
+    boss.jobs[2]!.state = "failed";
+    await dispatchDueJobs(deps, "tick-3");
+    expect(boss.jobs).toHaveLength(4);
+    boss.jobs[3]!.state = "failed";
+    const capped = await dispatchDueJobs(deps, "tick-4");
+    expect(capped).toMatchObject({ enqueued: 0, alreadyEnqueued: 2 });
+    expect(boss.jobs).toHaveLength(4);
+    expect(MAX_JOBS_PER_PERIOD).toBe(3);
 
     // An operator-cancelled job is enqueued again.
     boss.jobs[0]!.state = "cancelled";
-    const third = await dispatchDueJobs(deps, "tick-3");
+    const third = await dispatchDueJobs(deps, "tick-5");
     expect(third).toMatchObject({ enqueued: 1, alreadyEnqueued: 1 });
   });
 

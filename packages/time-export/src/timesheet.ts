@@ -1,8 +1,9 @@
 import {
   addDays,
   buildLocalPeriodTimesheet,
-  foldSessions,
+  foldSessionsWithUnmatched,
   localPeriodBounds,
+  type FoldedSessions,
   type EmploymentPeriod,
   type LocalPeriodTimesheetResult,
 } from "@librehr/core";
@@ -13,6 +14,8 @@ import {
   type TenantTx,
   type TimeEventRow,
 } from "@librehr/db";
+import { loadDaysOff } from "./days-off.js";
+import { loadWorkingTimePolicy } from "./working-time-policy.js";
 import { createZoneResolver, type ZoneResolver } from "./zone-resolver.js";
 
 const timeRepo = new TimeRepository();
@@ -20,7 +23,14 @@ const scheduleRepo = new ScheduleRepository();
 
 /** Folds stored time events into work sessions (corrections applied). */
 export function foldRecordedEvents(events: readonly TimeEventRow[]) {
-  return foldSessions(
+  return foldRecordedEventsWithUnmatched(events).sessions;
+}
+
+/** {@link foldRecordedEvents}, with the clock-outs that closed no session. */
+function foldRecordedEventsWithUnmatched(
+  events: readonly TimeEventRow[],
+): FoldedSessions {
+  return foldSessionsWithUnmatched(
     events.map((event) => ({
       id: event.id,
       organizationId: event.organizationId,
@@ -54,6 +64,12 @@ export interface TimesheetArgs {
    * need no schedule. Omitted or null: employed every day.
    */
   employmentPeriods?: readonly EmploymentPeriod[] | null | undefined;
+  /**
+   * TIM-005 rest required before a workday no schedule covers: the
+   * organization policy's. Omitted: read from the policy (pass it when
+   * building many timesheets in one transaction).
+   */
+  defaultMinimumDailyRestHours?: number | undefined;
 }
 
 export interface LoadedTimesheet {
@@ -74,8 +90,10 @@ export interface LoadedTimesheet {
 const EDGE_DAYS = 1;
 
 /**
- * TIM-004/TIM-005: one events query and one schedule query for the whole
- * period; core splits work into local days (local midnight to local
+ * TIM-004/TIM-005: one events query, one schedule query, the days off
+ * (location holidays, approved leave) for the whole period, and the
+ * working-time policy unless `args` carries its rest; core splits work
+ * into local days (local midnight to local
  * midnight, so 23 or 25 hours across DST) and resolves each day's schedule.
  * The events are returned too, so callers that also need them (exports) do
  * not query them twice.
@@ -104,7 +122,17 @@ export async function buildTimesheet(
     args.startDate,
     args.endDate,
   );
-  const timesheet = computeTimesheet(args, timeZone, events, schedules);
+  const daysOff = await loadDaysOff(tx, [args], args);
+  const defaultMinimumDailyRestHours =
+    args.defaultMinimumDailyRestHours ??
+    (await loadWorkingTimePolicy(tx)).minimumDailyRestHours;
+  const timesheet = computeTimesheet(
+    { ...args, defaultMinimumDailyRestHours },
+    timeZone,
+    events,
+    schedules,
+    daysOff.get(args.employeeId),
+  );
   return { timesheet, events, timeZone };
 }
 
@@ -117,18 +145,29 @@ function eventWindow(startDate: string, endDate: string, timeZone: string) {
 }
 
 function computeTimesheet(
-  args: Pick<TimesheetArgs, "startDate" | "endDate" | "employmentPeriods">,
+  args: Pick<
+    TimesheetArgs,
+    | "startDate"
+    | "endDate"
+    | "employmentPeriods"
+    | "defaultMinimumDailyRestHours"
+  >,
   timeZone: string,
   events: readonly TimeEventRow[],
   schedules: readonly ScheduleSpanRow[],
+  daysOff: ReadonlyMap<string, number> | undefined,
 ): LocalPeriodTimesheetResult {
+  const folded = foldRecordedEventsWithUnmatched(events);
   return buildLocalPeriodTimesheet({
     startDate: args.startDate,
     endDate: args.endDate,
     timeZone,
-    sessions: foldRecordedEvents(events),
+    sessions: folded.sessions,
+    unmatchedClockOuts: folded.unmatchedClockOuts,
     schedules,
     employmentPeriods: args.employmentPeriods,
+    daysOff,
+    defaultMinimumDailyRestHours: args.defaultMinimumDailyRestHours,
   });
 }
 
@@ -156,6 +195,8 @@ export async function buildPeriodTimesheets(
     period.startDate,
     period.endDate,
   );
+  const daysOff = await loadDaysOff(tx, employees, period);
+  const { minimumDailyRestHours } = await loadWorkingTimePolicy(tx);
   const results = new Map<string, LocalPeriodTimesheetResult>();
   for (const [zone, group] of membersByZone) {
     const window = eventWindow(period.startDate, period.endDate, zone);
@@ -175,10 +216,15 @@ export async function buildPeriodTimesheets(
       results.set(
         employeeId,
         computeTimesheet(
-          { ...period, employmentPeriods },
+          {
+            ...period,
+            employmentPeriods,
+            defaultMinimumDailyRestHours: minimumDailyRestHours,
+          },
           zone,
           eventsByEmployee.get(employeeId) ?? [],
           schedules.get(employeeId) ?? [],
+          daysOff.get(employeeId),
         ),
       );
     }

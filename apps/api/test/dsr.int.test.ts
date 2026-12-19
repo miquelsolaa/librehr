@@ -166,10 +166,23 @@ describe("GET /v1/employees/:id/dsr-export", () => {
         VALUES (${orgId}, ${r.employeeId}, 'EC-NAME', 'spouse', '600000000')`;
       // Audit: one entry about the subject by the manager, one about the manager
       // (must not appear), one about the subject's user account.
-      await db.sql`INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, metadata)
+      await withTenant(
+        db.sql,
+        { organizationId: orgId },
+        (
+          tx,
+        ) => tx`INSERT INTO audit_log (organization_id, actor_id, action, resource_type, resource_id, metadata)
         VALUES (${orgId}, ${m.id}, 'employee.update', 'employee', ${r.employeeId}, '{"note":"AUDIT-DETAIL"}'),
                (${orgId}, ${r.id}, 'employee.update', 'employee', ${m.employeeId}, null),
-               (${orgId}, ${r.id}, 'auth.sign_in', 'user', ${r.id}, null)`;
+               (${orgId}, ${r.id}, 'auth.sign_in', 'user', ${r.id}, null),
+               (${orgId}, ${m.id}, 'inspector.timesheet_access', 'timesheet', ${r.employeeId}, null),
+               (${orgId}, ${m.id}, 'document.download', 'document', ${m.employeeId},
+                 ${tx.json({ employeeId: r.employeeId })}),
+               (${orgId}, ${m.id}, 'shift.swap.approved', 'shift_swap', ${m.employeeId},
+                 ${tx.json({ requesterId: m.employeeId, targetEmployeeId: r.employeeId })}),
+               (${orgId}, ${m.id}, 'document.download', 'document', ${r.employeeId},
+                 ${tx.json({ employeeId: m.employeeId })})`,
+      );
 
       const hashRows = await db.sql<{ passwordHash: string | null }[]>`
         SELECT password_hash AS "passwordHash" FROM users WHERE id = ${r.id}`;
@@ -222,6 +235,18 @@ describe("GET /v1/employees/:id/dsr-export", () => {
       expect(
         exported.auditEntries.filter((e) => e.action === "employee.update"),
       ).toHaveLength(1);
+      // Finding 79: inspector access, downloads and swaps naming the subject
+      // are included; an entry about someone else is not.
+      expect(actions).toEqual(
+        expect.arrayContaining([
+          "inspector.timesheet_access",
+          "document.download",
+          "shift.swap.approved",
+        ]),
+      );
+      expect(
+        exported.auditEntries.filter((e) => e.action === "document.download"),
+      ).toHaveLength(1);
       for (const e of exported.auditEntries) {
         expect(e).not.toHaveProperty("actorId");
         expect(["self", "other", "system"]).toContain(e.actor);
@@ -254,6 +279,146 @@ describe("GET /v1/employees/:id/dsr-export", () => {
         headers: as(a.admin),
       });
       expect(res.status).toBe(404);
+    });
+  });
+
+  // Audit finding 36: every personal-data table in the export, all stored
+  // document versions, and no storage keys or other people's ids.
+  describe("complete categories", () => {
+    type Row = Record<string, unknown>;
+    let body: Record<string, unknown>;
+    let text: string;
+    const list = (key: string) => body[key] as Row[];
+
+    beforeAll(async () => {
+      const r = a.report;
+      const m = a.manager;
+      const o = a.orgId;
+      const [tpl] = await db.sql<{ id: string }[]>`
+        INSERT INTO shift_templates (organization_id, name, code, start_time, end_time)
+        VALUES (${o}, 'SHIFT-TPL', 'ST', '06:00', '14:00') RETURNING id`;
+      await db.sql`INSERT INTO shift_assignments (organization_id, employee_id, shift_template_id, date, notes)
+        VALUES (${o}, ${r.employeeId}, ${tpl!.id}, '2026-03-02', 'SHIFT-NOTE-R'),
+               (${o}, ${m.employeeId}, ${tpl!.id}, '2026-03-02', 'SHIFT-NOTE-M')`;
+      await db.sql`INSERT INTO shift_swaps (organization_id, requester_id, requester_date, target_employee_id, target_date, reason)
+        VALUES (${o}, ${m.employeeId}, '2026-03-03', ${r.employeeId}, '2026-03-04', 'SWAP-REASON')`;
+      const [sched] = await db.sql<{ id: string }[]>`
+        INSERT INTO schedules (organization_id, name) VALUES (${o}, 'SCHED-R') RETURNING id`;
+      await db.sql`INSERT INTO employee_schedules (organization_id, employee_id, schedule_id, effective_from)
+        VALUES (${o}, ${r.employeeId}, ${sched!.id}, '2026-01-01')`;
+      const [lt] = await db.sql<{ id: string }[]>`
+        INSERT INTO leave_types (organization_id, name, code) VALUES (${o}, 'LT-DSR', 'ltdsr') RETURNING id`;
+      const [pol] = await db.sql<{ id: string }[]>`
+        INSERT INTO leave_policies (organization_id, leave_type_id, name)
+        VALUES (${o}, ${lt!.id}, 'POLICY-R') RETURNING id`;
+      await db.sql`INSERT INTO leave_policy_assignments (organization_id, employee_id, leave_policy_id, effective_from)
+        VALUES (${o}, ${r.employeeId}, ${pol!.id}, '2026-01-01')`;
+      await db.sql`INSERT INTO time_bank_records (organization_id, employee_id, actor_id, reference_date, type, minutes, notes)
+        VALUES (${o}, ${r.employeeId}, ${m.id}, '2026-02-02', 'overtime', 90, 'TIMEBANK-NOTE')`;
+      await db.sql`INSERT INTO timesheet_closures (organization_id, employee_id, actor_id, period_start, period_end, action, totals, time_zone)
+        VALUES (${o}, ${r.employeeId}, ${m.id}, '2026-01-01', '2026-01-31', 'close', '{"workedMinutes":9600}'::jsonb, 'Europe/Madrid')`;
+      await db.sql`INSERT INTO approval_delegations (organization_id, manager_employee_id, delegate_employee_id, start_date, end_date, reason)
+        VALUES (${o}, ${m.employeeId}, ${r.employeeId}, '2026-04-01', '2026-04-10', 'DELEGATION-REASON')`;
+      await db.sql`INSERT INTO org_groups (organization_id, kind, name, lead_employee_id)
+        VALUES (${o}, 'project', 'GROUP-LED-R', ${r.employeeId})`;
+      const [doc] = await db.sql<{ id: string }[]>`
+        INSERT INTO documents (organization_id, employee_id, title, category, created_by_id)
+        VALUES (${o}, ${r.employeeId}, 'DOC-R', 'payslips', ${m.id}) RETURNING id`;
+      await db.sql`INSERT INTO document_versions (organization_id, document_id, version_number, filename, mime_type, size_bytes, sha256_hash, storage_key, uploaded_by_id)
+        VALUES (${o}, ${doc!.id}, 1, 'v1.pdf', 'application/pdf', 10, 'aa', 'STORAGE-KEY-V1', ${m.id}),
+               (${o}, ${doc!.id}, 2, 'v2.pdf', 'application/pdf', 20, 'bb', 'STORAGE-KEY-V2', ${m.id})`;
+      const [policyDoc] = await db.sql<{ id: string }[]>`
+        INSERT INTO documents (organization_id, title, category, audience_type, created_by_id)
+        VALUES (${o}, 'POLICY-DOC', 'policies', 'company', ${m.id}) RETURNING id`;
+      await db.sql`INSERT INTO document_acknowledgements (organization_id, document_id, employee_id)
+        VALUES (${o}, ${policyDoc!.id}, ${r.employeeId})`;
+      await db.sql`INSERT INTO personal_access_tokens (organization_id, user_id, name, prefix, scopes, token_hash)
+        VALUES (${o}, ${r.id}, 'PAT-R', 'lhr_dsr', '["employees:read"]'::jsonb, 'PAT-HASH-SECRET')`;
+      await db.sql`INSERT INTO sso_identities (organization_id, user_id, issuer, subject)
+        VALUES (${o}, ${r.id}, 'https://idp.example.test', 'SSO-SUBJECT-R')`;
+      const [user] = await db.sql<
+        { email: string }[]
+      >`SELECT email FROM users WHERE id = ${r.id}`;
+      await db.sql`INSERT INTO invitations (organization_id, email, token, expires_at, role)
+        VALUES (${o}, ${user!.email}, 'INVITE-TOKEN-SECRET', now() + interval '1 day', 'employee')`;
+
+      const res = await app.request(path(r.employeeId), { headers: as(r) });
+      expect(res.status).toBe(200);
+      body = (await res.json()) as Record<string, unknown>;
+      text = JSON.stringify(body);
+    });
+
+    it("lists every stored version of the person's documents, without storage keys", () => {
+      const doc = list("documents").find((d) => d["title"] === "DOC-R");
+      expect(doc).toBeDefined();
+      const versions = doc!["versions"] as Row[];
+      expect(versions.map((v) => v["filename"])).toEqual(["v1.pdf", "v2.pdf"]);
+      expect(text).not.toContain("STORAGE-KEY");
+      expect(text).not.toContain("storageKey");
+      expect(text).not.toContain("createdById");
+      expect(text).not.toContain("uploadedById");
+    });
+
+    it("includes shifts, swaps, schedules and leave policy assignments", () => {
+      expect(list("shiftAssignments").map((s) => s["notes"])).toEqual([
+        "SHIFT-NOTE-R",
+      ]);
+      expect(list("shiftAssignments")[0]?.["shiftName"]).toBe("SHIFT-TPL");
+      expect(list("shiftSwaps")).toEqual([
+        expect.objectContaining({ role: "target", reason: "SWAP-REASON" }),
+      ]);
+      expect(list("schedules").map((s) => s["scheduleName"])).toContain(
+        "SCHED-R",
+      );
+      expect(
+        list("leavePolicyAssignments").map((p) => p["policyName"]),
+      ).toContain("POLICY-R");
+    });
+
+    it("includes the time bank, monthly closures and delegations", () => {
+      expect(list("timeBankRecords")).toEqual([
+        expect.objectContaining({ minutes: 90, notes: "TIMEBANK-NOTE" }),
+      ]);
+      expect(list("timesheetClosures")).toEqual([
+        expect.objectContaining({
+          action: "close",
+          totals: { workedMinutes: 9600 },
+        }),
+      ]);
+      expect(list("approvalDelegations")).toEqual([
+        expect.objectContaining({
+          role: "delegate",
+          reason: "DELEGATION-REASON",
+        }),
+      ]);
+      expect(list("leadRoles")).toContainEqual({
+        kind: "group",
+        name: "GROUP-LED-R",
+      });
+    });
+
+    it("includes acknowledgements, account, tokens, SSO identities and invitations", () => {
+      expect(
+        list("documentAcknowledgements").map((d) => d["documentTitle"]),
+      ).toContain("POLICY-DOC");
+      const account = body["account"] as Row;
+      expect(account["role"]).toBe("employee");
+      expect(typeof account["email"]).toBe("string");
+      expect(list("accessTokens").map((t) => t["name"])).toEqual(["PAT-R"]);
+      expect(list("ssoIdentities").map((i) => i["subject"])).toEqual([
+        "SSO-SUBJECT-R",
+      ]);
+      expect(list("invitations").length).toBeGreaterThan(0);
+    });
+
+    it("never exports token hashes or other people's ids", () => {
+      expect(text).not.toContain("PAT-HASH-SECRET");
+      expect(text).not.toContain("INVITE-TOKEN-SECRET");
+      expect(text).not.toContain("SHIFT-NOTE-M");
+      const { employee: _e, ...categories } = body;
+      const rest = JSON.stringify(categories);
+      expect(rest).not.toContain(a.manager.employeeId);
+      expect(rest).not.toContain(a.manager.id);
     });
   });
 });

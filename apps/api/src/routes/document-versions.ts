@@ -12,7 +12,6 @@ import {
   DocumentRepository,
   DocumentVersionRepository,
   decryptEnvelope,
-  encryptEnvelope,
   withTenant,
   type DocumentRow,
   type TenantTx,
@@ -21,6 +20,10 @@ import { AppError, ForbiddenError, NotFoundError } from "../errors/index.js";
 import { assertUploadClean } from "../lib/document-scan.js";
 import { decodeDocumentUpload } from "../lib/document-upload.js";
 import { IdParamSchema, parseJsonBody, parseParams } from "../lib/validate.js";
+import {
+  discardStoredDocuments,
+  storeEncryptedDocument,
+} from "../lib/document-storage.js";
 import { logger } from "../middleware/logger.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can, permissionScope, roleContext } from "../policies/can.js";
@@ -30,10 +33,12 @@ import type { StoragePort } from "../ports/storage.js";
 import type { DocumentRouteOptions } from "./documents.js";
 import { createDocumentRateLimiters } from "./document-rate-limits.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
+import { queueWebhookEvent } from "../lib/webhook-outbox.js";
 const notFound = () => new NotFoundError({ detail: "Document not found" });
 
 function userOf(c: Context): AuthUser {
-  return (c.get as (key: string) => unknown)("user") as AuthUser;
+  return c.get("user");
 }
 
 /**
@@ -100,25 +105,25 @@ export function createDocumentVersionRoutes(
       const tenant = { organizationId: user.organizationId, userId: user.id };
       await withTenant(sql, tenant, (tx) => documentWithHistory(c, tx, id));
       await assertUploadClean(sql, user, options.malwareScanner, upload.bytes);
+      // Stored with no transaction open (DOC-004 storage rule): the row lock
+      // on the document is taken only for the short metadata transaction.
       const storageKey = `orgs/${user.organizationId}/docs/${crypto.randomUUID()}`;
-      const encrypted = Buffer.from(
-        encryptEnvelope(upload.bytes.toString("base64")),
-        "utf-8",
-      );
-      let attemptedWrite = false;
+      const sha256Hash = await storeEncryptedDocument(
+        storagePort,
+        storageKey,
+        upload.bytes,
+      ).catch(async (error: unknown) => {
+        // A failed put can still leave a partial or acknowledged-late object.
+        await discardStoredDocuments(storagePort, [storageKey]);
+        throw error;
+      });
 
       const updated = await withTenant(sql, tenant, async (tx) => {
-        // Locked and checked before the blob is written, so an unknown or
-        // foreign id leaves no orphaned object in storage.
+        // Checked again under the lock: the document may have been
+        // deleted while the file was stored. The caller then gets a 404
+        // and the stored file is removed.
         const versionNumber = await versionRepo.lockNextVersionNumber(tx, id);
         if (versionNumber === null) throw notFound();
-
-        attemptedWrite = true;
-        await storagePort.put(
-          storageKey,
-          encrypted,
-          "application/octet-stream",
-        );
         await versionRepo.addVersion(tx, {
           documentId: id,
           versionNumber,
@@ -126,10 +131,7 @@ export function createDocumentVersionRoutes(
           filename: upload.sanitizedFilename,
           mimeType: upload.mimeType,
           sizeBytes: upload.bytes.length,
-          sha256Hash: crypto
-            .createHash("sha256")
-            .update(upload.bytes)
-            .digest("hex"),
+          sha256Hash,
           uploadedById: user.id,
         });
         const doc = await docRepo.findById(tx, id);
@@ -146,21 +148,25 @@ export function createDocumentVersionRoutes(
             versionNumber,
           },
         });
+        await queueWebhookEvent(tx, "document.uploaded", {
+          documentId: id,
+          employeeId: doc.employeeId,
+          version: versionNumber,
+        });
         return doc;
       }).catch(async (error: unknown) => {
-        if (attemptedWrite) {
-          try {
-            // A connection can drop after COMMIT. Check for a reference
-            // before removing the object or a committed version could break.
-            const referenced = await withTenant(sql, tenant, (tx) =>
-              versionRepo.hasStorageKey(tx, id, storageKey),
-            );
-            if (!referenced) await storagePort.delete(storageKey);
-          } catch {
-            logger.warn({
-              msg: "Could not reconcile a failed document version write",
-            });
-          }
+        try {
+          // A connection can drop after COMMIT. Check for a reference
+          // before removing the object or a committed version could break.
+          const referenced = await withTenant(sql, tenant, (tx) =>
+            versionRepo.hasStorageKey(tx, id, storageKey),
+          );
+          if (!referenced)
+            await discardStoredDocuments(storagePort, [storageKey]);
+        } catch {
+          logger.warn({
+            msg: "Could not reconcile a failed document version write",
+          });
         }
         throw error;
       });
@@ -182,14 +188,10 @@ export function createDocumentVersionRoutes(
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Document not found",
     });
-    const versions = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        await documentWithHistory(c, tx, id);
-        return versionRepo.listVersions(tx, id);
-      },
-    );
+    const versions = await withUserTenant(sql, user, async (tx) => {
+      await documentWithHistory(c, tx, id);
+      return versionRepo.listVersions(tx, id);
+    });
     c.header("Cache-Control", "no-store");
     return c.json(
       versions.map((v) => ({ ...v, createdAt: v.createdAt.toISOString() })),
@@ -206,28 +208,24 @@ export function createDocumentVersionRoutes(
         DocumentVersionParamsSchema,
         { detail: "Document not found" },
       );
-      const version = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          const doc = await documentWithHistory(c, tx, id);
-          const found = await versionRepo.findVersion(tx, id, versionNumber);
-          if (!found) throw notFound();
-          // ADM-002: every document access is audited, with ids only.
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "document.download",
-            resourceType: "document",
-            resourceId: id,
-            metadata: {
-              employeeId: doc.employeeId,
-              category: doc.category,
-              versionNumber,
-            },
-          });
-          return found;
-        },
-      );
+      const version = await withUserTenant(sql, user, async (tx) => {
+        const doc = await documentWithHistory(c, tx, id);
+        const found = await versionRepo.findVersion(tx, id, versionNumber);
+        if (!found) throw notFound();
+        // ADM-002: every document access is audited, with ids only.
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "document.download",
+          resourceType: "document",
+          resourceId: id,
+          metadata: {
+            employeeId: doc.employeeId,
+            category: doc.category,
+            versionNumber,
+          },
+        });
+        return found;
+      });
 
       const encrypted = await storagePort.get(version.storageKey);
       if (!encrypted) {

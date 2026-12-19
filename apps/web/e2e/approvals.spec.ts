@@ -246,6 +246,66 @@ test.describe("approvals page", () => {
     });
   }
 
+  test("keeps a request the balance no longer covers and says why", async ({
+    page,
+  }) => {
+    await mockRoute(page, "**/v1/approvals/pending", (route) =>
+      route.fulfill({ json: fullInbox() }),
+    );
+    await mockRoute(page, "**/decide", (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: "application/problem+json",
+        json: {
+          type: "about:blank",
+          title: "Conflict",
+          status: 409,
+          code: "INSUFFICIENT_BALANCE",
+        },
+      }),
+    );
+    await page.goto("/en/approvals");
+
+    await page.getByRole("button", { name: /^Approve: Alex Example/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Approve" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "This request no longer fits the employee's balance, so it was not approved. It is still pending.",
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Family trip")).toBeVisible();
+  });
+
+  test("keeps a correction whose time is in the future and says why", async ({
+    page,
+  }) => {
+    await mockRoute(page, "**/v1/approvals/pending", (route) =>
+      route.fulfill({ json: fullInbox() }),
+    );
+    await mockRoute(page, "**/decide", (route) =>
+      route.fulfill({
+        status: 422,
+        contentType: "application/problem+json",
+        json: {
+          type: "about:blank",
+          title: "Correction in the future",
+          status: 422,
+          code: "CORRECTION_IN_FUTURE",
+        },
+      }),
+    );
+    await page.goto("/en/approvals");
+
+    await page.getByRole("button", { name: /^Approve: Sam Sample/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Approve" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "This correction's time is in the future, so it cannot be approved. Reject it and ask for a new one.",
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Forgot to clock out")).toBeVisible();
+  });
+
   test("moves focus to the next request after a decision, then to the list", async ({
     page,
   }) => {

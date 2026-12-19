@@ -17,6 +17,23 @@ export interface NavItem {
   badgeLabel?: string;
 }
 
+/**
+ * What a navigation link is rendered with. The default is a plain anchor, so
+ * this package needs no router; an app passes its router's link component to
+ * navigate without reloading the page.
+ */
+export type NavLinkComponent = React.ElementType<NavLinkProps>;
+
+/** The props the navigation passes to each link. */
+export interface NavLinkProps {
+  href: string;
+  className?: string | undefined;
+  "aria-current"?: "page" | undefined;
+  "aria-label"?: string | undefined;
+  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
+  children?: React.ReactNode;
+}
+
 export interface NavGroup {
   label: string;
   items: NavItem[];
@@ -33,6 +50,8 @@ export interface SidebarProps {
   footer?: React.ReactNode;
   className?: string;
   ariaLabel?: string;
+  /** Component used for each link; a plain `<a>` when omitted. */
+  linkComponent?: NavLinkComponent;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -44,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   footer,
   className,
   ariaLabel = "Main Navigation",
+  linkComponent: LinkComponent = "a",
 }) => {
   const groupId = React.useId();
   const sections = (groups ?? [{ label: "", items }]).filter(
@@ -98,7 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   const active = item.isActive ?? activeHref === item.href;
                   return (
                     <li key={item.href}>
-                      <a
+                      <LinkComponent
                         href={item.href}
                         aria-current={active ? "page" : undefined}
                         className={cn(
@@ -124,7 +144,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             </span>
                           </>
                         )}
-                      </a>
+                      </LinkComponent>
                     </li>
                   );
                 })}

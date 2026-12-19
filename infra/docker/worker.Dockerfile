@@ -2,6 +2,9 @@
 FROM node:26-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
+# No build or runtime telemetry: Next.js and Turborepo would otherwise report
+# anonymous usage to their vendors from the operator's network.
+ENV NEXT_TELEMETRY_DISABLED=1 TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1
 # Node 25+ no longer bundles corepack: install it and activate pnpm. The
 # version is pinned here (not read from package.json) so this layer stays
 # cached; CI fails if it differs from package.json "packageManager".

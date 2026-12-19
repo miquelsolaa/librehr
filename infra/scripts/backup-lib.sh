@@ -41,18 +41,25 @@ psql_maintenance() {
     'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -q -X -v db_name="$POSTGRES_DB" "$@"' sh "$@"
 }
 
-# Prints ENVELOPE_MASTER_KEY=<fingerprint> and TIME_CHAIN_KEY=<fingerprint>
-# for the keys the api service is configured with. A fingerprint is the
-# SHA-256 of a fixed label and the key: it tells keys apart without revealing
-# them, and the keys never leave the container. `run` works whether or not
-# the api is up.
+# Prints NAME=<fingerprint> for ENVELOPE_MASTER_KEY, TIME_CHAIN_KEY and
+# WEBHOOK_SECRET_KEY as the api service is configured with them (NAME=unset
+# when missing). A fingerprint is the SHA-256 of a fixed label and the key:
+# it tells keys apart without revealing them, and the keys never leave the
+# container. As in the API, NAME_FILE wins over NAME and its content is
+# trimmed. `run` works whether or not the api is up.
 key_fingerprints() {
   # shellcheck disable=SC2016 # expanded inside the container, not here
   compose run --rm --no-deps -T --entrypoint sh api -c '
     fp() {
-      if [ -z "$2" ]; then echo "$1=unset"; return; fi
-      printf "librehr-key-fingerprint:v1:%s" "$2" | sha256sum | sed "s/ .*//; s/^/$1=/"
+      value="$(printenv "$1" || true)"
+      file="$(printenv "$1_FILE" || true)"
+      if [ -n "$file" ]; then
+        value="$(sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*\$//" "$file" 2>/dev/null || true)"
+      fi
+      if [ -z "$value" ]; then echo "$1=unset"; return; fi
+      printf "librehr-key-fingerprint:v1:%s" "$value" | sha256sum | sed "s/ .*//; s/^/$1=/"
     }
-    fp ENVELOPE_MASTER_KEY "${ENVELOPE_MASTER_KEY:-}"
-    fp TIME_CHAIN_KEY "${TIME_CHAIN_KEY:-}"'
+    fp ENVELOPE_MASTER_KEY
+    fp TIME_CHAIN_KEY
+    fp WEBHOOK_SECRET_KEY'
 }

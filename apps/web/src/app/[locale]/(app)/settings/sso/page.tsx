@@ -4,15 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import {
-  Globe,
-  CheckCircle2,
-  AlertCircle,
-  Copy,
-  Check,
-  ChevronLeft,
-} from "lucide-react";
-import { Button, ConfirmDialog, Input, PageHeader } from "@librehr/ui";
+import { CheckCircle2, AlertCircle, ChevronLeft } from "lucide-react";
+import { ConfirmDialog, PageHeader } from "@librehr/ui";
 import { apiUrl, getApiClient } from "@/lib/api-client";
 import {
   SSO_BREAK_GLASS_REQUIRED_CODE,
@@ -20,6 +13,9 @@ import {
   type SsoConfig,
   type SsoProvider,
 } from "@librehr/contracts";
+import { SsoCallbackCard } from "./sso-callback-card";
+import { SsoConfigForm, type SsoFormFields } from "./sso-config-form";
+import { SsoStoredConfig } from "./sso-stored-config";
 
 export default function SsoSettingsPage() {
   const params = useParams();
@@ -31,15 +27,20 @@ export default function SsoSettingsPage() {
   const tCommon = useTranslations("common");
 
   const [config, setConfig] = React.useState<SsoConfig | null>(null);
-  const [provider, setProvider] = React.useState<SsoProvider>("google");
-  const [clientId, setClientId] = React.useState("");
-  const [clientSecret, setClientSecret] = React.useState("");
-  const [issuerUrl, setIssuerUrl] = React.useState(
-    "https://accounts.google.com",
-  );
-  const [allowedDomains, setAllowedDomains] = React.useState("");
-  const [enabled, setEnabled] = React.useState(true);
-  const [enforceSso, setEnforceSso] = React.useState(false);
+  const [fields, setFields] = React.useState<SsoFormFields>({
+    provider: "google",
+    clientId: "",
+    clientSecret: "",
+    issuerUrl: "https://accounts.google.com",
+    allowedDomains: "",
+    enabled: true,
+    enforceSso: false,
+  });
+  const updateFields = (patch: Partial<SsoFormFields>) =>
+    setFields((prev) => ({ ...prev, ...patch }));
+  const { provider, clientId, clientSecret, issuerUrl, allowedDomains } =
+    fields;
+  const { enabled, enforceSso } = fields;
 
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
@@ -47,10 +48,8 @@ export default function SsoSettingsPage() {
   const [successMessage, setSuccessMessage] = React.useState<string | null>(
     null,
   );
-  const [copiedCallback, setCopiedCallback] = React.useState(false);
   // LIC-003: SSO is a LibreHR Business feature.
   const [licenseRequired, setLicenseRequired] = React.useState(false);
-  const [confirmDisable, setConfirmDisable] = React.useState(false);
   const [isDisabling, setIsDisabling] = React.useState(false);
   // AUTH-004: switching "Require SSO" on signs members out, so it is confirmed.
   const [confirmEnforce, setConfirmEnforce] = React.useState(false);
@@ -69,12 +68,14 @@ export default function SsoSettingsPage() {
       const current = await client.getSsoConfig();
       if (current) {
         setConfig(current);
-        setProvider(current.provider);
-        setClientId(current.clientId);
-        setIssuerUrl(current.issuerUrl);
-        setAllowedDomains(current.allowedDomains.join(", "));
-        setEnabled(current.enabled);
-        setEnforceSso(current.enforceSso);
+        updateFields({
+          provider: current.provider,
+          clientId: current.clientId,
+          issuerUrl: current.issuerUrl,
+          allowedDomains: current.allowedDomains.join(", "),
+          enabled: current.enabled,
+          enforceSso: current.enforceSso,
+        });
       }
       // Without a licence the stored configuration is still readable
       // (LIC-003), so the edition says whether it can be changed.
@@ -120,14 +121,14 @@ export default function SsoSettingsPage() {
   };
 
   const handleProviderChange = (p: SsoProvider) => {
-    setProvider(p);
+    updateFields({ provider: p });
     if (p === "google") {
-      setIssuerUrl("https://accounts.google.com");
+      updateFields({ issuerUrl: "https://accounts.google.com" });
     } else if (p === "microsoft") {
       // Multi-tenant issuers (/common) are refused: the tenant ID is needed.
-      setIssuerUrl("");
+      updateFields({ issuerUrl: "" });
     } else if (!issuerUrl.startsWith("https://")) {
-      setIssuerUrl("https://auth.company.com");
+      updateFields({ issuerUrl: "https://auth.company.com" });
     }
   };
 
@@ -198,12 +199,6 @@ export default function SsoSettingsPage() {
     }
   };
 
-  const copyCallbackUrl = () => {
-    navigator.clipboard.writeText(callbackUrl);
-    setCopiedCallback(true);
-    setTimeout(() => setCopiedCallback(false), 2000);
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -251,256 +246,24 @@ export default function SsoSettingsPage() {
       )}
 
       {licenseRequired && config && (
-        <section
-          aria-labelledby="sso-stored"
-          className="max-w-2xl space-y-4 rounded-card border border-border bg-surface p-6"
-        >
-          <div>
-            <h2
-              id="sso-stored"
-              className="text-base font-semibold text-foreground"
-            >
-              {t("ssoStoredTitle")}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("ssoStoredDescription")}
-            </p>
-          </div>
-          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
-            <dt className="text-muted-foreground">{t("ssoStoredStatus")}</dt>
-            <dd className="font-medium text-foreground">
-              {config.enabled
-                ? t("ssoStoredStatusOn")
-                : t("ssoStoredStatusOff")}
-            </dd>
-            <dt className="text-muted-foreground">{t("ssoClientIdLabel")}</dt>
-            <dd className="break-all text-foreground">{config.clientId}</dd>
-            <dt className="text-muted-foreground">{t("ssoIssuerUrlLabel")}</dt>
-            <dd className="break-all text-foreground">{config.issuerUrl}</dd>
-            <dt className="text-muted-foreground">
-              {t("ssoAllowedDomainsLabel")}
-            </dt>
-            <dd className="wrap-break-word text-foreground">
-              {config.allowedDomains.join(", ")}
-            </dd>
-          </dl>
-          {config.enabled && (
-            <Button
-              variant="outline"
-              onClick={() => setConfirmDisable(true)}
-              disabled={isDisabling}
-            >
-              {t("ssoDisable")}
-            </Button>
-          )}
-          <ConfirmDialog
-            open={confirmDisable}
-            onOpenChange={setConfirmDisable}
-            title={t("ssoDisableConfirmTitle")}
-            description={t("ssoDisableConfirmBody")}
-            confirmText={t("ssoDisable")}
-            cancelText={tCommon("cancel")}
-            isLoading={isDisabling}
-            onConfirm={handleDisable}
-          />
-        </section>
+        <SsoStoredConfig
+          config={config}
+          isDisabling={isDisabling}
+          onDisable={handleDisable}
+        />
       )}
 
       {!licenseRequired && (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2 space-y-6">
-            <form
+            <SsoConfigForm
+              fields={fields}
+              config={config}
+              isBusy={isSaving || isLoading}
+              onChange={updateFields}
+              onProviderChange={handleProviderChange}
               onSubmit={handleSave}
-              className="rounded-card border border-border bg-surface p-6 space-y-5"
-            >
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  {t("ssoProviderLabel")}
-                </label>
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { id: "google", label: "Google Workspace" },
-                    { id: "microsoft", label: "Microsoft Entra ID" },
-                    { id: "generic_oidc", label: t("ssoGenericOidc") },
-                  ].map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() =>
-                        handleProviderChange(item.id as SsoProvider)
-                      }
-                      aria-pressed={provider === item.id}
-                      className={`rounded-card border p-3 text-center text-sm font-medium transition-all cursor-pointer ${
-                        provider === item.id
-                          ? "border-primary bg-primary/10 text-primary font-bold"
-                          : "border-border bg-background text-muted-foreground hover:bg-surface-raised"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="clientId"
-                  className="block text-sm font-medium text-foreground"
-                >
-                  {t("ssoClientIdLabel")}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    {tCommon("required")}
-                  </span>
-                </label>
-                <Input
-                  id="clientId"
-                  name="clientId"
-                  required
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  placeholder="client-id-xyz.apps.googleusercontent.com"
-                  className="mt-1"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="clientSecret"
-                  className="block text-sm font-medium text-foreground"
-                >
-                  {t("ssoClientSecretLabel")}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    {config
-                      ? t("ssoClientSecretLeaveBlank")
-                      : tCommon("required")}
-                  </span>
-                </label>
-                <Input
-                  id="clientSecret"
-                  name="clientSecret"
-                  type="password"
-                  required={!config}
-                  value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
-                  placeholder={config ? "••••••••••••••••" : "GOCSPX-..."}
-                  className="mt-1 font-mono"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="issuerUrl"
-                  className="block text-sm font-medium text-foreground"
-                >
-                  {t("ssoIssuerUrlLabel")}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    {tCommon("required")}
-                  </span>
-                </label>
-                <Input
-                  id="issuerUrl"
-                  name="issuerUrl"
-                  required
-                  value={issuerUrl}
-                  onChange={(e) => setIssuerUrl(e.target.value)}
-                  placeholder={
-                    provider === "microsoft"
-                      ? "https://login.microsoftonline.com/<tenant-id>/v2.0"
-                      : "https://accounts.google.com"
-                  }
-                  aria-describedby="issuerUrl-hint"
-                  className="mt-1 font-mono text-xs"
-                />
-                <p
-                  id="issuerUrl-hint"
-                  className="text-xs text-muted-foreground mt-1"
-                >
-                  {t("ssoIssuerUrlHint")}
-                </p>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="allowedDomains"
-                  className="block text-sm font-medium text-foreground"
-                >
-                  {t("ssoAllowedDomainsLabel")}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    {tCommon("required")}
-                  </span>
-                </label>
-                <Input
-                  id="allowedDomains"
-                  name="allowedDomains"
-                  required
-                  value={allowedDomains}
-                  onChange={(e) => setAllowedDomains(e.target.value)}
-                  placeholder="acme.corp, acme.es"
-                  className="mt-1"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t("ssoAllowedDomainsHint")}
-                </p>
-              </div>
-
-              <div className="pt-2 border-t border-border space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div
-                      id="sso-enabled-label"
-                      className="text-sm font-medium text-foreground"
-                    >
-                      {t("ssoEnabledLabel")}
-                    </div>
-                    <div
-                      id="sso-enabled-hint"
-                      className="text-xs text-muted-foreground"
-                    >
-                      {t("ssoEnabledHint")}
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    aria-labelledby="sso-enabled-label"
-                    aria-describedby="sso-enabled-hint"
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                    className="h-5 w-5 rounded-sm border-border text-primary focus:ring-primary cursor-pointer"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div
-                      id="sso-enforce-label"
-                      className="text-sm font-medium text-foreground"
-                    >
-                      {t("ssoEnforceLabel")}
-                    </div>
-                    <div
-                      id="sso-enforce-hint"
-                      className="text-xs text-muted-foreground"
-                    >
-                      {t("ssoEnforceHint")}
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    aria-labelledby="sso-enforce-label"
-                    aria-describedby="sso-enforce-hint"
-                    checked={enforceSso}
-                    onChange={(e) => setEnforceSso(e.target.checked)}
-                    className="h-5 w-5 rounded-sm border-border text-primary focus:ring-primary cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <Button type="submit" isLoading={isSaving || isLoading}>
-                  {t("saveSsoButton")}
-                </Button>
-              </div>
-            </form>
+            />
             <ConfirmDialog
               open={confirmEnforce}
               onOpenChange={setConfirmEnforce}
@@ -517,50 +280,7 @@ export default function SsoSettingsPage() {
 
           {/* Callback URI Info Card */}
           <div className="space-y-4">
-            <div className="rounded-card border border-border bg-surface p-6 space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-input bg-primary/10">
-                  <Globe className="h-5 w-5 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold text-foreground">
-                    {t("ssoRedirectUriTitle")}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    {t("ssoRedirectUriSubtitle")}
-                  </p>
-                </div>
-              </div>
-
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                {t("ssoRedirectUriNotice")}
-              </p>
-
-              <div className="rounded-input border border-border bg-background p-3 flex items-center justify-between gap-2">
-                <code className="text-xs font-mono break-all text-foreground select-all">
-                  {callbackUrl}
-                </code>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={copyCallbackUrl}
-                  className="h-8 shrink-0 text-xs flex items-center gap-1"
-                >
-                  {copiedCallback ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-success" />
-                      {tCommon("copied")}
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      {tCommon("copy")}
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
+            <SsoCallbackCard callbackUrl={callbackUrl} />
           </div>
         </div>
       )}

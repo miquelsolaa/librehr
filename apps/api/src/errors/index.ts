@@ -7,6 +7,7 @@ export {
 export {
   ConflictError,
   ForbiddenError,
+  LastAdminError,
   LicenseRequiredError,
   NotFoundError,
   SelfApprovalForbiddenError,
@@ -17,6 +18,8 @@ export {
   type ValidationErrorOptions,
 } from "./http-errors.js";
 export {
+  InvalidClockTransitionError,
   TIME_EVENT_OUT_OF_WINDOW_TYPE,
+  TimeCorrectionInFutureError,
   TimeEventOutOfWindowError,
 } from "./time-errors.js";

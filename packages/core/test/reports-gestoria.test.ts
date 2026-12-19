@@ -24,7 +24,6 @@ const base: GestoriaRowInput = {
   plannedDays: 21,
   absences: [],
   timesheetDays: [],
-  daysOff: new Map(),
 };
 
 describe("buildGestoriaRow (RPT-002)", () => {
@@ -66,14 +65,14 @@ describe("buildGestoriaRow (RPT-002)", () => {
   });
 
   it("computes worked days and net overtime hours after days off", () => {
+    // The timesheet already expects nothing on the day off (TIM-004).
     const row = buildGestoriaRow({
       ...base,
       timesheetDays: [
         { date: "2026-03-02", totalWorkedMinutes: 600, expectedHours: 8 },
-        { date: "2026-03-03", totalWorkedMinutes: 0, expectedHours: 8 },
+        { date: "2026-03-03", totalWorkedMinutes: 0, expectedHours: 0 },
         { date: "2026-03-04", totalWorkedMinutes: 510, expectedHours: 8 },
       ],
-      daysOff: new Map([["2026-03-03", 1]]),
     });
     expect(row).toMatchObject({
       workedDays: 2,

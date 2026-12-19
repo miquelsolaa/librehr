@@ -37,7 +37,10 @@ export const EMPLOYEE_IMPORT_BODY_LIMIT_BYTES = 5 * MIB;
 
 export interface BodyLimitOverride {
   method: string;
-  /** Exact request path, including the /v1 prefix. */
+  /**
+   * Request path including the /v1 prefix. A `:name` segment matches exactly
+   * one path segment (a document id); every other segment must match as is.
+   */
   path: string;
   maxBytes: number;
 }
@@ -62,6 +65,12 @@ export const BODY_LIMIT_OVERRIDES: readonly BodyLimitOverride[] = [
     method: "POST",
     path: "/v1/employees/import",
     maxBytes: EMPLOYEE_IMPORT_BODY_LIMIT_BYTES,
+  },
+  {
+    // DOC-001 replacement carries the same base64 file as the first upload.
+    method: "POST",
+    path: "/v1/documents/:id/versions",
+    maxBytes: DOCUMENT_UPLOAD_BODY_LIMIT_BYTES,
   },
 ];
 
@@ -100,12 +109,41 @@ export function createBodyLimitMiddleware(
   const fallback = limiterFor(
     options.defaultMaxBytes ?? DEFAULT_BODY_LIMIT_BYTES,
   );
-  const byRoute = new Map(
-    overrides.map((o) => [`${o.method} ${o.path}`, limiterFor(o.maxBytes)]),
-  );
+  const exact = new Map<string, MiddlewareHandler>();
+  const templated: {
+    method: string;
+    segments: string[];
+    limiter: MiddlewareHandler;
+  }[] = [];
+  for (const o of overrides) {
+    const limiter = limiterFor(o.maxBytes);
+    if (o.path.includes("/:")) {
+      templated.push({
+        method: o.method,
+        segments: o.path.split("/"),
+        limiter,
+      });
+    } else {
+      exact.set(`${o.method} ${o.path}`, limiter);
+    }
+  }
+  const matchTemplate = (method: string, path: string) => {
+    const parts = path.split("/");
+    return templated.find(
+      (t) =>
+        t.method === method &&
+        t.segments.length === parts.length &&
+        t.segments.every((seg, i) =>
+          seg.startsWith(":") ? parts[i] !== "" : seg === parts[i],
+        ),
+    )?.limiter;
+  };
 
   return (c, next) => {
-    const limiter = byRoute.get(`${c.req.method} ${c.req.path}`) ?? fallback;
+    const limiter =
+      exact.get(`${c.req.method} ${c.req.path}`) ??
+      matchTemplate(c.req.method, c.req.path) ??
+      fallback;
     return limiter(c, next);
   };
 }

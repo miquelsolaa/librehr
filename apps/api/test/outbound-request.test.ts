@@ -16,6 +16,7 @@ import {
   ResponseTooLargeError,
   type OutboundRequest,
 } from "../src/lib/outbound-request.js";
+import { OutboundTimeoutError } from "@librehr/db/outbound/request";
 import {
   resolveOutboundTarget,
   type HostResolver,
@@ -220,7 +221,7 @@ describe("DNS pinning for outbound webhooks (issue #35)", () => {
     };
     await expect(
       sendPinnedRequest(target, { ...request, timeoutMs: 200 }),
-    ).rejects.toBeInstanceOf(Error);
+    ).rejects.toBeInstanceOf(OutboundTimeoutError);
   });
 
   it("keeps the hostname for the Host header, SNI and certificate check", () => {

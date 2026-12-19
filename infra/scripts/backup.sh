@@ -14,8 +14,9 @@
 #                               COMPLIANCE.md section 5); 0 keeps everything.
 #   LIBREHR_COMPOSE             compose command (see backup-lib.sh).
 #
-# The archive never contains ENVELOPE_MASTER_KEY or TIME_CHAIN_KEY, only their
-# fingerprints: keep .env backed up separately (docs/guides/backup-restore.md).
+# The archive never contains ENVELOPE_MASTER_KEY, TIME_CHAIN_KEY or
+# WEBHOOK_SECRET_KEY, only their fingerprints: keep .env backed up separately
+# (docs/guides/backup-restore.md).
 set -euo pipefail
 umask 077
 
@@ -75,7 +76,8 @@ fingerprint() { printf '%s\n' "$FINGERPRINTS" | tr -d '\r' | sed -n "s/^$1=//p";
   printf '  "postgresVersion": %s,\n' "$(json_str "$PG_VERSION")"
   printf '  "keyFingerprints": {\n'
   printf '    "ENVELOPE_MASTER_KEY": %s,\n' "$(json_str "$(fingerprint ENVELOPE_MASTER_KEY)")"
-  printf '    "TIME_CHAIN_KEY": %s\n' "$(json_str "$(fingerprint TIME_CHAIN_KEY)")"
+  printf '    "TIME_CHAIN_KEY": %s,\n' "$(json_str "$(fingerprint TIME_CHAIN_KEY)")"
+  printf '    "WEBHOOK_SECRET_KEY": %s\n' "$(json_str "$(fingerprint WEBHOOK_SECRET_KEY)")"
   printf '  }\n'
   printf '}\n'
 } >"$WORK/manifest.json"

@@ -18,8 +18,12 @@ import {
 import {
   enqueueClockEvent,
   listQueuedClockEvents,
+  listRefusedClockEvents,
+  removeQueuedClockEvent,
   type QueuedClockEvent,
 } from "@/lib/offline-clock-queue";
+import { clockTransitionMessage } from "@/lib/clock-labels";
+import { isOffline, ownerOfSession, sameOwner } from "@/lib/clock-owner";
 import {
   isOutOfWindow,
   isUnreachable,
@@ -41,14 +45,26 @@ export interface ClockStatusValue {
   /** Start of the current stretch (working or on break), if any. */
   since: string | null;
   loading: boolean;
-  /** Which request failed last; cleared by a successful status check. */
-  error: "status" | "action" | null;
+  /**
+   * Which request failed last; cleared by a successful status check.
+   * `conflict`: the API refused the action as invalid for the current status
+   * (changed on another device or the kiosk); the status was re-checked.
+   */
+  error: "status" | "action" | "conflict" | null;
   /** A clock action is in flight. */
   pending: boolean;
   /** Clock actions kept on this device until the API has them (TIM-001). */
   queued: readonly QueuedClockEvent[];
   /** Outcome of the last attempt to send `queued`; null while sending. */
   sync: ReplayOutcome | null;
+  /**
+   * Clock actions the API refused for good. They are not on the time record
+   * and are never dropped silently: the person discards each one or asks
+   * for a correction (TIM-001, TIM-003).
+   */
+  notRecorded: readonly QueuedClockEvent[];
+  /** Removes a not-recorded clock action from this device. */
+  discard: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   /** Records a clock event, or queues it offline. `true` when kept. */
   act: (eventType: ClockEventType) => Promise<boolean>;
@@ -56,24 +72,7 @@ export interface ClockStatusValue {
 
 const ClockStatusContext = React.createContext<ClockStatusValue | null>(null);
 
-function ownerOfSession() {
-  const session = getStoredSession();
-  return session && session.role !== "auditor"
-    ? { userId: session.userId, organizationId: session.organizationId }
-    : null;
-}
-
-function sameOwner(
-  left: ReturnType<typeof ownerOfSession>,
-  right: ReturnType<typeof ownerOfSession>,
-) {
-  return left === right || sameClockOwner(left, right);
-}
-
 const RETRY_MS = 60_000;
-
-const isOffline = () =>
-  typeof navigator !== "undefined" && navigator.onLine === false;
 
 /**
  * One clock state for the whole app shell (TIM-001). Every clock control reads
@@ -93,19 +92,32 @@ export function ClockStatusProvider({
   const [error, setError] = React.useState<ClockStatusValue["error"]>(null);
   const [pending, setPending] = React.useState(false);
   const [queued, setQueued] = React.useState<QueuedClockEvent[]>([]);
+  const [notRecorded, setNotRecorded] = React.useState<QueuedClockEvent[]>([]);
   const [sync, setSync] = React.useState<ReplayOutcome | null>("done");
   const correctionReason = t("offlineCorrectionReason");
   const snapshotRequest = React.useRef(0);
 
   const loadQueue = React.useCallback(async () => {
     const owner = ownerOfSession();
-    const list = owner
-      ? await listQueuedClockEvents(owner).catch(() => [])
-      : [];
+    const [list, refused] = owner
+      ? await Promise.all([
+          listQueuedClockEvents(owner).catch(() => []),
+          listRefusedClockEvents(owner).catch(() => []),
+        ])
+      : [[], []];
     if (!sameOwner(owner, ownerOfSession())) return [];
     setQueued(list);
+    setNotRecorded(refused);
     return list;
   }, []);
+
+  const discard = React.useCallback(
+    async (id: string) => {
+      await removeQueuedClockEvent(id);
+      await loadQueue();
+    },
+    [loadQueue],
+  );
 
   const flushQueue = React.useCallback(async () => {
     const owner = ownerOfSession();
@@ -222,6 +234,11 @@ export function ClockStatusProvider({
             // The device clock is off and nothing was recorded, so the
             // server's own time is used instead.
             await getApiClient().clock({ eventType, expectedActor: owner });
+          } else if (clockTransitionMessage(err)) {
+            // Nothing was recorded: show the real status and say why.
+            if (!(await loadStatus())) setError("status");
+            else setError("conflict");
+            return false;
           } else {
             throw err;
           }
@@ -254,6 +271,7 @@ export function ClockStatusProvider({
       setStatus(null);
       setLastEvent(null);
       setQueued([]);
+      setNotRecorded([]);
       void refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -295,10 +313,24 @@ export function ClockStatusProvider({
       pending,
       queued,
       sync,
+      notRecorded,
+      discard,
       refresh,
       act,
     };
-  }, [status, lastEvent, loading, error, pending, queued, sync, refresh, act]);
+  }, [
+    status,
+    lastEvent,
+    loading,
+    error,
+    pending,
+    queued,
+    sync,
+    notRecorded,
+    discard,
+    refresh,
+    act,
+  ]);
 
   return (
     <ClockStatusContext.Provider value={value}>

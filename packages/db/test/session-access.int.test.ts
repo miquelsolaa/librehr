@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import postgres from "postgres";
 import {
   createRoleSeparatedDatabase,
   getTestDatabase,
@@ -195,10 +196,22 @@ describe("sessions are reached only through functions (TEN-1)", () => {
         ${user}::uuid, 'session-access@example.invalid', 'x', ${hash}::text, 3) AS "userId"`;
     expect(issued?.userId).toBe(user);
 
-    // Recovery sets the password, ends sessions and spends open links.
-    const [recovered] = await app<{ userId: string | null }[]>`
+    // Recovery sets the password, ends sessions and spends open links. It is
+    // the operator's command, run as the schema owner: never the runtime
+    // role (0084).
+    await expect(
+      app`SELECT public.librehr_auth_recover_account(
+        'session-access@example.invalid', 'recovered-hash')`,
+    ).rejects.toThrow(/permission denied/i);
+    const owner = postgres(db.ownerConnectionString, {
+      max: 1,
+      onnotice: () => {},
+    });
+    const [recovered] = await owner<{ userId: string | null }[]>`
       SELECT public.librehr_auth_recover_account(
-        'session-access@example.invalid', 'recovered-hash') AS "userId"`;
+        'session-access@example.invalid', 'recovered-hash') AS "userId"`.finally(
+      () => owner.end(),
+    );
     expect(recovered?.userId).toBe(user);
     const [left] = await db.adminSql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM password_reset_tokens

@@ -59,6 +59,10 @@ test("TIM-001: a fresh offline tab can clock and only the same account can send 
       localStorage.setItem("librehr_auth_session", JSON.stringify(value)),
     profile,
   );
+  // A cache left by a release that numbered its cache by hand.
+  await page.evaluate(async () => {
+    await caches.open("librehr-offline-clock-1");
+  });
   await page.reload();
   await expect(
     page.getByRole("main").getByRole("button", { name: "Clock In" }),
@@ -87,6 +91,18 @@ test("TIM-001: a fresh offline tab can clock and only the same account can send 
     );
     return manifest.start_url as string;
   });
+  // One cache, named after a fingerprint of the offline clock's files; the
+  // older cache is gone.
+  await expect
+    .poll(() => page.evaluate(() => caches.keys()))
+    .toEqual([expect.stringMatching(/^librehr-offline-clock-[0-9a-f]{16}$/)]);
+  const worker = await page.request.get("/offline-clock-sw.js");
+  expect(worker.headers()["content-type"]).toContain("text/javascript");
+  expect(worker.headers()["cache-control"]).toContain("no-cache");
+  expect(await worker.text()).not.toContain("__OFFLINE_CLOCK_VERSION__");
+  expect(
+    (await (await page.request.get("/manifest.webmanifest")).json()).start_url,
+  ).toBe("/");
   const cachePaths = await page.evaluate(async () =>
     (
       await Promise.all(

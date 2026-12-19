@@ -1,5 +1,6 @@
 import { getApiClient } from "@/lib/api-client";
 import { clearOfflineClockStatus } from "@/lib/offline-clock-status";
+import { safeReturnPath, signInPath } from "@/lib/return-path";
 import {
   AUTH_STORAGE_KEY,
   sameClockOwner,
@@ -70,6 +71,26 @@ export function setStoredSession(session: ClientSession): void {
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
 }
 
+/**
+ * Caches the profile of the account the API just signed in (sign-in, SSO,
+ * an accepted invitation), so the shell knows who is there.
+ */
+export function storeSignedInUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  organizationId: string;
+  role: string;
+}): void {
+  setStoredSession({
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    organizationId: user.organizationId,
+    role: user.role,
+  });
+}
+
 export function clearStoredSession(): void {
   if (typeof window === "undefined") return;
   clearOfflineClockStatus();
@@ -87,4 +108,18 @@ export async function signOut(): Promise<void> {
   } finally {
     clearStoredSession();
   }
+}
+
+/**
+ * The session ended without the person signing out (it expired or was
+ * revoked; the API answered 401): forget the cached profile, so no stale name
+ * or role stays on screen, and open sign-in, which returns here afterwards.
+ */
+export function endExpiredSession(
+  navigate: (href: string) => void,
+  locale: string,
+): void {
+  clearStoredSession();
+  const { pathname, search, origin } = window.location;
+  navigate(signInPath(locale, safeReturnPath(pathname + search, origin)));
 }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { storableText } from "./common.js";
 import { ClockActionActorSchema } from "./clock-request.js";
 export * from "./clock-request.js";
+export * from "./schedules.js";
 import { TimeCorrectionStatusSchema } from "./time-queries.js";
 import { TimesheetClosureInfoSchema } from "./time-closures.js";
 
@@ -28,29 +29,6 @@ export const TimeEventSchema = z.object({
   hash: z.string(),
 });
 export type TimeEvent = z.infer<typeof TimeEventSchema>;
-
-export const CreateScheduleAssignmentSchema = z.object({
-  employeeId: z.guid(),
-  name: z.string().trim().min(1).max(100),
-  effectiveFrom: z.string().date(),
-  minimumDailyRestHours: z.number().min(0).max(24),
-  rules: z
-    .array(
-      z.object({
-        dayOfWeek: z.number().int().min(1).max(7),
-        expectedHours: z.number().min(0).max(24),
-        breakMinutes: z.number().int().min(0).max(1440),
-      }),
-    )
-    .length(7)
-    .refine(
-      (rules) => new Set(rules.map((rule) => rule.dayOfWeek)).size === 7,
-      "Configure each day exactly once",
-    ),
-});
-export type CreateScheduleAssignment = z.infer<
-  typeof CreateScheduleAssignmentSchema
->;
 
 export const KioskClockRequestSchema = z.object({
   identifier: z.string().min(1, "Identifier is required"),
@@ -105,15 +83,31 @@ export const WorkSessionSchema = z.object({
 });
 export type WorkSession = z.infer<typeof WorkSessionSchema>;
 
+/**
+ * Why a timesheet day needs review (TIM-003, TIM-004, TIM-005):
+ * `missing_clock_out` (a session has no clock-out), `unmatched_clock_out`
+ * (a clock-out closed no session) and `insufficient_rest` (work started less
+ * than the schedule's minimum daily rest after the previous workday ended).
+ */
+export const TimesheetAnomalySchema = z.enum([
+  "missing_clock_out",
+  "unmatched_clock_out",
+  "insufficient_rest",
+]);
+export type TimesheetAnomaly = z.infer<typeof TimesheetAnomalySchema>;
+
 export const DayTimesheetSummarySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   dayOfWeek: z.number().int().min(1).max(7),
   sessions: z.array(WorkSessionSchema),
   totalWorkedMinutes: z.number(),
   totalBreakMinutes: z.number(),
+  /** The schedule's hours less holidays and approved leave (half days half). */
   expectedHours: z.number(),
   overtimeMinutes: z.number(),
   hasAnomaly: z.boolean(),
+  /** The reasons behind `hasAnomaly`, each kind once. */
+  anomalies: z.array(TimesheetAnomalySchema).optional(),
 });
 export type DayTimesheetSummary = z.infer<typeof DayTimesheetSummarySchema>;
 
@@ -132,13 +126,6 @@ export const PeriodTimesheetResponseSchema = z.object({
 export type PeriodTimesheetResponse = z.infer<
   typeof PeriodTimesheetResponseSchema
 >;
-
-export const TimesheetQuerySchema = z.object({
-  employeeId: z.guid().optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
 
 /**
  * Correction request (TIM-003). Proposing the same type, time and referenced
@@ -251,6 +238,22 @@ export const OfficialExportQuerySchema = z
     refineExportPeriod(value, ctx);
   });
 export type OfficialExportQuery = z.input<typeof OfficialExportQuerySchema>;
+
+/** Longest range one timesheet request may cover (a leap year). */
+export const TIMESHEET_MAX_DAYS = OFFICIAL_EXPORT_MAX_DAYS;
+
+/**
+ * Timesheet query. The timesheet is built day by day, so the range is capped
+ * like the official export: end on or after start, at most 366 days.
+ */
+export const TimesheetQuerySchema = z
+  .object({
+    employeeId: z.guid().optional(),
+    startDate: z.string().date(),
+    endDate: z.string().date(),
+  })
+  .superRefine(refineExportPeriod);
+export type TimesheetQuery = z.infer<typeof TimesheetQuerySchema>;
 
 /**
  * TIM-006/TIM-008 employee picker of the export: the period whose employees

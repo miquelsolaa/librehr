@@ -292,6 +292,13 @@ policy's type, a usage or reversal takes its request's type, and an HR
 adjustment (`POST /v1/leave/adjust`) states its type explicitly. Balances,
 totals and the running "balance after" of the history are computed per type.
 
+A usage is dated on its request's start date, and the reversal written when
+an approved request is cancelled is dated on that same date, whenever the
+cancellation happens. Both land in the leave's own year, so cancelling
+next year's leave before the year-end close does not inflate the closing
+year's balance (an enforced close would otherwise forfeit days that were
+never taken).
+
 Migration 0033 backfilled the type of older entries whose origin is
 recorded: usage and reversal entries from their leave request
 (`source_ref` is the request id) and accruals of this job from their policy
@@ -318,14 +325,73 @@ days taken instead of a balance. Before 0033 every request was checked
 against one pooled balance, so an installation with no policies assigned no
 longer limits requests at all: assign policies to enforce entitlements.
 
+### Pending requests and approval (LEA-004)
+
+A pending request writes nothing to the ledger, so on its own the ledger
+would let an employee split one long absence into several requests that
+each fit. A new request of a balance-limited type is therefore checked
+against the balance left once the employee's other **pending** requests of
+balance-limited types are treated as already used (`availableAfterPending`
+in `packages/core`); it is refused with `400 INSUFFICIENT_BALANCE` when it
+does not fit. Rejecting or cancelling a pending request frees its days.
+
+Approval re-checks the balance under the employee's request lock, against
+booked usage only (other pending requests are not counted, so the order of
+approvals is the approver's choice). If the request no longer fits, for
+example because HR reduced the balance meanwhile, the overdraw is flagged:
+the approval is refused with `409 INSUFFICIENT_BALANCE` and the shortfall in
+`shortfallDays`, and the request stays pending. The approver may approve it
+anyway by sending `acknowledgeInsufficientBalance: true`; the approvals page
+shows the shortfall and asks to confirm. The usage is then booked in full,
+the balance goes below zero, and the audit entry records
+`balanceOverdrawAcknowledged` and `shortfallDays` (no free text).
+
+Both checks honour the policy's `allowNegativeBalance`: the policy in force
+today for the employee and leave type (the assignment with the latest
+`effective_from` on or before today) decides. With it, a request may take
+the balance below zero; without a policy in force yet, it may not.
+
+### Leave type rules (LEA-001)
+
+Each leave type's flags apply when a request is submitted:
+
+- `countsWorkingDays: false` charges every calendar day of the range,
+  weekends and public holidays included (for example 15 calendar days of
+  marriage leave). Half days at either end still count as half.
+- `halfDaysAllowed: false` refuses half days with `400
+HALF_DAYS_NOT_ALLOWED`; the request form hides the half-day options.
+- `requiresApproval: false` approves the request on submission: its usage
+  is booked at once, it never appears in an approvals inbox and no approver
+  is emailed. When HR submits it for someone else, the employee is told it
+  was approved. The audit trail has a `leave.request.approve` entry with
+  `automatic: true`.
+
+### Public holidays in a request (LEA-003)
+
+A request of a working-day type does not charge the public holidays of the
+employee's location. For each year the request touches:
+
+- the location's calendar for that year is used when it exists, even empty;
+- otherwise the statutory calendar of the location (national, regional and
+  local holidays) stands in, so a year nobody seeded yet is not charged;
+- an employee without a location uses the organization's only location, or
+  national holidays when the organization has several locations;
+- when no statutory calendar can stand in (a location outside Spain, or an
+  employee without a location in an organization with such a location), the
+  request is refused with `409 HOLIDAY_CALENDAR_MISSING`: add the year's
+  calendar for the location, or assign the employee a location.
+
+The audit entry of the request records which source applied
+(`holidayCalendar: calendar | statutory`). Reports apply the same rule.
+
 ## Known limitations
 
 - **Scheduling is opt-in.** When `SCHEDULER_JOBS` lists `leave.accrue`, the
   worker's scheduler enqueues it for each organization once a month has ended
   in its local time, with `runDate` set to the month's last day
   ([job scheduler](job-scheduler.md)). It is off by default because a first
-  run does not subtract manual `adjustment` entries; see
-  [upgrading](upgrading.md#job-scheduler-migration-0035). It catches up
+  run does not subtract manual `adjustment` entries (review opening balances
+  booked as adjustments first; see [job scheduler](job-scheduler.md)). It catches up
   the last 2 days only; a run missed for longer must be enqueued by hand.
   Carry-over and expiry run inside `leave.accrue`, so they are opt-in too.
 - **The year is closed once, by the January run.** If that run is missed

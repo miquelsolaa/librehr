@@ -4,23 +4,21 @@ import {
   OrganizationRepository,
   type TenantTx,
 } from "@librehr/db";
+import { queueNoticeEmails } from "./notice-outbox.js";
 import {
   correctionNoticeRecipients,
   emailOfUser,
-  userIdOfEmployee,
 } from "../policies/notice-recipients.js";
 import {
-  correctionEmail,
   correctionNotice,
-  documentEmail,
   documentNotice,
   localDate,
   noticeLocale,
-  type NoticeEmail,
 } from "./personal-notices.js";
 
-/** A notice email with its recipient, sent after the transaction commits. */
-export type OutboundNotice = NoticeEmail & { to: string };
+/** Typed notice data and its recipient, persisted for worker delivery. */
+export type OutboundNotice =
+  import("@librehr/core/notice-email").NoticeEmailData & { to: string };
 
 const employeeRepo = new EmployeeRepository();
 const notificationRepo = new NotificationRepository();
@@ -31,7 +29,7 @@ const orgRepo = new OrganizationRepository();
  * correction to, in the app and by email. Call only when the correction was
  * created by this request, so a replay notifies nobody again.
  *
- * Email is returned, not sent: the caller sends it after commit. Without an
+ * Email is queued in the same transaction for worker delivery. Without an
  * `appUrl` (no absolute links) only the in-app notices are written.
  */
 export async function notifyCorrectionApprovers(
@@ -42,31 +40,38 @@ export async function notifyCorrectionApprovers(
     occurredAt: Date;
     appUrl: string | undefined;
   },
-): Promise<OutboundNotice[]> {
+): Promise<void> {
   const target = (await employeeRepo.findScopeByIds(tx, [input.employeeId]))[0];
-  if (!target) return [];
+  if (!target) return;
   const org = await orgRepo.findById(tx, target.organizationId);
   const locale = noticeLocale(org?.defaultLocale);
   const date = localDate(input.occurredAt, org?.timezone);
   const notice = correctionNotice(locale, input.employeeName, date);
   const outbound: OutboundNotice[] = [];
-  for (const userId of await correctionNoticeRecipients(tx, target)) {
-    await notificationRepo.create(tx, {
-      userId,
+  const recipients = await correctionNoticeRecipients(tx, target);
+  await notificationRepo.createForUsers(
+    tx,
+    recipients.map((r) => r.userId),
+    {
       title: notice.title,
       body: notice.body,
       category: "time_correction",
       link: "/approvals",
-    });
-    const to = await emailOfUser(tx, userId);
+    },
+  );
+  for (const { email: to } of recipients) {
     if (to && input.appUrl) {
       outbound.push({
-        ...correctionEmail(input.appUrl, locale, input.employeeName, date),
+        template: "correction",
+        appUrl: input.appUrl,
+        locale,
+        employeeName: input.employeeName,
+        date,
         to,
       });
     }
   }
-  return outbound;
+  await queueNoticeEmails(tx, outbound);
 }
 
 /**
@@ -81,20 +86,55 @@ export async function notifyDocumentEmployee(
     employeeId: string;
     appUrl: string | undefined;
   },
-): Promise<OutboundNotice[]> {
-  const userId = await userIdOfEmployee(tx, input.employeeId);
-  if (!userId) return [];
+): Promise<void> {
+  await notifyDocumentEmployees(tx, {
+    organizationId: input.organizationId,
+    employeeIds: [input.employeeId],
+    appUrl: input.appUrl,
+  });
+}
+
+/**
+ * {@link notifyDocumentEmployee} for a batch (DOC-005 bulk payslips, DOC-007
+ * template renders): one notice and one email per employee, however many of
+ * their documents the batch created. Employees without an account are
+ * skipped. Call inside the transaction that creates the documents.
+ */
+export async function notifyDocumentEmployees(
+  tx: TenantTx,
+  input: {
+    organizationId: string;
+    employeeIds: readonly string[];
+    appUrl: string | undefined;
+  },
+): Promise<void> {
+  const distinct = [...new Set(input.employeeIds)];
+  if (distinct.length === 0) return;
+  // One query for every employee's account (no N+1 on the employee rows).
+  const userIds = [
+    ...new Set(
+      (await employeeRepo.findScopeByIds(tx, distinct))
+        .map((e) => e.userId)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  if (userIds.length === 0) return;
   const org = await orgRepo.findById(tx, input.organizationId);
   const locale = noticeLocale(org?.defaultLocale);
   const notice = documentNotice(locale);
-  await notificationRepo.create(tx, {
-    userId,
-    title: notice.title,
-    body: notice.body,
-    category: "document",
-    link: "/documents",
-  });
-  const to = await emailOfUser(tx, userId);
-  if (!to || !input.appUrl) return [];
-  return [{ ...documentEmail(input.appUrl, locale), to }];
+  const outbound: OutboundNotice[] = [];
+  for (const userId of userIds) {
+    await notificationRepo.create(tx, {
+      userId,
+      title: notice.title,
+      body: notice.body,
+      category: "document",
+      link: "/documents",
+    });
+    const to = input.appUrl ? await emailOfUser(tx, userId) : null;
+    if (to && input.appUrl) {
+      outbound.push({ template: "document", appUrl: input.appUrl, locale, to });
+    }
+  }
+  await queueNoticeEmails(tx, outbound);
 }

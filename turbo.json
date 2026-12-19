@@ -1,5 +1,10 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": [
+    "NEXT_TELEMETRY_DISABLED",
+    "TURBO_TELEMETRY_DISABLED",
+    "DO_NOT_TRACK"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

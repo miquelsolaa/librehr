@@ -4,6 +4,7 @@ import {
   availableForLeaveType,
   balancesByLeaveType,
   runningBalancesByLeaveType,
+  totalLedger,
   type TypedLedgerAmount,
 } from "../src/leave/balance-by-type.js";
 import { foldLedgerToBalance } from "../src/leave/ledger.js";
@@ -340,5 +341,100 @@ describe("validateLeaveRequest with a per-type balance", () => {
     expect(res.valid).toBe(false);
     if (!res.valid) expect(res.reason).toBe("INSUFFICIENT_BALANCE");
     expect(validateLeaveRequest(base).valid).toBe(true);
+  });
+});
+
+// LEA-005: whole-ledger totals are kept in integer cents of a day (they
+// were float sums in the repository), so half days never drift.
+describe("totalLedger", () => {
+  it("totals an empty ledger as zero", () => {
+    expect(totalLedger([])).toEqual({
+      currentBalance: 0,
+      totalAccrued: 0,
+      totalUsed: 0,
+      totalCarryover: 0,
+      totalAdjustments: 0,
+      totalExpired: 0,
+    });
+  });
+
+  it("puts each entry type in its own total, half days included", () => {
+    expect(
+      totalLedger([
+        entry(VAC, "accrual", 22),
+        entry(VAC, "carryover", 3),
+        entry(VAC, "usage", -2.5),
+        entry(PD, "usage", -0.5),
+        entry(null, "adjustment", 1.5),
+        entry(VAC, "reversal", 0.5),
+        entry(VAC, "forfeit", -1),
+        entry(VAC, "expiry", -0.5),
+      ]),
+    ).toEqual({
+      currentBalance: 22.5,
+      totalAccrued: 22,
+      totalUsed: 3,
+      totalCarryover: 3,
+      totalAdjustments: 2,
+      totalExpired: 1.5,
+    });
+  });
+
+  it("adds amounts that drift in floating point exactly", () => {
+    // 0.1 + 0.2 + ... in floats is 0.30000000000000004 and worse.
+    const tenths = Array.from({ length: 30 }, () => entry(VAC, "accrual", 0.1));
+    expect(totalLedger(tenths).currentBalance).toBe(3);
+    expect(totalLedger(tenths).totalAccrued).toBe(3);
+  });
+
+  it("has a balance equal to the sum of the ledger entries", () => {
+    fc.assert(
+      fc.property(ledger, (entries) => {
+        const cents = entries.reduce(
+          (sum, e) => sum + Math.round(e.amount * 100),
+          0,
+        );
+        expect(Math.round(totalLedger(entries).currentBalance * 100)).toBe(
+          cents,
+        );
+      }),
+    );
+  });
+
+  it("equals the per-type balances added together", () => {
+    fc.assert(
+      fc.property(ledger, (entries) => {
+        const total = totalLedger(entries);
+        const byType = balancesByLeaveType(entries);
+        const sum = (pick: (b: (typeof byType)[number]) => number) =>
+          byType.reduce((acc, b) => acc + Math.round(pick(b) * 100), 0);
+        expect(Math.round(total.currentBalance * 100)).toBe(
+          sum((b) => b.currentBalance),
+        );
+        expect(Math.round(total.totalUsed * 100)).toBe(sum((b) => b.totalUsed));
+        expect(Math.round(total.totalExpired * 100)).toBe(
+          sum((b) => b.totalExpired),
+        );
+      }),
+    );
+  });
+
+  it("is the sum of its parts when usage is recorded as negative", () => {
+    fc.assert(
+      fc.property(ledger, (entries) => {
+        const signed = entries.map((e) =>
+          e.entryType === "usage" ? { ...e, amount: -Math.abs(e.amount) } : e,
+        );
+        const t = totalLedger(signed);
+        const c = (n: number) => Math.round(n * 100);
+        expect(c(t.currentBalance)).toBe(
+          c(t.totalAccrued) -
+            c(t.totalUsed) +
+            c(t.totalCarryover) +
+            c(t.totalAdjustments) -
+            c(t.totalExpired),
+        );
+      }),
+    );
   });
 });

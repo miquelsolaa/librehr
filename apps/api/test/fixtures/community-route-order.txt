@@ -7,6 +7,8 @@ ALL /*
 ALL /*
 ALL /*
 ALL /*
+ALL /*
+ALL /*
 GET /healthz
 GET /readyz
 GET /v1/openapi.json
@@ -46,6 +48,9 @@ GET /v1/auth/sessions
 DELETE /v1/auth/sessions/:id
 DELETE /v1/auth/sessions/:id
 DELETE /v1/auth/sessions/:id
+DELETE /v1/auth/sessions
+DELETE /v1/auth/sessions
+DELETE /v1/auth/sessions
 GET /v1/me
 GET /v1/me
 POST /v1/me/email
@@ -118,6 +123,8 @@ PATCH /v1/employees/:id/memberships/:membershipId
 PATCH /v1/employees/:id/memberships/:membershipId
 POST /v1/employees/:id/memberships/:membershipId/end
 POST /v1/employees/:id/memberships/:membershipId/end
+POST /v1/employees/:id/two-factor/reset
+POST /v1/employees/:id/two-factor/reset
 GET /v1/org/locations
 GET /v1/org/locations
 GET /v1/org/legal-entities
@@ -126,6 +133,8 @@ POST /v1/org/legal-entities
 POST /v1/org/legal-entities
 POST /v1/org/locations
 POST /v1/org/locations
+PATCH /v1/org/locations/:id
+PATCH /v1/org/locations/:id
 POST /v1/invitations
 POST /v1/invitations
 POST /v1/invitations
@@ -141,6 +150,8 @@ POST /v1/org/setup-wizard
 POST /v1/org/setup-wizard
 GET /v1/audit
 GET /v1/audit
+GET /v1/audit/chain-status
+GET /v1/audit/chain-status
 GET /v1/audit/export
 GET /v1/audit/export
 GET /v1/leave/types
@@ -189,6 +200,13 @@ GET /v1/calendar/team-absences
 GET /v1/calendar/team-absences
 GET /v1/calendar/feed.ics
 GET /v1/calendar/feed.ics
+GET /v1/calendar/subscription
+GET /v1/calendar/subscription
+POST /v1/calendar/subscription
+POST /v1/calendar/subscription
+DELETE /v1/calendar/subscription
+DELETE /v1/calendar/subscription
+GET /v1/calendar/subscription/:file
 GET /v1/notifications
 GET /v1/notifications
 PATCH /v1/notifications/:id/read
@@ -205,6 +223,8 @@ GET /v1/time/time-bank
 GET /v1/time/time-bank
 POST /v1/time/time-bank/entries
 POST /v1/time/time-bank/entries
+GET /v1/time/events
+GET /v1/time/events
 GET /v1/time/export
 GET /v1/time/export
 GET /v1/time/export
@@ -320,6 +340,12 @@ GET /v1/settings/retention
 PATCH /v1/settings/retention
 PATCH /v1/settings/retention
 PATCH /v1/settings/retention
+GET /v1/settings/working-time
+GET /v1/settings/working-time
+GET /v1/settings/working-time
+PATCH /v1/settings/working-time
+PATCH /v1/settings/working-time
+PATCH /v1/settings/working-time
 GET /v1/settings/security
 GET /v1/settings/security
 PATCH /v1/settings/security
@@ -330,6 +356,12 @@ PATCH /v1/auditors/:userId/access
 PATCH /v1/auditors/:userId/access
 DELETE /v1/auditors/invitations/:id
 DELETE /v1/auditors/invitations/:id
+GET /v1/kiosks
+GET /v1/kiosks
+PATCH /v1/kiosks/:userId/access
+PATCH /v1/kiosks/:userId/access
+DELETE /v1/kiosks/invitations/:id
+DELETE /v1/kiosks/invitations/:id
 GET /v1/webhooks
 GET /v1/webhooks
 POST /v1/webhooks

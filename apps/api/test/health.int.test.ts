@@ -41,8 +41,12 @@ describe("Health & OpenAPI Endpoints", () => {
     const spec = (await res.json()) as {
       openapi: string;
       info: { title: string };
+      paths?: Record<string, unknown>;
     };
     expect(spec.openapi).toMatch(/^3\./);
-    expect(spec.info.title).toBeDefined();
+    // The generated document, not a stub: real title and real routes.
+    expect(spec.info.title).toBe("LibreHR REST API");
+    expect(Object.keys(spec.paths ?? {}).length).toBeGreaterThan(50);
+    expect(spec.paths).toHaveProperty("/v1/documents");
   });
 });

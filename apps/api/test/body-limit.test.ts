@@ -23,6 +23,8 @@ function buildApp() {
   v1.post("/documents", echoSize);
   v1.post("/documents/payslips/bulk", echoSize);
   v1.post("/employees/import", echoSize);
+  v1.post("/documents/:id/versions", echoSize);
+  v1.post("/documents/:id/acknowledge", echoSize);
   v1.post("/leave/requests", echoSize);
   v1.get("/documents", (c) => c.json({ ok: true }));
   app.route("/v1", v1);
@@ -72,6 +74,7 @@ describe("request body limit", () => {
       "POST /v1/documents",
       "POST /v1/documents/payslips/bulk",
       "POST /v1/employees/import",
+      "POST /v1/documents/:id/versions",
     ]);
   });
 
@@ -144,6 +147,45 @@ describe("request body limit", () => {
     // Same size on a route without an override.
     await expect413(
       await app.request("/v1/leave/requests", { method: "POST", body }),
+    );
+  });
+
+  it("gives a new document version the same limit as the first upload", async () => {
+    const app = buildApp();
+    const id = "6f1c1f8e-8a3b-4d55-9a57-0d7f3c1f2a10";
+    const ok = await app.request(`/v1/documents/${id}/versions`, {
+      method: "POST",
+      body: jsonBody(5 * MIB),
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ received: 5 * MIB });
+
+    const tooBig = jsonBody(25 * MIB);
+    await expect413(
+      await app.request(`/v1/documents/${id}/versions`, {
+        method: "POST",
+        headers: { "Content-Length": String(tooBig.length) },
+        body: tooBig,
+      }),
+    );
+  });
+
+  it("matches a template parameter against one path segment only", async () => {
+    const app = buildApp();
+    const body = jsonBody(2 * MIB);
+    // A sibling route under the same document keeps the default.
+    await expect413(
+      await app.request("/v1/documents/abc/acknowledge", {
+        method: "POST",
+        body,
+      }),
+    );
+    // The parameter cannot swallow extra segments.
+    await expect413(
+      await app.request("/v1/documents/a/b/versions", {
+        method: "POST",
+        body,
+      }),
     );
   });
 

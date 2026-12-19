@@ -207,7 +207,7 @@ describe("leave balances per leave type (LEA-005)", () => {
     const created = await requestLeave(
       a.report,
       type["vacation"]!,
-      "2027-02-10",
+      "2031-02-12",
     );
     expect(created.status, await created.clone().text()).toBe(201);
     const { id } = (await created.json()) as { id: string };

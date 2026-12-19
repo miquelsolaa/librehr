@@ -23,6 +23,13 @@ export interface CreatedTokenResult {
 
 const parseScopes = jsonStringArray;
 
+/**
+ * How stale `last_used_at` may be: it is shown to the token's owner as "last
+ * used", where a few minutes do not matter, and writing it on every request
+ * cost one row update (and its WAL) per API call.
+ */
+export const TOKEN_USAGE_WRITE_INTERVAL_SECONDS = 5 * 60;
+
 export class TokenRepository {
   /**
    * Hashes a raw token with SHA-256 for secure storage.
@@ -117,12 +124,23 @@ export class TokenRepository {
     };
   }
 
-  async recordUsage(tx: TenantTx, tokenId: string): Promise<void> {
-    await tx`
+  /**
+   * Stamps `last_used_at`, at most once per
+   * {@link TOKEN_USAGE_WRITE_INTERVAL_SECONDS} per token. The throttle is the
+   * statement's own predicate, so it holds across API processes and needs no
+   * in-memory state; a throttled call writes no row. Returns whether it wrote.
+   */
+  async recordUsage(tx: TenantTx, tokenId: string): Promise<boolean> {
+    const result = await tx`
       UPDATE personal_access_tokens
       SET last_used_at = now()
       WHERE id = ${tokenId}
+        AND (
+          last_used_at IS NULL
+          OR last_used_at < now() - make_interval(secs => ${TOKEN_USAGE_WRITE_INTERVAL_SECONDS})
+        )
     `;
+    return result.count > 0;
   }
 
   /**

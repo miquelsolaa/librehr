@@ -3,8 +3,7 @@ import type { AuthUser, Permission } from "@librehr/contracts";
 import { todayInZone } from "@librehr/core";
 import {
   EmployeeMembershipRepository,
-  EmployeeRepository,
-  OrganizationRepository,
+  PolicyContextRepository,
   type TenantTx,
 } from "@librehr/db";
 import { SystemClockAdapter } from "../adapters/clock-system.js";
@@ -12,9 +11,8 @@ import { ForbiddenError, NotFoundError } from "../errors/index.js";
 import type { ClockPort } from "../ports/clock.js";
 import { can, employeeIdsInScope, type PolicyUserContext } from "./can.js";
 
-const employeeRepo = new EmployeeRepository();
 const membershipRepo = new EmployeeMembershipRepository();
-const orgRepo = new OrganizationRepository();
+const policyRepo = new PolicyContextRepository();
 const systemClock: ClockPort = new SystemClockAdapter();
 const CACHE_KEY = "policyContext";
 
@@ -28,7 +26,9 @@ export async function loadPolicyContext(
   user: AuthUser,
   clock: ClockPort = systemClock,
 ): Promise<PolicyUserContext> {
-  const identity = await employeeRepo.findPolicyIdentity(tx, user.id);
+  // One statement for the identity and the organization's settings.
+  const loaded = await policyRepo.findIdentityWithSettings(tx, user.id);
+  const identity = loaded?.identity;
   const ctx: PolicyUserContext = {
     userId: user.id,
     organizationId: user.organizationId,
@@ -38,19 +38,23 @@ export async function loadPolicyContext(
     locationId: identity?.locationId ?? undefined,
     reports: identity?.reports ?? [],
   };
-  if (!identity) return ctx;
+  if (!loaded || !identity) return ctx;
 
-  const settings = await orgRepo.getPolicySettings(tx, identity.locationId);
+  const settings = loaded.settings;
   // Without settings nothing beyond the role is granted (fail closed).
   if (!settings) return ctx;
   // Memberships are calendar dates in the organization's (or location's)
   // time zone, so "active" is judged on the business date, never UTC.
   const today = todayInZone(settings.timeZone, clock);
-  const active = await membershipRepo.listActiveOn(
-    tx,
-    identity.employeeId,
-    today,
-  );
+  // Both reads need `today`, which is computed here, so they cannot join the
+  // first statement. A transaction is one connection: issuing them together
+  // pipelines them into a single round trip, in order.
+  const [active, ledMemberIds] = await Promise.all([
+    membershipRepo.listActiveOn(tx, identity.employeeId, today),
+    settings.secondaryLeadVisibility === "profile"
+      ? membershipRepo.listMembersLedBy(tx, identity.employeeId, today)
+      : undefined,
+  ]);
   const secondary = active.flatMap((m) =>
     m.departmentId ? [m.departmentId] : [],
   );
@@ -61,13 +65,7 @@ export async function loadPolicyContext(
     ]),
   ];
   ctx.leadVisibility = settings.secondaryLeadVisibility;
-  if (settings.secondaryLeadVisibility === "profile") {
-    ctx.ledMemberIds = await membershipRepo.listMembersLedBy(
-      tx,
-      identity.employeeId,
-      today,
-    );
-  }
+  if (ledMemberIds !== undefined) ctx.ledMemberIds = ledMemberIds;
   return ctx;
 }
 
@@ -128,16 +126,31 @@ export function inEmployeeFilter(
   return filter.allowed === "all" || filter.allowed.has(employeeId);
 }
 
-/** {@link requireEmployeeInScope} for every distinct id in a batch. */
+/**
+ * {@link requireEmployeeInScope} for every distinct id in a batch, loading
+ * them all with one query (`EmployeeRepository.findScopeByIds`) instead of one
+ * per id. Ids are judged in the order given: the first unknown one is a 404,
+ * the first one outside the caller's scope a 403. Returns the employees in
+ * that same order, without duplicates.
+ */
 export async function requireEmployeesInScope<E extends ScopedEmployee>(
   ctx: PolicyUserContext,
   permission: Permission,
   ids: readonly string[],
-  load: (id: string) => Promise<E | null>,
-): Promise<void> {
-  for (const id of new Set(ids)) {
-    await requireEmployeeInScope(ctx, permission, () => load(id));
+  loadMany: (ids: readonly string[]) => Promise<readonly E[]>,
+): Promise<E[]> {
+  const distinct = [...new Set(ids)];
+  if (distinct.length === 0) return [];
+  const byId = new Map((await loadMany(distinct)).map((e) => [e.id, e]));
+  const employees: E[] = [];
+  for (const id of distinct) {
+    employees.push(
+      await requireEmployeeInScope(ctx, permission, () =>
+        Promise.resolve(byId.get(id) ?? null),
+      ),
+    );
   }
+  return employees;
 }
 
 /** The scope-relevant fields of an employee row. */

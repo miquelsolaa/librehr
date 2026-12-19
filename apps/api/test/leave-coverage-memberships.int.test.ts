@@ -194,8 +194,9 @@ describe("leave coverage across memberships (LEA-007, ORG-007)", () => {
   });
 
   it("counts secondary members and their absences in a department's coverage", async () => {
+    // Not 6 January: a national holiday, never charged (finding 21).
     // Support needs 50%: carla alone would leave nobody present.
-    const alone = await requestLeave(carla, "2031-01-06");
+    const alone = await requestLeave(carla, "2031-01-08");
     expect(alone.status).toBe(400);
     expect(await alone.json()).toMatchObject({ code: "COVERAGE_THRESHOLD" });
 
@@ -209,7 +210,7 @@ describe("leave coverage across memberships (LEA-007, ORG-007)", () => {
       });
     });
     // With alice as a secondary member, one of two heads stays present.
-    expect((await requestLeave(carla, "2031-01-06")).status).toBe(201);
+    expect((await requestLeave(carla, "2031-01-08")).status).toBe(201);
 
     // An approved absence of the secondary member counts for support.
     await tenant(async (tx) => {

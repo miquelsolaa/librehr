@@ -51,31 +51,73 @@ interface Totals {
   expired: number;
 }
 
+const emptyTotals = (): Totals => ({
+  balance: 0,
+  accrued: 0,
+  used: 0,
+  carryover: 0,
+  adjustments: 0,
+  expired: 0,
+});
+
+/** Adds one entry to `t`, in integer cents of a day. */
+function addEntry(
+  t: Totals,
+  e: Pick<TypedLedgerAmount, "entryType" | "amount">,
+) {
+  const c = cents(e.amount);
+  t.balance += c;
+  if (e.entryType === "accrual") t.accrued += c;
+  else if (e.entryType === "usage") t.used += Math.abs(c);
+  else if (e.entryType === "carryover") t.carryover += c;
+  else if (e.entryType === "adjustment" || e.entryType === "reversal")
+    t.adjustments += c;
+  else if (e.entryType === "forfeit" || e.entryType === "expiry")
+    t.expired -= c;
+}
+
 function totalsByType(
   entries: readonly TypedLedgerAmount[],
 ): Map<string | null, Totals> {
   const byType = new Map<string | null, Totals>();
   for (const e of entries) {
-    const t = byType.get(e.leaveTypeId) ?? {
-      balance: 0,
-      accrued: 0,
-      used: 0,
-      carryover: 0,
-      adjustments: 0,
-      expired: 0,
-    };
-    const c = cents(e.amount);
-    t.balance += c;
-    if (e.entryType === "accrual") t.accrued += c;
-    else if (e.entryType === "usage") t.used += Math.abs(c);
-    else if (e.entryType === "carryover") t.carryover += c;
-    else if (e.entryType === "adjustment" || e.entryType === "reversal")
-      t.adjustments += c;
-    else if (e.entryType === "forfeit" || e.entryType === "expiry")
-      t.expired -= c;
+    const t = byType.get(e.leaveTypeId) ?? emptyTotals();
+    addEntry(t, e);
     byType.set(e.leaveTypeId, t);
   }
   return byType;
+}
+
+/** The figures of {@link LeaveTypeBalance} over a whole ledger. */
+export type LedgerTotals = Omit<LeaveTypeBalance, "leaveTypeId">;
+
+/**
+ * Totals of a whole ledger, every leave type and the unassigned bucket
+ * together. `currentBalance` is the sum of all entries: half days and cents
+ * of a day add up exactly because the sums are kept in integer cents.
+ *
+ * @example
+ * totalLedger([
+ *   { entryType: "accrual", amount: 22 },
+ *   { entryType: "usage", amount: -2.5 },
+ *   { entryType: "reversal", amount: 0.5 },
+ * ]);
+ * // => { currentBalance: 20, totalAccrued: 22, totalUsed: 2.5,
+ * //      totalCarryover: 0, totalAdjustments: 0.5, totalExpired: 0 }
+ */
+export function totalLedger(
+  entries: readonly Pick<TypedLedgerAmount, "entryType" | "amount">[],
+): LedgerTotals {
+  const t = emptyTotals();
+  for (const e of entries) addEntry(t, e);
+  return {
+    currentBalance: days(t.balance),
+    totalAccrued: days(t.accrued),
+    totalUsed: days(t.used),
+    totalCarryover: days(t.carryover),
+    totalAdjustments: days(t.adjustments),
+    totalExpired: days(t.expired),
+  };
 }
 
 /**

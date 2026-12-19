@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import { type AuthUser, type UserSession } from "@librehr/contracts";
-import { withTenant, SessionRepository, AuditRepository } from "@librehr/db";
+import {
+  withTenant,
+  SessionRepository,
+  AuditRepository,
+  UserRepository,
+} from "@librehr/db";
 import { NotFoundError } from "../errors/index.js";
 import type { AuthSession } from "../ports/auth.js";
 import { IdParamSchema, parseParams } from "../lib/validate.js";
@@ -28,6 +33,7 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
   const router = new Hono();
   const sessionRepo = new SessionRepository();
   const auditRepo = new AuditRepository();
+  const userRepo = new UserRepository();
 
   const limit = createRateLimiter({
     name: "auth.sessions.user",
@@ -35,8 +41,7 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
     windowMs: 60_000,
     max: 30,
     trustProxy: options.trustProxy,
-    account: (c) =>
-      ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+    account: (c) => c.get("user").id,
   });
 
   const tenant = (user: AuthUser) => ({
@@ -47,9 +52,8 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
   // 1. GET /sessions - the user's active sessions, newest first.
   router.get("/sessions", requireAuth, limit, async (c) => {
     requireInteractiveSession(c);
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const session = (c.get as (key: string) => unknown)("session") as
-      AuthSession | undefined;
+    const user = c.get("user");
+    const session = c.get("session") as AuthSession | undefined;
 
     const rows = await withTenant(sql, tenant(user), (tx) =>
       sessionRepo.listForUser(tx, user.id, session?.token),
@@ -70,9 +74,8 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
   // person, not to an organization.
   router.delete("/sessions/:id", requireAuth, limit, async (c) => {
     requireInteractiveSession(c);
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-    const session = (c.get as (key: string) => unknown)("session") as
-      AuthSession | undefined;
+    const user = c.get("user");
+    const session = c.get("session") as AuthSession | undefined;
     const { id } = parseParams(c, IdParamSchema, {
       detail: "Session not found",
     });
@@ -100,6 +103,30 @@ export function createSessionRoutes(sql: Sql, options: SessionRouteOptions) {
 
     if (result.wasCurrent) clearSessionCookie(c, options);
     return c.json({ success: true });
+  });
+
+  // 3. DELETE /sessions - "sign out everywhere": end every session of the
+  // user except the one making the request, in every organization (D-28).
+  router.delete("/sessions", requireAuth, limit, async (c) => {
+    requireInteractiveSession(c);
+    const user = c.get("user");
+    const session = c.get("session") as AuthSession | undefined;
+    // Without the caller's own token every session would go, this one too.
+    if (!session?.token) throw new Error("Interactive session without token");
+    const token = session.token;
+
+    const revoked = await withTenant(sql, tenant(user), async (tx) => {
+      const count = await userRepo.revokeOtherSessions(tx, user.id, token);
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "auth.session.revoke_others",
+        resourceType: "user",
+        resourceId: user.id,
+        metadata: { sessionsRevoked: count },
+      });
+      return count;
+    });
+    return c.json({ revoked });
   });
 
   return router;

@@ -3,11 +3,12 @@
   "info": {
     "title": "LibreHR REST API",
     "version": "0.1.0",
-    "description": "LibreHR REST API contracts generated from Zod schemas"
+    "description": "LibreHR REST API contracts generated from Zod schemas. When an organization requires two-factor authentication (AUTH-003), every authenticated route except GET /v1/me, /v1/auth/* and the public sign-in routes answers 403 TWO_FACTOR_ENROLMENT_REQUIRED for an account without TOTP; a personal access token of such an account is refused on every route."
   },
   "servers": [
     {
-      "url": "http://localhost:3001"
+      "url": "/",
+      "description": "The LibreHR instance serving this document"
     }
   ],
   "components": {
@@ -66,7 +67,7 @@
         "properties": {
           "email": {
             "type": "string",
-            "format": "email"
+            "maxLength": 320
           },
           "password": {
             "type": "string",
@@ -203,6 +204,9 @@
             }
           },
           "emailVerified": {
+            "type": "boolean"
+          },
+          "twoFactorEnrolmentRequired": {
             "type": "boolean"
           }
         },
@@ -641,8 +645,7 @@
             "minLength": 1
           },
           "timezone": {
-            "type": "string",
-            "default": "Europe/Madrid"
+            "type": "string"
           }
         },
         "required": [
@@ -651,6 +654,26 @@
           "region",
           "city"
         ]
+      },
+      "UpdateLocationRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timezone": {
+            "type": "string"
+          }
+        }
       },
       "SetupWizardRequest": {
         "type": "object",
@@ -670,7 +693,7 @@
           },
           "adminEmail": {
             "type": "string",
-            "format": "email"
+            "maxLength": 320
           },
           "adminPassword": {
             "type": "string",
@@ -1904,21 +1927,14 @@
             ],
             "format": "uuid"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "active",
-              "on_leave",
-              "terminated"
-            ]
-          },
           "nationalId": {
             "type": "string"
           },
           "iban": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "TerminateEmployeeRequest": {
         "type": "object",
@@ -1994,7 +2010,8 @@
               "admin",
               "manager",
               "employee",
-              "auditor"
+              "auditor",
+              "kiosk"
             ],
             "default": "employee"
           },
@@ -2782,6 +2799,9 @@
           "reason": {
             "type": "string",
             "maxLength": 1000
+          },
+          "acknowledgeInsufficientBalance": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2906,6 +2926,50 @@
           "leaveTypeCode",
           "leaveTypeName",
           "status"
+        ]
+      },
+      "CalendarSubscription": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "active",
+          "createdAt",
+          "lastUsedAt"
+        ]
+      },
+      "CreatedCalendarSubscription": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^\\/v1\\/calendar\\/subscription\\/lhrcal_[\\w-]{43}\\.ics$"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "path",
+          "createdAt"
         ]
       },
       "BlackoutPeriod": {
@@ -3265,6 +3329,26 @@
           "rules"
         ]
       },
+      "CreateScheduleAssignmentResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "previousEffectiveTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "id",
+          "previousEffectiveTo"
+        ]
+      },
       "ClockRequest": {
         "type": "object",
         "properties": {
@@ -3485,6 +3569,17 @@
                 },
                 "hasAnomaly": {
                   "type": "boolean"
+                },
+                "anomalies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "missing_clock_out",
+                      "unmatched_clock_out",
+                      "insufficient_rest"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -5583,11 +5678,88 @@
             "type": "object",
             "additionalProperties": {}
           },
+          "account": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "accessTokens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "ssoIdentities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
           "leaveSummary": {
             "type": "object",
             "additionalProperties": {}
           },
+          "leavePolicyAssignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
           "timeRecords": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "timeCorrections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "timeBankRecords": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "timesheetClosures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "shiftAssignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "shiftSwaps": {
             "type": "array",
             "items": {
               "type": "object",
@@ -5601,7 +5773,70 @@
               "additionalProperties": {}
             }
           },
+          "documentAcknowledgements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
           "memberships": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "leadRoles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "approvalDelegations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "employmentPeriods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "customFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "emergencyContacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "checklistTasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "auditEntries": {
             "type": "array",
             "items": {
               "type": "object",
@@ -5612,10 +5847,30 @@
         "required": [
           "exportedAt",
           "employee",
+          "account",
+          "accessTokens",
+          "ssoIdentities",
+          "invitations",
           "leaveSummary",
+          "leavePolicyAssignments",
           "timeRecords",
+          "timeCorrections",
+          "timeBankRecords",
+          "timesheetClosures",
+          "schedules",
+          "shiftAssignments",
+          "shiftSwaps",
           "documents",
-          "memberships"
+          "documentAcknowledgements",
+          "memberships",
+          "leadRoles",
+          "approvalDelegations",
+          "employmentPeriods",
+          "customFields",
+          "emergencyContacts",
+          "notifications",
+          "checklistTasks",
+          "auditEntries"
         ]
       },
       "ReportsSummaryResponse": {
@@ -6390,6 +6645,7 @@
                 "leave.requested",
                 "leave.approved",
                 "leave.rejected",
+                "leave.cancelled",
                 "time.clocked",
                 "document.uploaded"
               ]
@@ -6460,6 +6716,7 @@
                 "leave.requested",
                 "leave.approved",
                 "leave.rejected",
+                "leave.cancelled",
                 "time.clocked",
                 "document.uploaded"
               ]
@@ -6500,6 +6757,7 @@
                 "leave.requested",
                 "leave.approved",
                 "leave.rejected",
+                "leave.cancelled",
                 "time.clocked",
                 "document.uploaded"
               ]
@@ -6577,7 +6835,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
-                    "format": "email"
+                    "maxLength": 320
                   },
                   "password": {
                     "type": "string",
@@ -6833,8 +7091,7 @@
                 "properties": {
                   "email": {
                     "type": "string",
-                    "maxLength": 320,
-                    "format": "email"
+                    "maxLength": 320
                   },
                   "locale": {
                     "type": "string",
@@ -9112,6 +9369,9 @@
                       }
                     },
                     "emailVerified": {
+                      "type": "boolean"
+                    },
+                    "twoFactorEnrolmentRequired": {
                       "type": "boolean"
                     }
                   },
@@ -11720,21 +11980,14 @@
                     ],
                     "format": "uuid"
                   },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "active",
-                      "on_leave",
-                      "terminated"
-                    ]
-                  },
                   "nationalId": {
                     "type": "string"
                   },
                   "iban": {
                     "type": "string"
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -12198,7 +12451,273 @@
             }
           },
           "409": {
-            "description": "SSO_BREAK_GLASS_REQUIRED: the employee is the last admin with two-factor authentication of an organization that requires single sign-on (AUTH-004)",
+            "description": "LAST_ADMIN: the employee is the organization's last active admin. SSO_BREAK_GLASS_REQUIRED: the employee is the last admin with two-factor authentication of an organization that requires single sign-on (AUTH-004)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/employees/{id}/two-factor/reset": {
+      "post": {
+        "summary": "Reset the lost second factor of another member of this organization only (admin, session-only, audited, AUTH-003). Ends their sessions and personal access tokens.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Second factor reset; the member enrols again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessionsRevoked": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tokensRevoked": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "sessionsRevoked",
+                    "tokensRevoked"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin, a personal access token, or TWO_FACTOR_RESET_SELF (your own account)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No employee with an account in this organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TWO_FACTOR_NOT_ENABLED, TWO_FACTOR_RESET_OTHER_ORGANIZATION (the operator resets it) or SSO_BREAK_GLASS_REQUIRED",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16513,8 +17032,7 @@
                     "minLength": 1
                   },
                   "timezone": {
-                    "type": "string",
-                    "default": "Europe/Madrid"
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -16646,6 +17164,333 @@
         }
       }
     },
+    "/v1/org/locations/{id}": {
+      "patch": {
+        "summary": "Correct a work center's name, region, city or time zone (org.write, audited)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "region": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "city": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Location updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "legalEntityId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "country": {
+                      "type": "string"
+                    },
+                    "region": {
+                      "type": "string"
+                    },
+                    "city": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organizationId",
+                    "legalEntityId",
+                    "name",
+                    "country",
+                    "region",
+                    "city",
+                    "timezone",
+                    "createdAt",
+                    "updatedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid location details, e.g. a time zone that is not an IANA name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Location not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/org/setup-wizard": {
       "post": {
         "summary": "Bootstrap initial organization and admin (First-run wizard)",
@@ -16681,7 +17526,7 @@
                   },
                   "adminEmail": {
                     "type": "string",
-                    "format": "email"
+                    "maxLength": 320
                   },
                   "adminPassword": {
                     "type": "string",
@@ -17030,7 +17875,8 @@
                       "admin",
                       "manager",
                       "employee",
-                      "auditor"
+                      "auditor",
+                      "kiosk"
                     ],
                     "default": "employee"
                   },
@@ -19091,6 +19937,505 @@
         }
       }
     },
+    "/v1/settings/working-time": {
+      "get": {
+        "summary": "Read the working-time limits roster and timesheet warnings use",
+        "responses": {
+          "200": {
+            "description": "The organization's working-time policy (the statutory defaults until one is saved) and those defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "configured": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "policy",
+                    "defaults",
+                    "configured"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator session required (personal access tokens are refused)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Change the organization's working-time limits",
+        "description": "Minimum daily rest (1-24 h), maximum daily (1-24 h) and weekly (1-80 h) hours in steps of 0.25, and whether the weekly maximum is measured per ISO week or averaged over the calendar year (ET art. 34.1). Fields left out keep their value. Warnings only: nothing is ever blocked. Each change is audited as organization.working_time_updated with the previous and new values.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "minimumDailyRestHours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 24
+                  },
+                  "maximumDailyHours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 24
+                  },
+                  "maximumWeeklyHours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 80
+                  },
+                  "weeklyHoursAveraging": {
+                    "type": "string",
+                    "enum": [
+                      "iso_week",
+                      "annual"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The organization's working-time policy (the statutory defaults until one is saved) and those defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "minimumDailyRestHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumDailyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "maximumWeeklyHours": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 80
+                        },
+                        "weeklyHoursAveraging": {
+                          "type": "string",
+                          "enum": [
+                            "iso_week",
+                            "annual"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "minimumDailyRestHours",
+                        "maximumDailyHours",
+                        "maximumWeeklyHours",
+                        "weeklyHoursAveraging"
+                      ]
+                    },
+                    "configured": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "policy",
+                    "defaults",
+                    "configured"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator session required (personal access tokens are refused)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid value, unknown field or empty patch; INVALID_WORKING_TIME_POLICY when the daily maximum would exceed the weekly one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/settings/security": {
       "get": {
         "summary": "Read the organization's security settings",
@@ -19251,6 +20596,62 @@
           },
           "403": {
             "description": "Not an organization admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TWO_FACTOR_REQUIRED_TO_ENFORCE: requiring 2FA needs an admin who has 2FA (AUTH-003)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19881,6 +21282,579 @@
         }
       }
     },
+    "/v1/kiosks/invitations/{id}": {
+      "delete": {
+        "summary": "Cancel a pending kiosk invitation (audit-logged)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitation cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an organization admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No pending kiosk invitation with this id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kiosks": {
+      "get": {
+        "summary": "List the organization's kiosks and their access end dates",
+        "responses": {
+          "200": {
+            "description": "Kiosks of the organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          "accessExpiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "accessUntil": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "name",
+                          "email",
+                          "accessExpiresAt",
+                          "accessUntil"
+                        ]
+                      }
+                    },
+                    "pendingInvitations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "email": {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          "accessExpiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "accessUntil": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "email",
+                          "accessExpiresAt",
+                          "accessUntil",
+                          "expiresAt"
+                        ]
+                      }
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "today": {
+                      "type": "string"
+                    },
+                    "latestAccessUntil": {
+                      "type": "string"
+                    },
+                    "auditorAccessMaxDays": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 366
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pendingInvitations",
+                    "timeZone",
+                    "today",
+                    "latestAccessUntil",
+                    "auditorAccessMaxDays"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an organization admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kiosks/{userId}/access": {
+      "patch": {
+        "summary": "Move an kiosk's access end date or revoke access now (audit-logged)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "accessUntil": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      }
+                    },
+                    "required": [
+                      "accessUntil"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "revoke": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "revoke"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The kiosk with the new access end date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "accessExpiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "accessUntil": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "name",
+                    "email",
+                    "accessExpiresAt",
+                    "accessUntil"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "End date in the past or beyond the organization's maximum (AUDITOR_ACCESS_END_IN_PAST, AUDITOR_ACCESS_END_TOO_FAR)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an organization admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No kiosk with this user id in the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/leave/types": {
       "get": {
         "summary": "List leave types configured for organization",
@@ -20265,7 +22239,7 @@
     },
     "/v1/leave/requests": {
       "get": {
-        "summary": "List leave requests",
+        "summary": "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more). mine=true lists only the caller's own requests, whatever their role",
         "parameters": [
           {
             "schema": {
@@ -20274,6 +22248,18 @@
             },
             "required": false,
             "name": "employeeId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "mine",
             "in": "query"
           },
           {
@@ -20298,6 +22284,25 @@
             },
             "required": false,
             "name": "year",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "pageSize",
             "in": "query"
           }
         ],
@@ -20575,7 +22580,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or INVALID_DATES for an inverted or impossible date range",
+            "description": "Validation error, INVALID_DATES for an inverted or impossible date range, ZERO_DAYS, or INSUFFICIENT_BALANCE when the request does not fit the balance left after the employee's pending requests and the policy does not allow a negative balance",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20631,7 +22636,7 @@
             }
           },
           "409": {
-            "description": "Overlapping request or coverage policy not configured",
+            "description": "OVERLAPPING_REQUEST, or coverage policy not configured or unverifiable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20708,6 +22713,9 @@
                   "reason": {
                     "type": "string",
                     "maxLength": 1000
+                  },
+                  "acknowledgeInsufficientBalance": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -20823,6 +22831,62 @@
                     "workingDays",
                     "status",
                     "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_DECIDED, or INSUFFICIENT_BALANCE when approving would overdraw a balance whose policy does not allow a negative balance",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
                   ]
                 }
               }
@@ -21058,7 +23122,7 @@
             }
           },
           "409": {
-            "description": "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+            "description": "INVALID_REQUEST_STATE: the request is already rejected or cancelled. LEAVE_ALREADY_STARTED: the requester cannot cancel approved leave whose start date has been reached (a pending request can always be withdrawn); an organization-wide approver other than the requester can",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22302,7 +24366,7 @@
     },
     "/v1/calendar/team-absences": {
       "get": {
-        "summary": "Get team absence schedule respecting GDPR privacy rules. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
+        "summary": "Get team absence schedule respecting GDPR privacy rules, for roles holding leave.request.read at any scope. The range defaults to today and the next 30 days and covers at most 366 days. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
         "parameters": [
           {
             "schema": {
@@ -22410,6 +24474,466 @@
                       "status"
                     ]
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_DATE_RANGE: impossible dates, end before start, or more than 366 days",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role holds no leave.request.read (external auditor)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/calendar/subscription": {
+      "get": {
+        "summary": "Whether the caller has a secret calendar subscription URL, when it was created and last fetched. Never returns the URL",
+        "responses": {
+          "200": {
+            "description": "Subscription status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "lastUsedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "active",
+                    "createdAt",
+                    "lastUsedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role holds no leave.request.read (external auditor)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Creates the caller's secret calendar subscription URL, revoking any previous one. The URL is returned once; only a hash is stored. Audited (calendar.subscription.create). Browser sessions only",
+        "responses": {
+          "201": {
+            "description": "The new feed path, to make absolute with the API origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "pattern": "^\\/v1\\/calendar\\/subscription\\/lhrcal_[\\w-]{43}\\.ics$"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role holds no leave.request.read (external auditor)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Revokes the caller's secret calendar subscription URL. Audited (calendar.subscription.revoke)",
+        "responses": {
+          "200": {
+            "description": "Revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SUBSCRIPTION_NOT_FOUND: the caller has no URL to revoke",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/calendar/subscription/{file}": {
+      "get": {
+        "summary": "iCalendar feed of a secret subscription URL, for calendar apps: no session, the secret in the path authenticates. Absences from 30 days ago to 90 days ahead that the owner's absence calendar shows, each as \"<name> - Away\". No public holidays",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "lhrcal_<secret>.ics"
+            },
+            "required": true,
+            "name": "file",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "iCalendar (RFC 5545) feed",
+            "content": {
+              "text/calendar": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "FEED_NOT_FOUND: unknown, revoked or malformed URL, or the owner may no longer read the calendar",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
                 }
               }
             }
@@ -22818,6 +25342,7 @@
     "/v1/documents": {
       "get": {
         "summary": "List accessible documents",
+        "description": "Newest first, one page at a time: `page` is 1-based and `pageSize` is at most and by default 100.",
         "parameters": [
           {
             "schema": {
@@ -22853,6 +25378,25 @@
             },
             "required": false,
             "name": "isCompanyWide",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "pageSize",
             "in": "query"
           }
         ],
@@ -25747,11 +28291,88 @@
                       "type": "object",
                       "additionalProperties": {}
                     },
+                    "account": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "accessTokens": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "ssoIdentities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "invitations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
                     "leaveSummary": {
                       "type": "object",
                       "additionalProperties": {}
                     },
+                    "leavePolicyAssignments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
                     "timeRecords": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "timeCorrections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "timeBankRecords": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "timesheetClosures": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "shiftAssignments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "shiftSwaps": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -25765,7 +28386,70 @@
                         "additionalProperties": {}
                       }
                     },
+                    "documentAcknowledgements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
                     "memberships": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "leadRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "approvalDelegations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "employmentPeriods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "customFields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "emergencyContacts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "notifications": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "checklistTasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "auditEntries": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -25776,10 +28460,30 @@
                   "required": [
                     "exportedAt",
                     "employee",
+                    "account",
+                    "accessTokens",
+                    "ssoIdentities",
+                    "invitations",
                     "leaveSummary",
+                    "leavePolicyAssignments",
                     "timeRecords",
+                    "timeCorrections",
+                    "timeBankRecords",
+                    "timesheetClosures",
+                    "schedules",
+                    "shiftAssignments",
+                    "shiftSwaps",
                     "documents",
-                    "memberships"
+                    "documentAcknowledgements",
+                    "memberships",
+                    "leadRoles",
+                    "approvalDelegations",
+                    "employmentPeriods",
+                    "customFields",
+                    "emergencyContacts",
+                    "notifications",
+                    "checklistTasks",
+                    "auditEntries"
                   ]
                 }
               }
@@ -25787,6 +28491,329 @@
           },
           "429": {
             "description": "RATE_LIMIT_EXCEEDED: more than 5 data-subject exports by this user in a minute; Retry-After gives the seconds to wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/time/corrections": {
+      "get": {
+        "summary": "List time corrections in the caller's scope (TIM-003)",
+        "description": "Newest first, one page at a time: `page` is 1-based and `pageSize` is at most and by default 100. Employees see their own, managers their own and their direct reports', HR and admins everyone's.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "employeeId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of corrections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "employeeId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "employeeName": {
+                        "type": "string"
+                      },
+                      "refEventId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      },
+                      "proposedEventType": {
+                        "type": "string",
+                        "enum": [
+                          "clock_in",
+                          "clock_out",
+                          "break_start",
+                          "break_end",
+                          "correction"
+                        ]
+                      },
+                      "proposedOccurredAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "approved",
+                          "rejected"
+                        ]
+                      },
+                      "approverId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approverName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "decidedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "decisionReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "createdEventId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "employeeId",
+                      "proposedEventType",
+                      "proposedOccurredAt",
+                      "reason",
+                      "status",
+                      "createdAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Employee outside the caller's scope",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -25861,7 +28888,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date"
             },
             "required": true,
             "name": "startDate",
@@ -25870,7 +28897,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              "format": "date"
             },
             "required": true,
             "name": "endDate",
@@ -25968,6 +28995,17 @@
                           },
                           "hasAnomaly": {
                             "type": "boolean"
+                          },
+                          "anomalies": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "missing_clock_out",
+                                "unmatched_clock_out",
+                                "insufficient_rest"
+                              ]
+                            }
                           }
                         },
                         "required": [
@@ -26083,6 +29121,262 @@
           },
           "409": {
             "description": "Schedule rule not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/time/events": {
+      "get": {
+        "summary": "The caller's own punches on one local day (TIM-003)",
+        "description": "Effective punches (earlier corrections applied) of the signed-in employee on `date` in their business time zone, so a correction request can reference the punch it replaces through `refEventId`. Self only; auditors have no time record.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": true,
+            "name": "date",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The day's punches in time order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "eventType": {
+                            "type": "string",
+                            "enum": [
+                              "clock_in",
+                              "clock_out",
+                              "break_start",
+                              "break_end"
+                            ]
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "web",
+                              "mobile",
+                              "kiosk",
+                              "manual",
+                              "import"
+                            ]
+                          },
+                          "corrected": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "eventType",
+                          "occurredAt",
+                          "source",
+                          "corrected"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "date",
+                    "timeZone",
+                    "events"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid date",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role without an own time record",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "EMPLOYEE_NOT_FOUND: no employee record for the caller",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29626,7 +32920,7 @@
         },
         "responses": {
           "201": {
-            "description": "Schedule assigned",
+            "description": "Schedule assigned. When it starts after the employee's open-ended assignment, that one now ends the day before (`previousEffectiveTo`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -29635,10 +32929,18 @@
                     "id": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "previousEffectiveTo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
                     }
                   },
                   "required": [
-                    "id"
+                    "id",
+                    "previousEffectiveTo"
                   ]
                 }
               }
@@ -29813,7 +33115,7 @@
             }
           },
           "409": {
-            "description": "Overlapping assignment",
+            "description": "SCHEDULE_OVERLAP: the start is on or before the start of the employee's latest assignment, or inside a closed one. SCHEDULE_PERIOD_CLOSED: the start falls in a month already closed for the employee (TIM-004)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -30219,7 +33521,7 @@
     },
     "/v1/audit": {
       "get": {
-        "summary": "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+        "summary": "The organization's audit log, newest first (ADM-002): up to `limit` rows (default 50, at most 100) per page; send the last row's `cursor` to read older entries. `from`/`to` are calendar days in the organization's time zone. Admins and auditors only (audit.read)",
         "parameters": [
           {
             "schema": {
@@ -30250,11 +33552,38 @@
           },
           {
             "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "cursor",
             "in": "query"
           }
         ],
@@ -30305,6 +33634,9 @@
                       "createdAt": {
                         "type": "string",
                         "format": "date-time"
+                      },
+                      "cursor": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -30315,7 +33647,8 @@
                       "resourceType",
                       "resourceId",
                       "metadata",
-                      "createdAt"
+                      "createdAt",
+                      "cursor"
                     ]
                   }
                 }
@@ -30493,9 +33826,205 @@
         }
       }
     },
+    "/v1/audit/chain-status": {
+      "get": {
+        "summary": "Newest daily verification of the organization's audit-log hash chain (ADM-002): status, links checked and problem counts per kind, or null before the first run. Admins and auditors only (audit.read)",
+        "responses": {
+          "200": {
+            "description": "Newest verification result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lastRun": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "runDate": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "verifiedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "tampered"
+                          ]
+                        },
+                        "linksChecked": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "problemCount": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "problems": {
+                          "type": "object",
+                          "properties": {
+                            "broken_link": {
+                              "type": "integer"
+                            },
+                            "purged_row_present": {
+                              "type": "integer"
+                            },
+                            "missing_row": {
+                              "type": "integer"
+                            },
+                            "row_mismatch": {
+                              "type": "integer"
+                            },
+                            "unlinked_row": {
+                              "type": "integer"
+                            },
+                            "tail_rewound": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "runDate",
+                        "verifiedAt",
+                        "status",
+                        "linksChecked",
+                        "problemCount",
+                        "problems"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "lastRun"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: requires audit.read (admin or auditor)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/audit/export": {
       "get": {
-        "summary": "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
+        "summary": "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export (inspector.audit_log_export for an auditor) with filter ids, dates and row count only",
         "parameters": [
           {
             "schema": {
@@ -30526,11 +34055,20 @@
           },
           {
             "schema": {
-              "type": "integer",
-              "minimum": 1
+              "type": "string",
+              "format": "date"
             },
             "required": false,
-            "name": "limit",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "to",
             "in": "query"
           }
         ],
@@ -32021,6 +35559,142 @@
                   },
                   "required": [
                     "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A personal access token cannot manage sessions",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "default": "about:blank"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Sign out everywhere: revoke every session of the user except the current one, in every organization (AUTH-002, audit-logged)",
+        "responses": {
+          "200": {
+            "description": "Number of sessions revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "revoked"
                   ]
                 }
               }
@@ -33881,6 +37555,7 @@
                             "leave.requested",
                             "leave.approved",
                             "leave.rejected",
+                            "leave.cancelled",
                             "time.clocked",
                             "document.uploaded"
                           ]
@@ -33962,6 +37637,7 @@
                         "leave.requested",
                         "leave.approved",
                         "leave.rejected",
+                        "leave.cancelled",
                         "time.clocked",
                         "document.uploaded"
                       ]
@@ -34021,6 +37697,7 @@
                           "leave.requested",
                           "leave.approved",
                           "leave.rejected",
+                          "leave.cancelled",
                           "time.clocked",
                           "document.uploaded"
                         ]
@@ -34103,6 +37780,7 @@
                         "leave.requested",
                         "leave.approved",
                         "leave.rejected",
+                        "leave.cancelled",
                         "time.clocked",
                         "document.uploaded"
                       ]
@@ -34159,6 +37837,7 @@
                           "leave.requested",
                           "leave.approved",
                           "leave.rejected",
+                          "leave.cancelled",
                           "time.clocked",
                           "document.uploaded"
                         ]

@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   type OfficialExportResponse,
   OFFICIAL_EXPORT_ASYNC_MAX_EMPLOYEE_DAYS,
   OFFICIAL_EXPORT_MAX_EMPLOYEE_DAYS,
@@ -10,7 +9,6 @@ import {
 } from "@librehr/contracts";
 import { inspectionExportLabels, inspectionRowCells } from "@librehr/core";
 import {
-  withTenant,
   AuditRepository,
   EmployeeRepository,
   OrganizationRepository,
@@ -39,6 +37,7 @@ import { parseQuery } from "../lib/validate.js";
  * Response headers that browsers may read on a cross-origin export
  * (Content-Disposition carries the download's file name).
  */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export const TIME_EXPORT_EXPOSED_HEADERS = [
   "X-Export-Id",
   "X-Content-SHA256",
@@ -62,8 +61,7 @@ export interface TimeExportRouteOptions {
   rateLimit?: { windowMs: number; max: number } | undefined;
 }
 
-const currentUser = (c: { get: unknown }) =>
-  (c.get as (key: string) => unknown)("user") as AuthUser;
+const currentUser = (c: Context) => c.get("user");
 
 /**
  * TIM-006: official working-time record for the Labour Inspectorate
@@ -99,131 +97,127 @@ export function createTimeExportRoutes(
     const exportId = randomUUID();
     const generatedAt = new Date().toISOString();
 
-    const doc = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const ctx = await resolvePolicyContext(c, tx);
-        const org = await orgRepo.findById(tx, user.organizationId);
-        if (!org) throw new NotFoundError({ detail: "Organization not found" });
-        const period = { startDate, endDate };
-        let subjects: ExportSubject[];
-        let subjectEmployeeId: string | undefined;
+    const doc = await withUserTenant(sql, user, async (tx) => {
+      const ctx = await resolvePolicyContext(c, tx);
+      const org = await orgRepo.findById(tx, user.organizationId);
+      if (!org) throw new NotFoundError({ detail: "Organization not found" });
+      const period = { startDate, endDate };
+      let subjects: ExportSubject[];
+      let subjectEmployeeId: string | undefined;
 
-        if (scope === "organization") {
-          // Organization scope only: a manager's "reports" scope is not enough.
-          if (!can(ctx, "time.record.read")) {
-            throw new ForbiddenError({
-              detail:
-                "Exporting the whole organization requires organization-wide access to time records",
-            });
-          }
-          const listed = await organizationExportSubjects(tx, period);
-          if (listed.employeeDays > maxEmployeeDays) {
-            throw new AppError({
-              status: 422,
-              title: "Export Too Large",
-              code: "EXPORT_TOO_LARGE",
-              detail: `An organization export can cover at most ${maxEmployeeDays} employee-days (employees × days of the period). Request a shorter period.`,
-              // Issue #38: a larger export can still run in the background
-              // (POST /v1/time/exports) up to the async cap.
-              ...(listed.employeeDays <= asyncMaxEmployeeDays
-                ? {
-                    extensions: {
-                      asyncAvailable: true,
-                      employeeDays: listed.employeeDays,
-                    },
-                  }
-                : {}),
-            });
-          }
-          subjects = listed.subjects;
-        } else {
-          const employee = query.employeeId
-            ? await employeeRepo.findById(tx, query.employeeId)
-            : await employeeRepo.findByUserId(tx, user.id);
-          if (!employee) {
-            throw new NotFoundError({
-              detail: "Employee not found",
-              code: "EMPLOYEE_NOT_FOUND",
-            });
-          }
-          if (!canOnEmployee(ctx, "time.record.read", employee)) {
-            throw new ForbiddenError({
-              detail:
-                "You do not have permission to export this employee's time records",
-            });
-          }
-          subjects = [employee];
-          subjectEmployeeId = employee.id;
-        }
-
-        const request = {
-          exportId,
-          generatedAt,
-          generatedBy: { name: user.name, role: user.role },
-          organizationName: org.name,
-          scope,
-          format,
-          locale,
-          period,
-          subjects,
-          timeChainKey: options.timeChainKey,
-          zones: businessZoneResolver(c, tx),
-        };
-        // The PDF is rendered before the audit entry: a failed render
-        // records nothing.
-        const build = await buildOfficialExport(tx, request);
-        if (!build.ok) {
-          throw new ConflictError({
-            code: "SCHEDULE_NOT_CONFIGURED",
+      if (scope === "organization") {
+        // Organization scope only: a manager's "reports" scope is not enough.
+        if (!can(ctx, "time.record.read")) {
+          throw new ForbiddenError({
             detail:
-              "Configure a schedule rule for every day of the requested period on which the employee is employed.",
+              "Exporting the whole organization requires organization-wide access to time records",
           });
         }
-        const { input, result, pdf, employees } = build;
-        const labels = inspectionExportLabels(locale);
+        const listed = await organizationExportSubjects(tx, period);
+        if (listed.employeeDays > maxEmployeeDays) {
+          throw new AppError({
+            status: 422,
+            title: "Export Too Large",
+            code: "EXPORT_TOO_LARGE",
+            detail: `An organization export can cover at most ${maxEmployeeDays} employee-days (employees × days of the period). Request a shorter period.`,
+            // Issue #38: a larger export can still run in the background
+            // (POST /v1/time/exports) up to the async cap.
+            ...(listed.employeeDays <= asyncMaxEmployeeDays
+              ? {
+                  extensions: {
+                    asyncAvailable: true,
+                    employeeDays: listed.employeeDays,
+                  },
+                }
+              : {}),
+          });
+        }
+        subjects = listed.subjects;
+      } else {
+        const employee = query.employeeId
+          ? await employeeRepo.findById(tx, query.employeeId)
+          : await employeeRepo.findByUserId(tx, user.id);
+        if (!employee) {
+          throw new NotFoundError({
+            detail: "Employee not found",
+            code: "EMPLOYEE_NOT_FOUND",
+          });
+        }
+        if (!canOnEmployee(ctx, "time.record.read", employee)) {
+          throw new ForbiddenError({
+            detail:
+              "You do not have permission to export this employee's time records",
+          });
+        }
+        subjects = [employee];
+        subjectEmployeeId = employee.id;
+      }
 
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "time.export",
-          resourceType: "time_export",
-          resourceId: exportId,
-          metadata: officialExportAuditMetadata(
-            request,
-            build,
-            subjectEmployeeId,
-          ),
+      const request = {
+        exportId,
+        generatedAt,
+        generatedBy: { name: user.name, role: user.role },
+        organizationName: org.name,
+        scope,
+        format,
+        locale,
+        period,
+        subjects,
+        timeChainKey: options.timeChainKey,
+        zones: businessZoneResolver(c, tx),
+      };
+      // The PDF is rendered before the audit entry: a failed render
+      // records nothing.
+      const build = await buildOfficialExport(tx, request);
+      if (!build.ok) {
+        throw new ConflictError({
+          code: "SCHEDULE_NOT_CONFIGURED",
+          detail:
+            "Configure a schedule rule for every day of the requested period on which the employee is employed.",
         });
+      }
+      const { input, result, pdf, employees } = build;
+      const labels = inspectionExportLabels(locale);
 
-        const json: OfficialExportResponse = {
-          exportId,
-          contentHash: result.contentHash,
-          scope,
-          locale,
-          periodStart: startDate,
-          periodEnd: endDate,
-          timeZone: input.timeZone,
-          generatedAt,
-          organizationName: org.name,
-          generatedBy: input.generatedBy,
-          metadataLines: result.metadataLines,
-          columns: result.columns,
-          rows: result.rows.map((row) => inspectionRowCells(row, labels)),
-          rowsEmployed: result.rows.map((row) => row.employed),
-          employees: employees.map((e) => ({
-            employeeId: e.input.employeeId,
-            name: e.input.name,
-            timeZone: e.input.timeZone,
-            scheduleConfigured: e.input.days !== null,
-            chainStatus: e.input.chainStatus ?? null,
-            totalWorkedMinutes: e.totalWorkedMinutes,
-            totalOvertimeMinutes: e.totalOvertimeMinutes,
-          })),
-        };
-        return { json, csv: result.csv, pdf, subjectEmployeeId };
-      },
-    );
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "time.export",
+        resourceType: "time_export",
+        resourceId: exportId,
+        metadata: officialExportAuditMetadata(
+          request,
+          build,
+          subjectEmployeeId,
+        ),
+      });
+
+      const json: OfficialExportResponse = {
+        exportId,
+        contentHash: result.contentHash,
+        scope,
+        locale,
+        periodStart: startDate,
+        periodEnd: endDate,
+        timeZone: input.timeZone,
+        generatedAt,
+        organizationName: org.name,
+        generatedBy: input.generatedBy,
+        metadataLines: result.metadataLines,
+        columns: result.columns,
+        rows: result.rows.map((row) => inspectionRowCells(row, labels)),
+        rowsEmployed: result.rows.map((row) => row.employed),
+        employees: employees.map((e) => ({
+          employeeId: e.input.employeeId,
+          name: e.input.name,
+          timeZone: e.input.timeZone,
+          scheduleConfigured: e.input.days !== null,
+          chainStatus: e.input.chainStatus ?? null,
+          totalWorkedMinutes: e.totalWorkedMinutes,
+          totalOvertimeMinutes: e.totalOvertimeMinutes,
+        })),
+      };
+      return { json, csv: result.csv, pdf, subjectEmployeeId };
+    });
 
     const headers: Record<string, string> = {
       "Cache-Control": "no-store",

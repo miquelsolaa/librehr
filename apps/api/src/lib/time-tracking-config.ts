@@ -1,7 +1,7 @@
 /**
- * Time-tracking policy knobs (TIM-002, TIM-003, TIM-010). Organizations have
- * no time policy table yet, so these are instance-wide configuration with
- * named defaults, overridable through `createApp({ timeTracking })`.
+ * Instance-wide time-tracking knobs (TIM-003, TIM-010) with named defaults,
+ * overridable through `createApp({ timeTracking })`. Working-time limits
+ * (TIM-005) are per organization: see packages/time-export/src/working-time-policy.ts.
  */
 export interface TimeTrackingConfig {
   /**
@@ -47,7 +47,9 @@ export const DEFAULT_TIME_TRACKING_CONFIG: TimeTrackingConfig = {
 
 export type TimeTrackingConfigInput = Partial<
   Omit<TimeTrackingConfig, "kiosk">
-> & { kiosk?: Partial<TimeTrackingConfig["kiosk"]> | undefined };
+> & {
+  kiosk?: Partial<TimeTrackingConfig["kiosk"]> | undefined;
+};
 
 export function resolveTimeTrackingConfig(
   input: TimeTrackingConfigInput | undefined,

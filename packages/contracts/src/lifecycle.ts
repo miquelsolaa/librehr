@@ -134,14 +134,43 @@ export type EmployeeImportValidationResponse = z.infer<
   typeof EmployeeImportValidationResponseSchema
 >;
 
+const DsrRecords = z.array(z.record(z.string(), z.unknown()));
+
+/**
+ * ADM-004 export: every category of personal data held about the employee
+ * (metadata only; document files are downloaded separately). Records are
+ * left open here; their shapes are the DataSubject* types in @librehr/db.
+ */
 export const DataSubjectExportResponseSchema = z.object({
   exportedAt: z.string().datetime(),
   employee: z.record(z.string(), z.unknown()),
+  /** Login account and role in this organization; null without an account. */
+  account: z.record(z.string(), z.unknown()).nullable(),
+  accessTokens: DsrRecords,
+  ssoIdentities: DsrRecords,
+  invitations: DsrRecords,
   leaveSummary: z.record(z.string(), z.unknown()),
-  timeRecords: z.array(z.record(z.string(), z.unknown())),
-  documents: z.array(z.record(z.string(), z.unknown())),
+  leavePolicyAssignments: DsrRecords,
+  timeRecords: DsrRecords,
+  timeCorrections: DsrRecords,
+  timeBankRecords: DsrRecords,
+  timesheetClosures: DsrRecords,
+  schedules: DsrRecords,
+  shiftAssignments: DsrRecords,
+  shiftSwaps: DsrRecords,
+  /** Each document with every stored version. */
+  documents: DsrRecords,
+  documentAcknowledgements: DsrRecords,
   /** ORG-007: secondary memberships, current and past. */
-  memberships: z.array(z.record(z.string(), z.unknown())),
+  memberships: DsrRecords,
+  leadRoles: DsrRecords,
+  approvalDelegations: DsrRecords,
+  employmentPeriods: DsrRecords,
+  customFields: DsrRecords,
+  emergencyContacts: DsrRecords,
+  notifications: DsrRecords,
+  checklistTasks: DsrRecords,
+  auditEntries: DsrRecords,
 });
 export type DataSubjectExportResponse = z.infer<
   typeof DataSubjectExportResponseSchema

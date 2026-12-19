@@ -18,6 +18,7 @@ import {
   FolderKanban,
   Archive,
   ScrollText,
+  Timer,
 } from "lucide-react";
 import { Badge } from "@librehr/ui";
 
@@ -31,11 +32,13 @@ export default function SettingsPage() {
   const t = useTranslations("settings");
   const tSchedule = useTranslations("scheduleSettings");
   const tAuditors = useTranslations("auditorAccess");
+  const tKiosks = useTranslations("kioskAccess");
   const tPolicies = useTranslations("leavePolicies");
   const tGroups = useTranslations("orgGroups");
   const tAuditExport = useTranslations("auditExport");
 
   const tRetention = useTranslations("retention");
+  const tWorkingTime = useTranslations("workingTimePolicy");
 
   const settingsCards = [
     {
@@ -43,6 +46,12 @@ export default function SettingsPage() {
       description: tSchedule("linkDescription"),
       href: `/${locale}/settings/time`,
       icon: <Clock className="h-5 w-5 text-primary" />,
+    },
+    {
+      title: tWorkingTime("title"),
+      description: tWorkingTime("linkDescription"),
+      href: `/${locale}/settings/working-time`,
+      icon: <Timer className="h-5 w-5 text-primary" />,
     },
     {
       title: tPolicies("title"),
@@ -97,6 +106,12 @@ export default function SettingsPage() {
       description: tAuditors("linkDescription"),
       href: `/${locale}/settings/auditors`,
       icon: <ClipboardCheck className="h-5 w-5 text-primary" />,
+    },
+    {
+      title: tKiosks("title"),
+      description: tKiosks("linkDescription"),
+      href: `/${locale}/settings/kiosks`,
+      icon: <Clock className="h-5 w-5 text-primary" />,
     },
     {
       title: tAuditExport("linkTitle"),

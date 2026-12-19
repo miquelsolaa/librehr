@@ -27,6 +27,11 @@ test("a date change that drops the selected employee resets to own record and sa
   );
 
   await page.goto("/en/time/export");
+  // The initial picker response also confirms the client has hydrated before
+  // changing controlled date inputs; otherwise hydration can restore defaults.
+  await expect(
+    page.getByRole("option", { name: "Blake Sample" }),
+  ).toBeAttached();
   await page.getByLabel("Start date").fill("2026-01-01");
   await page.getByLabel("End date").fill("2026-01-31");
   const picker = page.getByLabel("Employee", { exact: true });

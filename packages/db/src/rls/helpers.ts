@@ -15,6 +15,7 @@ export const TENANT_TABLES = [
   "holidays",
   "leave_requests",
   "notifications",
+  "notice_email_outbox",
   "time_events",
   "time_event_chain_heads",
   "schedules",
@@ -29,6 +30,7 @@ export const TENANT_TABLES = [
   "checklist_instances",
   "checklist_tasks",
   "audit_log",
+  "audit_chain_links",
   "personal_access_tokens",
   "custom_field_definitions",
   "custom_field_values",
@@ -41,6 +43,7 @@ export const TENANT_TABLES = [
   "sso_login_requests",
   "document_templates",
   "webhooks",
+  "webhook_delivery_outbox",
   "shift_templates",
   "shift_patterns",
   "shift_pattern_steps",
@@ -50,8 +53,10 @@ export const TENANT_TABLES = [
   "time_exports",
   "time_export_files",
   "retention_policies",
+  "working_time_policies",
   "org_groups",
   "employee_memberships",
+  "calendar_feed_tokens",
 ] as const;
 
 export type TenantTable = (typeof TENANT_TABLES)[number];

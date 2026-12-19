@@ -120,8 +120,9 @@ export const memberships = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    role: text("role").notNull().default("employee"), // admin, hr_admin, manager, employee, auditor
-    // TIM-008: access ends at this instant (auditors); NULL means no end (0029).
+    role: text("role").notNull().default("employee"), // admin, manager, employee, auditor, kiosk
+    // TIM-008, TIM-010: access ends at this instant (auditors, kiosks: never
+    // NULL, CHECK in 0029 and 0076); NULL means no end.
     accessExpiresAt: timestamp("access_expires_at", {
       withTimezone: true,
       mode: "date",
@@ -155,7 +156,8 @@ export const invitations = pgTable(
       withTimezone: true,
       mode: "date",
     }),
-    // TIM-008: auditor access end date, copied to the membership on accept.
+    // TIM-008, TIM-010: auditor or kiosk access end date, copied to the
+    // membership on accept.
     accessExpiresAt: timestamp("access_expires_at", {
       withTimezone: true,
       mode: "date",

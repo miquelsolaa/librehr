@@ -19,7 +19,7 @@ describe("time correction and closure authorization", () => {
   const get = () => ctx;
   const body = {
     proposedEventType: "clock_out",
-    proposedOccurredAt: "2030-01-02T17:00:00Z",
+    proposedOccurredAt: "2026-01-02T17:00:00Z",
     reason: "Fixture correction",
   };
 
@@ -38,7 +38,7 @@ describe("time correction and closure authorization", () => {
             organizationId: ctx.b.orgId,
             employeeId: ctx.b.report.employeeId,
             eventType: "clock_in",
-            occurredAt: new Date("2030-01-02T08:00:00Z"),
+            occurredAt: new Date("2026-01-02T08:00:00Z"),
             source: "web",
             actorId: ctx.b.report.id,
           },
@@ -49,7 +49,7 @@ describe("time correction and closure authorization", () => {
       const [item] = await ctx.db.sql<{ id: string }[]>`
         INSERT INTO time_corrections
           (organization_id, employee_id, proposed_event_type, proposed_occurred_at, reason)
-        VALUES (${orgId}, ${employeeId}, 'clock_out', '2030-01-03T17:00:00Z', 'Fixture correction')
+        VALUES (${orgId}, ${employeeId}, 'clock_out', '2026-01-03T17:00:00Z', 'Fixture correction')
         RETURNING id`;
       if (!item) throw new Error("Missing correction fixture");
       return item.id;

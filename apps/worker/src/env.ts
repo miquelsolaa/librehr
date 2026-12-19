@@ -8,12 +8,15 @@ import {
   type ScheduledJob,
 } from "@librehr/core";
 import { DEFAULT_HEARTBEAT_FILE } from "./lib/heartbeat.js";
+import { parseWebhookEnv, type WebhookEnv } from "./env-webhooks.js";
+import { parseSmtpEnv, type SmtpConfig } from "./env-smtp.js";
+
+export type { SmtpConfig };
 
 /** Local-only defaults. Never applied when NODE_ENV=production. */
 const DEV_DEFAULTS = {
   DATABASE_URL:
     "postgres://librehr_owner:librehr_dev_password@localhost:5432/librehr",
-  SMTP_HOST: "localhost",
   // Public: matches the API's development default so local chains verify.
   TIME_CHAIN_KEY: "dev_time_chain_key_must_be_changed_in_production_32",
 } as const;
@@ -45,11 +48,11 @@ const RawEnvSchema = z.object({
   // Bootstrap superuser of the Postgres container; refused for handlers.
   POSTGRES_USER: optionalString,
   LOG_LEVEL: z.string().default("info"),
-  SMTP_HOST: optionalString,
-  SMTP_PORT: z.coerce.number().int().positive().default(1025),
-  SMTP_USER: optionalString,
-  SMTP_PASS: optionalString,
-  SMTP_FROM: z.string().default("LibreHR <noreply@librehr.local>"),
+  // SMTP_* are parsed in env-smtp.ts.
+  NOTICE_EMAIL_TTL_HOURS: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce.number().int().min(1).max(168).default(72),
+  ),
   // Same key as the API: the audit.verify-chain job recomputes the HMACs.
   TIME_CHAIN_KEY: optionalString,
   TIME_CHAIN_KEY_FILE: optionalString,
@@ -98,14 +101,6 @@ const RawEnvSchema = z.object({
   WORKER_HEARTBEAT_FILE: optionalString,
 });
 
-export interface SmtpConfig {
-  host: string;
-  port: number;
-  user?: string;
-  pass?: string;
-  from: string;
-}
-
 export interface WorkerEnv {
   NODE_ENV: "development" | "test" | "production";
   /** pg-boss only: the owner role, which owns the pgboss schema. */
@@ -113,6 +108,7 @@ export interface WorkerEnv {
   /** Job handlers: librehr_worker in production, bound by RLS. */
   RUNTIME_DATABASE_URL: string;
   LOG_LEVEL: string;
+  NOTICE_EMAIL_TTL_HOURS: number;
   /** HMAC key of the time-event chain (TIM-002); required in production. */
   TIME_CHAIN_KEY: string;
   /** null when SMTP is not configured: email jobs then fail instead of being dropped. */
@@ -136,6 +132,8 @@ export interface WorkerEnv {
    * off, retention runs only report.
    */
   RETENTION_ENFORCEMENT_ENABLED: boolean;
+  /** Webhook delivery (ADM-006); see env-webhooks.ts. */
+  WEBHOOKS: WebhookEnv;
 }
 
 function isPostgresUrl(url: string): boolean {
@@ -176,6 +174,11 @@ export function loadWorkerEnv(
   if (!envInput) tryLoadEnvFile();
   const parsed = RawEnvSchema.parse(envInput ?? process.env);
   const isProd = parsed.NODE_ENV === "production";
+  const webhooks = parseWebhookEnv(envInput ?? process.env, isProd);
+  const smtp = parseSmtpEnv(envInput ?? process.env, isProd);
+  if (smtp.problems.length > 0) {
+    throw new Error(`Invalid worker environment: ${smtp.problems.join("; ")}`);
+  }
 
   let timeChainKey = parsed.TIME_CHAIN_KEY;
   if (parsed.TIME_CHAIN_KEY_FILE) {
@@ -225,8 +228,6 @@ export function loadWorkerEnv(
       "DATABASE_MIGRATION_URL",
       "DATABASE_URL",
       "WORKER_DATABASE_URL",
-      "SMTP_USER",
-      "SMTP_PASS",
     ] as const) {
       if (parsed[key]?.includes("dev_password")) {
         problems.push(`${key} contains a development password (dev_password)`);
@@ -239,9 +240,17 @@ export function loadWorkerEnv(
     } else if (timeChainKey.length < 32) {
       problems.push("TIME_CHAIN_KEY must be at least 32 characters");
     }
+    problems.push(...webhooks.problems);
     if (problems.length > 0) {
       throw new Error(`Invalid worker environment: ${problems.join("; ")}`);
     }
+  }
+
+  // Malformed keys stop any environment; production adds its own above.
+  if (!isProd && webhooks.problems.length > 0) {
+    throw new Error(
+      `Invalid worker environment: ${webhooks.problems.join("; ")}`,
+    );
   }
 
   const queueDatabaseUrl =
@@ -251,24 +260,15 @@ export function loadWorkerEnv(
   // Outside production a missing handler URL keeps the old single-URL layout
   // (decision D2); production refused it above.
   const runtimeDatabaseUrl = parsed.WORKER_DATABASE_URL ?? queueDatabaseUrl;
-  const smtpHost =
-    parsed.SMTP_HOST ?? (isProd ? undefined : DEV_DEFAULTS.SMTP_HOST);
 
   return {
     NODE_ENV: parsed.NODE_ENV,
     QUEUE_DATABASE_URL: queueDatabaseUrl,
     RUNTIME_DATABASE_URL: runtimeDatabaseUrl,
     LOG_LEVEL: parsed.LOG_LEVEL,
+    NOTICE_EMAIL_TTL_HOURS: parsed.NOTICE_EMAIL_TTL_HOURS,
     TIME_CHAIN_KEY: timeChainKey ?? DEV_DEFAULTS.TIME_CHAIN_KEY,
-    SMTP: smtpHost
-      ? {
-          host: smtpHost,
-          port: parsed.SMTP_PORT,
-          from: parsed.SMTP_FROM,
-          ...(parsed.SMTP_USER ? { user: parsed.SMTP_USER } : {}),
-          ...(parsed.SMTP_PASS ? { pass: parsed.SMTP_PASS } : {}),
-        }
-      : null,
+    SMTP: smtp.value,
     SCHEDULER: {
       enabled: parsed.SCHEDULER_ENABLED,
       tickCron: parsed.SCHEDULER_TICK_CRON,
@@ -281,5 +281,6 @@ export function loadWorkerEnv(
     },
     HEARTBEAT_FILE: parsed.WORKER_HEARTBEAT_FILE ?? DEFAULT_HEARTBEAT_FILE,
     RETENTION_ENFORCEMENT_ENABLED: parsed.RETENTION_ENFORCEMENT_ENABLED,
+    WEBHOOKS: webhooks.value,
   };
 }

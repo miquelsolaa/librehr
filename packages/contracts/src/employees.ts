@@ -140,7 +140,13 @@ export const CreateEmployeeRequestSchema = z
   );
 export type CreateEmployeeRequest = z.infer<typeof CreateEmployeeRequestSchema>;
 
-export const UpdateEmployeeRequestSchema = z.object({
+/**
+ * Strict: an unknown key is a validation error. `status` is not accepted
+ * here; it changes only through POST /employees/:id/terminate, which keeps
+ * the break-glass guard (AUTH-004), revokes access (EMP-007) and writes its
+ * own audit entry.
+ */
+export const UpdateEmployeeRequestSchema = z.strictObject({
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
   preferredName: z.string().nullable().optional(),
@@ -161,7 +167,6 @@ export const UpdateEmployeeRequestSchema = z.object({
   departmentId: z.guid("A primary department is required").optional(),
   managerId: z.guid().nullable().optional(),
   locationId: z.guid().nullable().optional(),
-  status: EmployeeStatusSchema.optional(),
   nationalId: z.string().optional(),
   iban: z.string().optional(),
 });

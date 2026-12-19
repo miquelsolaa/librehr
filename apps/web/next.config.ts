@@ -11,7 +11,13 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Directory requests carry session credentials, including during dev HMR.
-  experimental: { serverComponentsHmrCache: false },
+  experimental: {
+    serverComponentsHmrCache: false,
+    // Both workspace packages are consumed through one barrel file; this
+    // lets a page load only the modules it names. `lucide-react` is on
+    // Next's default list already.
+    optimizePackageImports: ["@librehr/ui", "@librehr/contracts"],
+  },
   // The production image runs the self-contained server in
   // .next/standalone instead of `next start`, so it ships only the files the
   // server actually needs (no pnpm, no full node_modules, no sources).

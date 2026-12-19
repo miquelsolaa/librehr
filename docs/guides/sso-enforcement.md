@@ -83,6 +83,16 @@ Give a second admin two-factor authentication first. The rule applies to
 the stored setting even when enforcement is inactive on the instance, so it
 cannot lock members out once the licence comes back.
 
+## Require 2FA and SSO
+
+"Require 2FA for all members" (Settings -> Security, AUTH-003) is separate
+from "Require SSO" and applies to SSO sign-ins too: a member with TOTP enters
+the code after the identity provider, and a member without it reaches only
+2FA setup and sign-out until they set it up. If your identity provider already
+enforces multi-factor authentication and you do not want a second factor in
+LibreHR as well, leave "Require 2FA" off. Break-glass admins have 2FA by
+definition, so the two settings never conflict for them.
+
 ## Operator recovery
 
 When no break-glass admin can sign in, in this order:
@@ -93,7 +103,12 @@ When no break-glass admin can sign in, in this order:
    (`auth.sso.break_glass`, `sso_config.updated`).
 2. **Recover an admin.** Reset an admin's password with the recover-account
    CLI (`apps/api/src/cli/recover-account.ts`), then sign in as break-glass
-   if that admin has two-factor authentication.
+   if that admin has two-factor authentication. If the only break-glass admin
+   lost their second factor, the reset-two-factor CLI refuses unless it runs
+   with `--lift-sso-enforcement`, which also turns "Require SSO" off in that
+   organization and audits it (see
+   [self-hosting.md](self-hosting.md#reset-a-lost-second-factor)). Both
+   commands connect as the database owner (`DATABASE_MIGRATION_URL`).
 3. **Lift the requirement in the database.** As a last resort, the operator
    switches "Require SSO" off for one organization with SQL, connected as the
    database owner (`librehr_owner`, the role that runs migrations). Find the

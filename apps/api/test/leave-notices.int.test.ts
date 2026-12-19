@@ -11,6 +11,7 @@ import { runMigrations } from "@librehr/db/migrate";
 import { createApp } from "../src/app.js";
 import type { MailMessage, MailPort } from "../src/ports/mail.js";
 import { as, fixtureAuthPort } from "./support/fixture-app.js";
+import { collectNoticeEmails } from "./support/drain-notice-outbox.js";
 import { isolatedRateLimitStore } from "./support/rate-limit.js";
 
 // NOT-001 (leave): approvers are emailed when a request is made, the same
@@ -32,19 +33,25 @@ describe("leave emails (NOT-001)", () => {
     },
   };
 
-  const request = (who: FixturePerson, body: Record<string, string>) =>
-    app.request("/v1/leave/requests", {
+  const request = async (who: FixturePerson, body: Record<string, string>) => {
+    const response = await app.request("/v1/leave/requests", {
       method: "POST",
       headers: as(who, true),
       body: JSON.stringify({ leaveTypeId, ...body }),
     });
+    await collectNoticeEmails(db.sql, a.orgId, sent);
+    return response;
+  };
 
-  const decide = (who: FixturePerson, id: string, reason: string) =>
-    app.request(`/v1/leave/requests/${id}/decide`, {
+  const decide = async (who: FixturePerson, id: string, reason: string) => {
+    const response = await app.request(`/v1/leave/requests/${id}/decide`, {
       method: "POST",
       headers: as(who, true),
       body: JSON.stringify({ decision: "approve", reason }),
     });
+    await collectNoticeEmails(db.sql, a.orgId, sent);
+    return response;
+  };
 
   beforeAll(async () => {
     const database = await getTestDatabase();

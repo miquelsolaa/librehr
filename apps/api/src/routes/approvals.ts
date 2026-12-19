@@ -1,11 +1,10 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
-import { type AuthUser, PENDING_APPROVALS_LIMIT } from "@librehr/contracts";
+import { PENDING_APPROVALS_LIMIT } from "@librehr/contracts";
 import {
   EmployeeRepository,
   LeaveRepository,
   TimeCorrectionRepository,
-  withTenant,
 } from "@librehr/db";
 import { requireAuth } from "../middleware/auth.js";
 import { businessToday } from "../lib/business-date.js";
@@ -22,6 +21,7 @@ import {
 import { resolvePolicyContext } from "../policies/context.js";
 
 /** Oldest submission first; the id breaks ties so the order is stable. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 function bySubmission(
   a: { createdAt: Date; id: string },
   b: { createdAt: Date; id: string },
@@ -44,78 +44,74 @@ export function createApprovalRoutes(sql: Sql) {
   const correctionRepo = new TimeCorrectionRepository();
 
   router.get("/approvals/pending", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const ctx = await resolvePolicyContext(c, tx);
-        const today = await businessToday(c, tx);
-        const delegatedManagerIds = ctx.employeeId
-          ? await loadDelegatedManagerIds(tx, ctx.employeeId, today)
-          : [];
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const ctx = await resolvePolicyContext(c, tx);
+      const today = await businessToday(c, tx);
+      const delegatedManagerIds = ctx.employeeId
+        ? await loadDelegatedManagerIds(tx, ctx.employeeId, today)
+        : [];
 
-        const leave = await leaveRepo.getLeaveRequests(tx, {
-          status: "pending",
-        });
-        const corrections = await correctionRepo.list(tx, {
-          status: "pending",
-        });
-        // One query for the scope fields of everyone involved (no N+1).
-        const scopes = new Map(
-          (
-            await employeeRepo.findScopeByIds(tx, [
-              ...new Set([
-                ...leave.map((r) => r.employeeId),
-                ...corrections.map((r) => r.employeeId),
-              ]),
-            ])
-          ).map((e) => [e.id, e]),
-        );
+      const leave = await leaveRepo.getLeaveRequests(tx, {
+        status: "pending",
+      });
+      const corrections = await correctionRepo.list(tx, {
+        status: "pending",
+      });
+      // One query for the scope fields of everyone involved (no N+1).
+      const scopes = new Map(
+        (
+          await employeeRepo.findScopeByIds(tx, [
+            ...new Set([
+              ...leave.map((r) => r.employeeId),
+              ...corrections.map((r) => r.employeeId),
+            ]),
+          ])
+        ).map((e) => [e.id, e]),
+      );
 
-        // LEA-004 sole-approver exception: the caller's own pending leave is
-        // offered (flagged) only when nobody else could decide it. Every row
-        // of the caller shares the same target, so it is evaluated once.
-        const ownEmployee = ctx.employeeId
-          ? scopes.get(ctx.employeeId)
-          : undefined;
-        const selfApprovable =
-          ownEmployee !== undefined &&
-          leave.some((r) => r.employeeId === ownEmployee.id) &&
-          (await canSelfApproveLeave(tx, ctx, ownEmployee, today));
+      // LEA-004 sole-approver exception: the caller's own pending leave is
+      // offered (flagged) only when nobody else could decide it. Every row
+      // of the caller shares the same target, so it is evaluated once.
+      const ownEmployee = ctx.employeeId
+        ? scopes.get(ctx.employeeId)
+        : undefined;
+      const selfApprovable =
+        ownEmployee !== undefined &&
+        leave.some((r) => r.employeeId === ownEmployee.id) &&
+        (await canSelfApproveLeave(tx, ctx, ownEmployee, today));
 
-        const decidableLeave = leave
-          .filter((r) => {
-            const target = scopes.get(r.employeeId);
-            if (!target) return false;
-            if (selfApprovable && target.id === ownEmployee?.id) return true;
-            return canDecideLeave(ctx, target, delegatedManagerIds);
-          })
-          .sort(bySubmission);
-        const decidableCorrections = corrections
-          .filter((r) => {
-            const target = scopes.get(r.employeeId);
-            return target && canDecideCorrection(ctx, target);
-          })
-          .sort(bySubmission);
+      const decidableLeave = leave
+        .filter((r) => {
+          const target = scopes.get(r.employeeId);
+          if (!target) return false;
+          if (selfApprovable && target.id === ownEmployee?.id) return true;
+          return canDecideLeave(ctx, target, delegatedManagerIds);
+        })
+        .sort(bySubmission);
+      const decidableCorrections = corrections
+        .filter((r) => {
+          const target = scopes.get(r.employeeId);
+          return target && canDecideCorrection(ctx, target);
+        })
+        .sort(bySubmission);
 
-        return {
-          leaveRequests: decidableLeave
-            .slice(0, PENDING_APPROVALS_LIMIT)
-            .map((r) => ({
-              ...toLeaveRequestResponse(r),
-              selfApproval: selfApprovable && r.employeeId === ownEmployee?.id,
-            })),
-          timeCorrections: decidableCorrections
-            .slice(0, PENDING_APPROVALS_LIMIT)
-            .map(toTimeCorrectionResponse),
-          truncated:
-            decidableLeave.length > PENDING_APPROVALS_LIMIT ||
-            decidableCorrections.length > PENDING_APPROVALS_LIMIT,
-        };
-      },
-    );
+      return {
+        leaveRequests: decidableLeave
+          .slice(0, PENDING_APPROVALS_LIMIT)
+          .map((r) => ({
+            ...toLeaveRequestResponse(r),
+            selfApproval: selfApprovable && r.employeeId === ownEmployee?.id,
+          })),
+        timeCorrections: decidableCorrections
+          .slice(0, PENDING_APPROVALS_LIMIT)
+          .map(toTimeCorrectionResponse),
+        truncated:
+          decidableLeave.length > PENDING_APPROVALS_LIMIT ||
+          decidableCorrections.length > PENDING_APPROVALS_LIMIT,
+      };
+    });
 
     return c.json(result);
   });

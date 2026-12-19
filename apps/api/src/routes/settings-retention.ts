@@ -15,7 +15,6 @@ import {
 import {
   AuditRepository,
   RetentionRepository,
-  withTenant,
   type TenantTx,
 } from "@librehr/db";
 import {
@@ -27,18 +26,16 @@ import { parseJsonBody } from "../lib/validate.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can, roleContext } from "../policies/can.js";
 
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const retention = new RetentionRepository();
 const audit = new AuditRepository();
 
 function currentUser(c: Context): AuthUser {
-  return (c.get as (key: string) => unknown)("user") as AuthUser;
+  return c.get("user");
 }
 
 const requireRetentionAdmin: MiddlewareHandler = async (c, next) => {
-  if (
-    !can(roleContext(currentUser(c)), "org.write") ||
-    (c.get as (key: string) => unknown)("patId")
-  ) {
+  if (!can(roleContext(currentUser(c)), "org.write") || c.get("patId")) {
     throw new ForbiddenError({ detail: "Administrator session required" });
   }
   await next();
@@ -76,13 +73,7 @@ export function createRetentionSettingsRoutes(sql: Sql) {
     requireRetentionAdmin,
     async (c) => {
       const user = currentUser(c);
-      return c.json(
-        await withTenant(
-          sql,
-          { organizationId: user.organizationId, userId: user.id },
-          readSettings,
-        ),
-      );
+      return c.json(await withUserTenant(sql, user, readSettings));
     },
   );
 
@@ -108,47 +99,43 @@ export function createRetentionSettingsRoutes(sql: Sql) {
         }
       }
 
-      const settings = await withTenant(
-        sql,
-        { organizationId: user.organizationId, userId: user.id },
-        async (tx) => {
-          const changes = [];
-          // Stable row-lock order for requests that change overlapping categories.
-          for (const { category, retentionDays } of [...periods].sort((a, b) =>
-            a.category.localeCompare(b.category),
-          )) {
-            const updated = await retention.setReportingPeriod(tx, {
+      const settings = await withUserTenant(sql, user, async (tx) => {
+        const changes = [];
+        // Stable row-lock order for requests that change overlapping categories.
+        for (const { category, retentionDays } of [...periods].sort((a, b) =>
+          a.category.localeCompare(b.category),
+        )) {
+          const updated = await retention.setReportingPeriod(tx, {
+            category,
+            retentionDays,
+            actorId: user.id,
+          });
+          if (!updated) {
+            throw new ConflictError({
+              code: "RETENTION_POLICY_ENFORCED",
+              detail:
+                "A period cannot be changed while enforcement is configured for it",
+            });
+          }
+          if (updated.previousDays !== retentionDays) {
+            changes.push({
               category,
+              previousDays: updated.previousDays,
               retentionDays,
-              actorId: user.id,
-            });
-            if (!updated) {
-              throw new ConflictError({
-                code: "RETENTION_POLICY_ENFORCED",
-                detail:
-                  "A period cannot be changed while enforcement is configured for it",
-              });
-            }
-            if (updated.previousDays !== retentionDays) {
-              changes.push({
-                category,
-                previousDays: updated.previousDays,
-                retentionDays,
-              });
-            }
-          }
-          if (changes.length > 0) {
-            await audit.log(tx, {
-              actorId: user.id,
-              action: "organization.retention_updated",
-              resourceType: "organization",
-              resourceId: user.organizationId,
-              metadata: { changes },
             });
           }
-          return readSettings(tx);
-        },
-      );
+        }
+        if (changes.length > 0) {
+          await audit.log(tx, {
+            actorId: user.id,
+            action: "organization.retention_updated",
+            resourceType: "organization",
+            resourceId: user.organizationId,
+            metadata: { changes },
+          });
+        }
+        return readSettings(tx);
+      });
       return c.json(settings);
     },
   );

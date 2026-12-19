@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   ListEmployeesQuerySchema,
 } from "@librehr/contracts";
@@ -10,7 +9,6 @@ import { csvDocument } from "@librehr/core";
 import {
   AuditRepository,
   EmployeeRepository,
-  withTenant,
   type EmployeeListItem,
 } from "@librehr/db";
 import { ForbiddenError } from "../errors/index.js";
@@ -22,6 +20,7 @@ import { permissionScope } from "../policies/can.js";
 import { resolvePolicyContext } from "../policies/context.js";
 
 /** Rows per repository page while the export collects the whole filtered set. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 const EXPORT_PAGE_SIZE = 100;
 
 export interface EmployeeExportRouteOptions {
@@ -62,7 +61,7 @@ export function createEmployeeExportRoutes(
 
   // Registered before GET /employees/:id so "export" is not read as an id.
   router.get("/employees/export", exportAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     const parsed = ListEmployeesQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
@@ -78,51 +77,44 @@ export function createEmployeeExportRoutes(
     }
     const filters = parsed.data;
 
-    const result = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const policy = await resolvePolicyContext(c, tx);
-        const scope = permissionScope(policy, "employee.read");
-        if (scope !== "organization" && scope !== "reports") {
-          throw new ForbiddenError({
-            detail: "You do not have permission to export the directory",
-          });
-        }
-        const asOf = await businessToday(c, tx);
-        const rows: EmployeeListItem[] = [];
-        for (let page = 1; ; page++) {
-          const batch = await employeeRepo.list(tx, {
-            ...filters,
-            page,
-            pageSize: EXPORT_PAGE_SIZE,
-            membership: filters.membership ?? "any",
-            asOf,
-          });
-          rows.push(...batch.items);
-          if (
-            batch.items.length === 0 ||
-            page * EXPORT_PAGE_SIZE >= batch.total
-          )
-            break;
-        }
-        await auditRepo.log(tx, {
-          actorId: user.id,
-          action: "employee.directory_export",
-          resourceType: "employee",
-          metadata: {
-            rowCount: rows.length,
-            ...(filters.departmentId
-              ? { departmentId: filters.departmentId }
-              : {}),
-            ...(filters.groupId ? { groupId: filters.groupId } : {}),
-            ...(filters.locationId ? { locationId: filters.locationId } : {}),
-            ...(filters.status ? { status: filters.status } : {}),
-          },
+    const result = await withUserTenant(sql, user, async (tx) => {
+      const policy = await resolvePolicyContext(c, tx);
+      const scope = permissionScope(policy, "employee.read");
+      if (scope !== "organization" && scope !== "reports") {
+        throw new ForbiddenError({
+          detail: "You do not have permission to export the directory",
         });
-        return { rows, asOf };
-      },
-    );
+      }
+      const asOf = await businessToday(c, tx);
+      const rows: EmployeeListItem[] = [];
+      for (let page = 1; ; page++) {
+        const batch = await employeeRepo.list(tx, {
+          ...filters,
+          page,
+          pageSize: EXPORT_PAGE_SIZE,
+          membership: filters.membership ?? "any",
+          asOf,
+        });
+        rows.push(...batch.items);
+        if (batch.items.length === 0 || page * EXPORT_PAGE_SIZE >= batch.total)
+          break;
+      }
+      await auditRepo.log(tx, {
+        actorId: user.id,
+        action: "employee.directory_export",
+        resourceType: "employee",
+        metadata: {
+          rowCount: rows.length,
+          ...(filters.departmentId
+            ? { departmentId: filters.departmentId }
+            : {}),
+          ...(filters.groupId ? { groupId: filters.groupId } : {}),
+          ...(filters.locationId ? { locationId: filters.locationId } : {}),
+          ...(filters.status ? { status: filters.status } : {}),
+        },
+      });
+      return { rows, asOf };
+    });
 
     const csv = csvDocument(
       [

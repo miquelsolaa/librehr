@@ -17,6 +17,13 @@ concurrency:
 permissions:
   contents: read
 
+# No build telemetry: Next.js and Turborepo would otherwise report anonymous
+# usage to their vendors from CI (PRD: no telemetry by default).
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+
 jobs:
   commits:
     # DCO sign-off and Conventional Commits are also enforced by local husky
@@ -290,30 +297,11 @@ jobs:
           # The runner context is not available in job-level env: a job env
           # entry using it makes GitHub reject the whole workflow file.
           echo "SMOKE_ENV_FILE=${RUNNER_TEMP}/smoke.env" >> "${GITHUB_ENV}"
-          SMOKE_ENV_FILE="${RUNNER_TEMP}/smoke.env"
-          umask 077
-          {
-            # Names the locally built images (docker-compose.build.yml).
-            echo "LIBREHR_VERSION=ci-smoke"
-            echo "LIBREHR_IMAGE_PREFIX=localhost/librehr"
-            echo "DOMAIN=${SMOKE_DOMAIN}"
-            echo "APP_URL=https://${SMOKE_DOMAIN}"
-            echo "BETTER_AUTH_URL=https://${SMOKE_DOMAIN}"
-            echo "SMTP_HOST=localhost"
-            # No clamd runs in CI. The production guard (D-6) refuses unscanned
-            # uploads unless they are acknowledged; this throwaway stack says so.
-            echo "MALWARE_SCAN_UNSCANNED_ACK=true"
-          } > "${SMOKE_ENV_FILE}"
-          for name in POSTGRES_PASSWORD LIBREHR_OWNER_PASSWORD LIBREHR_APP_PASSWORD LIBREHR_WORKER_PASSWORD; do
-            value="$(openssl rand -hex 32)"
-            echo "::add-mask::${value}"
-            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
-          done
-          for name in BETTER_AUTH_SECRET ENVELOPE_MASTER_KEY SESSION_SECRET TIME_CHAIN_KEY; do
-            value="$(openssl rand -base64 32)"
-            echo "::add-mask::${value}"
-            echo "${name}=${value}" >> "${SMOKE_ENV_FILE}"
-          done
+          # Shared with images.yml and nightly-restore-test.yml so they cannot
+          # drift. The version and prefix name the locally built images
+          # (docker-compose.build.yml).
+          ./infra/scripts/ci/write-smoke-env.sh "${RUNNER_TEMP}/smoke.env" \
+            ci-smoke localhost/librehr "${SMOKE_DOMAIN}"
 
       - name: Build images and start the stack
         if: steps.changes.outputs.relevant == 'true'

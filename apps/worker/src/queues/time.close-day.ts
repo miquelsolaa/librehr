@@ -78,6 +78,34 @@ function toTimeEvent(row: TimeEventRow): TimeEvent {
   };
 }
 
+interface DayEmployee {
+  employeeId: string;
+  userId: string;
+  timeZone: string;
+}
+
+/** Employees whose events are read with one query (TIM-003). */
+export const CLOSE_DAY_EVENT_BATCH = 200;
+
+/** Employees grouped by business zone, in batches of the size above. */
+function batchesByZone(
+  employees: readonly DayEmployee[],
+): [timeZone: string, batch: DayEmployee[]][] {
+  const byZone = new Map<string, DayEmployee[]>();
+  for (const employee of employees) {
+    const zone = byZone.get(employee.timeZone);
+    if (zone) zone.push(employee);
+    else byZone.set(employee.timeZone, [employee]);
+  }
+  const batches: [string, DayEmployee[]][] = [];
+  for (const [timeZone, zone] of byZone) {
+    for (let i = 0; i < zone.length; i += CLOSE_DAY_EVENT_BATCH) {
+      batches.push([timeZone, zone.slice(i, i + CLOSE_DAY_EVENT_BATCH)]);
+    }
+  }
+  return batches;
+}
+
 /** Employee id -> the shift rostered for one date. */
 function rosterOf(
   rows: readonly {
@@ -177,63 +205,110 @@ export async function handleTimeCloseDay(
   let overnight = 0;
   let notified = 0;
   let failed = 0;
-  for (const employee of employees) {
-    try {
-      const window = localPeriodBounds(
-        addDays(data.closeDate, -1),
+  const fail = (employeeId: string, err: unknown) => {
+    // One malformed chain must not starve the rest of the organization.
+    failed++;
+    deps.logger.error({
+      msg: "time close-day skipped an employee",
+      requirement: "TIM-003",
+      jobId: job.id,
+      organizationId: data.organizationId,
+      employeeId,
+      error: err instanceof Error ? err.name : "unknown",
+    });
+  };
+
+  /** Folds one employee's events and, when left open, writes the reminder. */
+  const settle = async (employee: DayEmployee, rows: TimeEventRow[]) => {
+    const events = rows.map(toTimeEvent);
+    const left =
+      openAtDayEnd(events, data.closeDate, employee.timeZone) ??
+      overnightStillOpenAtDayEnd(
+        events,
         data.closeDate,
         employee.timeZone,
+        shiftYesterday.get(employee.employeeId) ?? null,
       );
-      const outcome = await withTenant(deps.sql, tenant, async (tx) => {
-        const rows = await timeRepo.getEventsForPeriod(
-          tx,
-          employee.employeeId,
-          window.start,
-          window.end,
-        );
-        const events = rows.map(toTimeEvent);
-        const left =
-          openAtDayEnd(events, data.closeDate, employee.timeZone) ??
-          overnightStillOpenAtDayEnd(
-            events,
-            data.closeDate,
-            employee.timeZone,
-            shiftYesterday.get(employee.employeeId) ?? null,
-          );
-        if (!left) return "closed" as const;
-        if (
-          coveredByOvernightShift(
-            left,
-            data.closeDate,
-            employee.timeZone,
-            shiftToday.get(employee.employeeId) ?? null,
-          )
-        ) {
-          return "overnight" as const;
+    if (!left) return;
+    if (
+      coveredByOvernightShift(
+        left,
+        data.closeDate,
+        employee.timeZone,
+        shiftToday.get(employee.employeeId) ?? null,
+      )
+    ) {
+      overnight++;
+      return;
+    }
+    // The only write, and only for the few employees left open: its own
+    // transaction, so one failure does not undo another's reminder.
+    const created = await withTenant(deps.sql, tenant, (tx) =>
+      notificationRepo.createOnce(tx, {
+        userId: employee.userId,
+        title: text.title,
+        body: text.body,
+        category: MISSING_CLOCK_OUT_CATEGORY,
+        link,
+      }),
+    );
+    open++;
+    if (created) notified++;
+  };
+
+  /** One events query for a group of employees sharing a window. */
+  const readEvents = async (
+    group: readonly DayEmployee[],
+    timeZone: string,
+  ): Promise<Map<string, TimeEventRow[]>> => {
+    const window = localPeriodBounds(
+      addDays(data.closeDate, -1),
+      data.closeDate,
+      timeZone,
+    );
+    const rows = await withTenant(deps.sql, tenant, (tx) =>
+      timeRepo.getEventsForPeriod(
+        tx,
+        group.map((e) => e.employeeId),
+        window.start,
+        window.end,
+      ),
+    );
+    // Rows arrive ordered; grouping keeps each employee's own order.
+    const byEmployee = new Map<string, TimeEventRow[]>();
+    for (const row of rows) {
+      const list = byEmployee.get(row.employeeId);
+      if (list) list.push(row);
+      else byEmployee.set(row.employeeId, [row]);
+    }
+    return byEmployee;
+  };
+
+  // The window is the local day in the employee's business zone, so events
+  // are read per zone, in batches, instead of once per employee.
+  for (const [timeZone, group] of batchesByZone(employees)) {
+    let events: Map<string, TimeEventRow[]>;
+    try {
+      events = await readEvents(group, timeZone);
+    } catch {
+      // The batch could not be read: go employee by employee, so that only
+      // the ones that really fail are skipped (and logged by id).
+      for (const employee of group) {
+        try {
+          const own = await readEvents([employee], timeZone);
+          await settle(employee, own.get(employee.employeeId) ?? []);
+        } catch (err) {
+          fail(employee.employeeId, err);
         }
-        const created = await notificationRepo.createOnce(tx, {
-          userId: employee.userId,
-          title: text.title,
-          body: text.body,
-          category: MISSING_CLOCK_OUT_CATEGORY,
-          link,
-        });
-        return created ? ("notified" as const) : ("open" as const);
-      });
-      if (outcome === "overnight") overnight++;
-      else if (outcome !== "closed") open++;
-      if (outcome === "notified") notified++;
-    } catch (err) {
-      // One malformed chain must not starve the rest of the organization.
-      failed++;
-      deps.logger.error({
-        msg: "time close-day skipped an employee",
-        requirement: "TIM-003",
-        jobId: job.id,
-        organizationId: data.organizationId,
-        employeeId: employee.employeeId,
-        error: err instanceof Error ? err.name : "unknown",
-      });
+      }
+      continue;
+    }
+    for (const employee of group) {
+      try {
+        await settle(employee, events.get(employee.employeeId) ?? []);
+      } catch (err) {
+        fail(employee.employeeId, err);
+      }
     }
   }
 

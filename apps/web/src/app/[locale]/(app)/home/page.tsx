@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Button, PageHeader, Skeleton } from "@librehr/ui";
 import { ClockWidget, type DaySession } from "@/components/clock-widget";
 import { useClockStatus } from "@/components/clock-status-provider";
+import { useShellUser } from "@/components/me-provider";
 import { HomeAway } from "@/components/home-away";
 import { formatNumber, localIsoDate } from "@/lib/format";
 import { getStoredSession } from "@/lib/auth";
@@ -92,12 +93,15 @@ export default function HomePage() {
   }, [session, lastEventId]);
 
   const balanceLoading = balance === null && !balanceError;
+  // The greeting names the account the API confirms, never the cached
+  // profile: on a shared computer that may belong to an earlier session.
+  const greetingName = useShellUser()?.name;
 
   return (
     <div className="space-y-8">
       <PageHeader
         title={
-          session?.name ? t("welcome", { name: session.name }) : t("homeTitle")
+          greetingName ? t("welcome", { name: greetingName }) : t("homeTitle")
         }
         description={today ?? undefined}
       />

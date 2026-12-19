@@ -53,6 +53,31 @@ export class NotificationRepository {
   }
 
   /**
+   * The same notification for several users in one statement (NOT-001), so
+   * notifying every approver costs one round trip.
+   */
+  async createForUsers(
+    tx: TenantTx,
+    userIds: readonly string[],
+    data: {
+      title: string;
+      body: string;
+      category: string;
+      link?: string | null | undefined;
+    },
+  ): Promise<number> {
+    const distinct = [...new Set(userIds)];
+    if (distinct.length === 0) return 0;
+    const result = await tx`
+      INSERT INTO notifications (user_id, title, body, category, link, read)
+      SELECT u.id, ${data.title}, ${data.body}, ${data.category},
+             ${data.link ?? null}, false
+      FROM unnest(${distinct}::uuid[]) AS u(id)
+    `;
+    return result.count;
+  }
+
+  /**
    * Creates the notification unless the user already has one with the same
    * category and link, which together act as its idempotency key. Returns
    * null when it already existed.
