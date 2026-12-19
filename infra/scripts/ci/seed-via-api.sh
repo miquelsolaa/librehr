@@ -115,12 +115,16 @@ api_json PUT "/v1/org/departments/${DEPARTMENT_ID}/coverage" '{"minPresencePerce
 api_json POST /v1/leave/types \
   '{"name":"Drill unpaid leave","code":"DRILL","isPaid":false,"requiresApproval":true}' >/dev/null
 LEAVE_TYPE_ID="$(field id)"
-# Two weeks ahead, on a Wednesday: a working day in every Spanish calendar
-# week, far from today's clock-in.
+# Two weeks ahead, on a Wednesday that is not a fixed Spanish national
+# holiday: the statutory fallback calendar makes those zero days.
 LEAVE_DATE="$(python3 -I -c '
 import datetime
 d = datetime.date.today() + datetime.timedelta(days=14)
-print(d + datetime.timedelta(days=(2 - d.weekday()) % 7))')"
+d += datetime.timedelta(days=(2 - d.weekday()) % 7)
+fixed = {"01-01", "01-06", "05-01", "08-15", "10-12", "11-01", "12-06", "12-08", "12-25"}
+while d.strftime("%m-%d") in fixed:
+    d += datetime.timedelta(days=7)
+print(d)')"
 api_json POST /v1/leave/requests "$(python3 -I -c '
 import json, sys
 print(json.dumps({
