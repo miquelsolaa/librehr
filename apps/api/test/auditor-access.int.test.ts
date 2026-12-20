@@ -159,15 +159,17 @@ describe("auditor access expiry (TIM-008)", () => {
     aDept = dept!.id;
     const hash = await hashPassword(password);
     await db.adminSql`UPDATE users SET password_hash = ${hash}`;
+  }, 90000);
+
+  beforeEach(async () => {
+    // Each case gets fresh buckets while retaining production limits.
     app = createApp({
       sql: db.appSql,
       rateLimitStore: isolatedRateLimitStore(db.appSql),
       authPort: new BetterAuthAdapter(db.appSql),
       sessionSecret: "a-secure-test-secret-with-at-least-32-characters",
     });
-  }, 90000);
 
-  beforeEach(async () => {
     await db.adminSql`
       UPDATE memberships SET access_expires_at = now() + interval '30 days', updated_at = now()
       WHERE user_id IN (${a.auditor.id}, ${b.auditor.id})`;
@@ -179,6 +181,124 @@ describe("auditor access expiry (TIM-008)", () => {
   afterAll(async () => {
     if (db) await db.close();
     if (base) await base.close();
+  });
+
+  describe("kiosk account management (TIM-010)", () => {
+    it("isolates tenants, validates dates, and revokes sessions and invitations", async () => {
+      const userId = crypto.randomUUID();
+      const email = `kiosk-${userId.slice(0, 8)}@fixture.invalid`;
+      await db.adminSql`INSERT INTO users (id, email, name, password_hash)
+        VALUES (${userId}, ${email}, 'Fixture kiosk', ${await hashPassword(password)})`;
+      await db.adminSql`INSERT INTO memberships (organization_id, user_id, role, access_expires_at)
+        VALUES (${a.orgId}, ${userId}, 'kiosk', now() + interval '10 days'),
+               (${b.orgId}, ${userId}, 'employee', NULL)`;
+      const raw = crypto.randomBytes(32).toString("hex");
+      await db.adminSql`INSERT INTO sessions (user_id, token, expires_at, organization_id)
+        VALUES (${userId}, ${hashBearerToken(raw)}, now() + interval '1 hour', ${a.orgId})`;
+      const other = crypto.randomBytes(32).toString("hex");
+      const unbound = crypto.randomBytes(32).toString("hex");
+      await db.adminSql`INSERT INTO sessions (user_id, token, expires_at, organization_id)
+        VALUES (${userId}, ${hashBearerToken(other)}, now() + interval '1 hour', ${b.orgId}),
+               (${userId}, ${hashBearerToken(unbound)}, now() + interval '1 hour', NULL)`;
+      const invite = await createInvite(
+        a.orgId,
+        email,
+        "kiosk",
+        new Date(Date.now() + 864000000),
+      );
+      const admin = await session(a.admin);
+      const endpoint = `/v1/kiosks/${userId}/access`;
+      expect((await app.request("/v1/kiosks")).status).toBe(401);
+      const pat = await patFor(a.admin.id, a.orgId, ["admin"]);
+      expect(
+        (
+          await app.request("/v1/kiosks", {
+            headers: { Authorization: `Bearer ${pat}` },
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (await request("GET", "/v1/kiosks", await session(a.manager))).status,
+      ).toBe(403);
+      expect(
+        (
+          await request("PATCH", endpoint, await session(b.admin), {
+            revoke: true,
+          })
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await request("PATCH", endpoint, admin, {
+            accessUntil: await localDay(91),
+          })
+        ).status,
+      ).toBe(400);
+      const cancellable = await createInvite(
+        a.orgId,
+        `pending-${userId}@fixture.invalid`,
+        "kiosk",
+        new Date(Date.now() + 864000000),
+      );
+      expect(
+        (
+          await request(
+            "DELETE",
+            `/v1/kiosks/invitations/${cancellable.id}`,
+            await session(b.admin),
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await request(
+            "DELETE",
+            `/v1/kiosks/invitations/${cancellable.id}`,
+            admin,
+          )
+        ).status,
+      ).toBe(200);
+      expect((await accept(cancellable.token)).status).toBe(400);
+      const listed = await request("GET", "/v1/kiosks", admin);
+      expect(
+        ((await listed.json()) as AuditorListResponse).items.some(
+          (item) => item.userId === userId,
+        ),
+      ).toBe(true);
+      expect(
+        (
+          await request("PATCH", endpoint, admin, {
+            accessUntil: await localDay(15),
+          })
+        ).status,
+      ).toBe(200);
+      expect((await accept(invite.token)).status).toBe(400);
+      const secondInvite = await createInvite(
+        a.orgId,
+        email,
+        "kiosk",
+        new Date(Date.now() + 864000000),
+      );
+      expect(
+        (
+          await request("PATCH", endpoint, admin, {
+            accessUntil: await localDay(5),
+          })
+        ).status,
+      ).toBe(200);
+      expect((await accept(secondInvite.token)).status).toBe(400);
+      expect(
+        (await request("PATCH", endpoint, admin, { revoke: true })).status,
+      ).toBe(200);
+      const sessions =
+        await db.adminSql`SELECT id FROM sessions WHERE user_id = ${userId}`;
+      expect(sessions).toHaveLength(1);
+      const remaining = await db.adminSql<
+        { token: string }[]
+      >`SELECT token FROM sessions WHERE user_id = ${userId}`;
+      expect(remaining[0]?.token).toBe(hashBearerToken(other));
+      expect((await accept(invite.token)).status).toBe(400);
+    });
   });
 
   describe("expiry through the real lookups", () => {

@@ -57,6 +57,9 @@ const sql = scriptedSql((text, params) => {
             departmentId: null,
             locationId: null,
             reports: [],
+            // The identity and the policy settings are one statement now.
+            timeZone: "Europe/Madrid",
+            secondaryLeadVisibility: "calendar",
           },
         ]
       : [];

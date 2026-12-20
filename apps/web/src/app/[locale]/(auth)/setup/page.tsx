@@ -4,29 +4,19 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Building2, Check, ArrowRight, ArrowLeft } from "lucide-react";
-import { Button, Input } from "@librehr/ui";
+import { Building2 } from "lucide-react";
+import { Button } from "@librehr/ui";
 import { apiClient } from "../../../../lib/api-client.js";
-import { SetupTokenField } from "@/components/setup-token-field";
-
-/** ORG-001: common zones offered in the wizard; the API accepts any IANA name. */
-const TIME_ZONES = [
-  "Europe/Madrid",
-  "Atlantic/Canary",
-  "Europe/Lisbon",
-  "Europe/London",
-  "Europe/Paris",
-  "Europe/Berlin",
-  "UTC",
-];
+import { SetupAccountStep } from "./setup-account-step";
+import { SetupOrganizationStep } from "./setup-organization-step";
+import { SetupReviewStep } from "./setup-review-step";
+import type { SetupFormData } from "./setup-types";
 
 export default function SetupWizardPage() {
   const params = useParams();
   const router = useRouter();
   const locale = (params?.["locale"] as string) ?? "es";
   const t = useTranslations("setup");
-  const tCommon = useTranslations("common");
-  const tRegions = useTranslations("regions");
 
   const [step, setStep] = React.useState<1 | 2 | 3>(1);
   const [submitting, setSubmitting] = React.useState(false);
@@ -44,7 +34,7 @@ export default function SetupWizardPage() {
   }, [alreadyCompleted]);
 
   // Form State
-  const [formData, setFormData] = React.useState({
+  const [formData, setFormData] = React.useState<SetupFormData>({
     // Nothing is pre-filled: sample values would be submitted unnoticed, and
     // the password must be typed by the administrator.
     orgName: "",
@@ -61,7 +51,7 @@ export default function SetupWizardPage() {
     locationRegion: "CT",
   });
 
-  const updateField = (field: keyof typeof formData, value: string) => {
+  const updateField = (field: keyof SetupFormData, value: string) => {
     setFormData((prev) => {
       const next = { ...prev, [field]: value };
       // Auto-generate slug from name if modifying orgName and slug wasn't manually edited
@@ -238,301 +228,36 @@ export default function SetupWizardPage() {
         </div>
       )}
 
-      {/* Step 1: Org & Admin */}
       {!alreadyCompleted && step === 1 && (
-        <form onSubmit={handleNextStep1} className="space-y-4">
-          <SetupTokenField
-            value={setupToken}
-            invalid={tokenRejected}
-            onChange={(value) => {
-              setSetupToken(value);
-              setTokenRejected(false);
-            }}
-          />
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="org-name"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("orgName")}
-            </label>
-            <Input
-              id="org-name"
-              required
-              placeholder={t("orgNamePlaceholder")}
-              value={formData.orgName}
-              onChange={(e) => updateField("orgName", e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="org-slug"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("orgSlug")}
-            </label>
-            <Input
-              id="org-slug"
-              required
-              placeholder="acme-iberia"
-              value={formData.orgSlug}
-              onChange={(e) => updateField("orgSlug", e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="admin-name"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("adminName")}
-            </label>
-            <Input
-              id="admin-name"
-              required
-              placeholder="Marta Soler"
-              value={formData.adminName}
-              onChange={(e) => updateField("adminName", e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="admin-email"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("adminEmail")}
-            </label>
-            <Input
-              id="admin-email"
-              type="email"
-              required
-              placeholder="admin@acme.test"
-              value={formData.adminEmail}
-              onChange={(e) => updateField("adminEmail", e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="admin-pass"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("adminPassword")}
-            </label>
-            <Input
-              id="admin-pass"
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              aria-describedby="admin-pass-hint"
-              value={formData.adminPassword}
-              onChange={(e) => updateField("adminPassword", e.target.value)}
-            />
-            <p id="admin-pass-hint" className="text-xs text-muted-foreground">
-              {t("adminPasswordHint")}
-            </p>
-          </div>
-
-          <div className="pt-4 flex justify-end">
-            <Button type="submit" className="gap-2">
-              <span>{t("next")}</span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </form>
+        <SetupAccountStep
+          formData={formData}
+          updateField={updateField}
+          setupToken={setupToken}
+          tokenRejected={tokenRejected}
+          onTokenChange={(value) => {
+            setSetupToken(value);
+            setTokenRejected(false);
+          }}
+          onSubmit={handleNextStep1}
+        />
       )}
 
-      {/* Step 2: Legal Entity & Location */}
       {!alreadyCompleted && step === 2 && (
-        <form onSubmit={handleNextStep2} className="space-y-4">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="legal-name"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("legalEntityName")}
-            </label>
-            <Input
-              id="legal-name"
-              required
-              placeholder={t("legalEntityNamePlaceholder")}
-              value={formData.legalEntityName}
-              onChange={(e) => updateField("legalEntityName", e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="legal-cif"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("legalEntityCif")}
-            </label>
-            <Input
-              id="legal-cif"
-              required
-              placeholder="B12345678"
-              value={formData.legalEntityCif}
-              onChange={(e) => updateField("legalEntityCif", e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="loc-name"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("locationName")}
-            </label>
-            <Input
-              id="loc-name"
-              required
-              placeholder={t("locationNamePlaceholder")}
-              value={formData.locationName}
-              onChange={(e) => updateField("locationName", e.target.value)}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="loc-city"
-                className="text-xs font-medium text-foreground"
-              >
-                {t("locationCity")}
-              </label>
-              <Input
-                id="loc-city"
-                required
-                placeholder="Barcelona"
-                value={formData.locationCity}
-                onChange={(e) => updateField("locationCity", e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="loc-region"
-                className="text-xs font-medium text-foreground"
-              >
-                {t("locationRegion")}
-              </label>
-              <select
-                id="loc-region"
-                className="flex h-10 w-full rounded-input border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
-                value={formData.locationRegion}
-                onChange={(e) => updateField("locationRegion", e.target.value)}
-              >
-                {["CT", "MD", "AN", "VC", "PV"].map((code) => (
-                  <option key={code} value={code}>
-                    {tRegions(code)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="org-timezone"
-              className="text-xs font-medium text-foreground"
-            >
-              {t("timezone")}
-            </label>
-            <select
-              id="org-timezone"
-              aria-describedby="org-timezone-help"
-              className="flex h-10 w-full rounded-input border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
-              value={formData.timezone}
-              onChange={(e) => updateField("timezone", e.target.value)}
-            >
-              {TIME_ZONES.map((zone) => (
-                <option key={zone} value={zone}>
-                  {zone}
-                </option>
-              ))}
-            </select>
-            <p id="org-timezone-help" className="text-xs text-muted-foreground">
-              {t("timezoneHelp")}
-            </p>
-          </div>
-
-          <div className="pt-4 flex justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setStep(1)}
-              className="gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>{tCommon("back")}</span>
-            </Button>
-            <Button type="submit" className="gap-2">
-              <span>{t("next")}</span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </form>
+        <SetupOrganizationStep
+          formData={formData}
+          updateField={updateField}
+          onBack={() => setStep(1)}
+          onSubmit={handleNextStep2}
+        />
       )}
 
-      {/* Step 3: Review and Launch */}
       {!alreadyCompleted && step === 3 && (
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="rounded-card border border-border bg-surface p-6 space-y-3 text-sm">
-            <h3 className="font-semibold text-foreground border-b border-border pb-2">
-              {t("summaryTitle")}
-            </h3>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <span className="text-muted-foreground">{t("orgName")}:</span>
-              <span className="font-medium text-foreground">
-                {formData.orgName}
-              </span>
-
-              <span className="text-muted-foreground">{t("orgSlug")}:</span>
-              <span className="font-mono text-foreground">
-                {formData.orgSlug}
-              </span>
-
-              <span className="text-muted-foreground">{t("adminEmail")}:</span>
-              <span className="text-foreground">{formData.adminEmail}</span>
-
-              <span className="text-muted-foreground">
-                {t("legalEntityName")}:
-              </span>
-              <span className="text-foreground">
-                {formData.legalEntityName} ({formData.legalEntityCif})
-              </span>
-
-              <span className="text-muted-foreground">
-                {t("locationName")}:
-              </span>
-              <span className="text-foreground">
-                {formData.locationName} ({formData.locationCity},{" "}
-                {tRegions(formData.locationRegion)})
-              </span>
-            </div>
-          </div>
-
-          <div className="pt-4 flex justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setStep(2)}
-              className="gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>{tCommon("back")}</span>
-            </Button>
-            <Button type="submit" disabled={submitting} className="gap-2">
-              <Check className="h-4 w-4" />
-              <span>{submitting ? tCommon("loading") : t("submit")}</span>
-            </Button>
-          </div>
-        </form>
+        <SetupReviewStep
+          formData={formData}
+          submitting={submitting}
+          onBack={() => setStep(2)}
+          onSubmit={handleSubmit}
+        />
       )}
     </div>
   );

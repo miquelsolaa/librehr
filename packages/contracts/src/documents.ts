@@ -10,11 +10,20 @@ export const DocumentCategorySchema = z.enum([
 ]);
 export type DocumentCategory = z.infer<typeof DocumentCategorySchema>;
 
+/** Most documents one `GET /documents` call returns. */
+export const DOCUMENTS_MAX_PAGE_SIZE = 100;
+
 export const ListDocumentsQuerySchema = z.object({
   employeeId: optionalFilter(z.guid()),
   category: optionalFilter(DocumentCategorySchema),
   isCompanyWide: optionalFilter(
     z.enum(["true", "false"]).transform((v) => v === "true"),
+  ),
+  /** 1-based page, newest first. Defaults to the first. */
+  page: optionalFilter(z.coerce.number().int().min(1)),
+  /** Documents per page, at most and by default 100. */
+  pageSize: optionalFilter(
+    z.coerce.number().int().min(1).max(DOCUMENTS_MAX_PAGE_SIZE),
   ),
 });
 export type ListDocumentsQuery = z.infer<typeof ListDocumentsQuerySchema>;

@@ -36,9 +36,13 @@ the README use fictional data and do not demonstrate a live integration.
   move through results. Changing a filter returns to the first page.
 
 - **Employee** (`/people/[id]`): Profile and selected actions including self-service, emergency
-  contacts, custom fields, termination, sensitive-field reveal, kiosk PIN, and a kiosk badge that
-  only admins assign (`PUT`/`DELETE /v1/people/:id/badge`, unique per organization; a PIN reset
-  never changes it). Profile and emergency-contact load failures are shown explicitly. Does not
+  contacts, custom fields, termination (refused with `409 LAST_ADMIN` for the organization's last
+  active administrator, also when dated in the future), an admin reset of another member's lost
+  second factor (AUTH-003; not their own, not an account with any membership in another
+  organization, even a lapsed one, not the only break-glass admin while SSO is required: the
+  operator's `reset-two-factor` command covers those), sensitive-field reveal,
+  kiosk PIN, and a kiosk badge that only admins assign (`PUT`/`DELETE /v1/people/:id/badge`,
+  unique per organization; a PIN reset never changes it). Profile and emergency-contact load failures are shown explicitly. Does not
   implement every target profile tab.
 
 - **Organization chart** (`/people/org-chart`): Reporting hierarchy; each card lists the secondary
@@ -60,9 +64,13 @@ the README use fictional data and do not demonstrate a live integration.
 - **Time** (`/time`): Clock controls and a month-by-month timesheet. A schedule must be configured
   for calculated totals. A closed month (TIM-004) shows its frozen totals and the time entries
   recorded after closing; administrators close ended months and reopen one employee's month with a
-  reason.
+  reason. Holidays of the employee's location and approved leave expect no hours (half on a half
+  day). Each day names what needs review: a missing clock-out, a clock-out without a clock-in, or
+  short rest before the day (TIM-005).
 
-- **Corrections** (`/time/corrections`): Time correction request interface.
+- **Corrections** (`/time/corrections`): Time correction request interface. A correction cannot
+  record a time in the future (beyond the clock tolerance); it is refused on submission and on
+  approval.
 
 - **Time export** (`/time/export`): Official working-time record (TIM-006) for a date range
   (default: current month) in a chosen document language (ca/es/en): preview on screen, or download
@@ -73,10 +81,18 @@ the README use fictional data and do not demonstrate a live integration.
   `docs/guides/time-exports.md`.
 
 - **Shifts** (`/time/shifts`): Roster and shift-swap interface. Loading failures are reported with a
-  retry action; roster generation and swap failures are shown to the user.
+  retry action; roster generation and swap failures are shown to the user. After a roster
+  generation or a swap approval, the page lists the TIM-005 working-time warnings (minimum rest,
+  maximum daily, weekly or annual hours, from the organization's working-time limits) the change
+  produced; they never block it.
 
 - **Kiosk** (`/kiosk`): Shared-device clock interface with identifier (id, badge or email, each an
-  exact match; an identifier matching more than one employee is refused) and PIN.
+  exact match; an identifier matching more than one employee is refused) and PIN. A dedicated
+  `kiosk` account (invited by an admin with an end date, no employee record) can open this screen
+  and register punches and nothing else; failed PIN attempts count per employee. In Settings →
+  Kiosk accounts, admins invite devices, change access dates, revoke access immediately, and
+  cancel pending invitations. Revocation signs the device out and invalidates pending invitations.
+  The organization’s maximum inspector access period also limits kiosk access dates (TIM-010).
 
 - **Documents** (`/documents`): Document list, upload, acknowledgement, templates and bulk payslip
   actions where permitted. Administrators can upload a replacement and retrieve prior versions from
@@ -95,13 +111,20 @@ the README use fictional data and do not demonstrate a live integration.
 - **Departments** (`/settings/departments`): Add departments and configure a minimum team-presence
   percentage.
 
-- **Locations** (`/settings/locations`): Create legal entities and locations; holiday configuration
+- **Locations** (`/settings/locations`): Create legal entities and locations, edit a location's name, city, region and IANA time zone (audited; Canary Islands default to `Atlantic/Canary`); holiday configuration
   actions.
 
 - **Custom fields** (`/settings/custom-fields`): Manage custom employee-field definitions.
 
-- **Schedules** (`/settings/time`): Assign an explicitly configured schedule to an employee.
-  Existing open-ended assignments cannot yet be edited or closed here.
+- **Schedules** (`/settings/time`): Assign an explicitly configured schedule to an employee. A
+  schedule from a later date replaces the current open-ended one from that day; past schedules and
+  closed months are never rewritten.
+
+- **Working-time limits** (`/settings/working-time`): Administrators set the organization's
+  minimum rest between workdays, maximum ordinary hours a day and a week, and whether the weekly
+  maximum is checked every ISO week or as an annual average (ET art. 34.1). Defaults are the
+  Spanish statutory values (12 h, 9 h, 40 h, every week). Roster warnings use them; they only warn,
+  never block. Changes are audited (`organization.working_time_updated`). TIM-005.
 
 - **Leave policies** (`/settings/leave-policies`): Administrators review configured policies and
   adjust proration and carry-over settings.
@@ -109,8 +132,17 @@ the README use fictional data and do not demonstrate a live integration.
 - **Retention** (`/settings/retention`): Administrators review the latest reporting counts and
   change reporting periods where enforcement is off. Enforcement controls are managed separately.
 
-- **Security** (`/settings/security`): Organization security settings, two-factor controls and what
-  leads of departments, projects and areas see of their members (ORG-007).
+- **Security** (`/settings/security`): The account's active sessions, each with an end button, and
+  "Sign out of other sessions" (AUTH-002, `DELETE /v1/auth/sessions`, every session but this one).
+  Organization security settings, two-factor controls and what
+  leads of departments, projects and areas see of their members (ORG-007). "Require 2FA for all
+  members" (AUTH-003) is enforced by the API: a member without TOTP, auditors included, gets `403
+TWO_FACTOR_ENROLMENT_REQUIRED` everywhere except `GET /v1/me`, 2FA setup, sign-out, listing and
+  ending their own sessions (one or all others), listing and revoking their own personal access tokens, and the public
+  sign-in and recovery routes (an exact list; the SSO configuration stays closed), and the web app
+  shows only this page, with a notice, until 2FA is on. Their personal access tokens are refused and they cannot create new ones. Kiosk device
+  accounts are exempt. Only an admin who has 2FA can switch the setting on
+  (`409 TWO_FACTOR_REQUIRED_TO_ENFORCE`).
 
 - **Inspector access** (`/settings/auditors`): Admins invite auditors (read-only inspectors) with
   the last day of access (organization time zone), extend or revoke their access, cancel pending
@@ -128,7 +160,13 @@ the README use fictional data and do not demonstrate a live integration.
 
 - **API tokens** (`/settings/tokens`): API-token management interface.
 
-- **Webhooks** (`/settings/webhooks`): Webhook management and delivery-test interface.
+- **Webhooks** (`/settings/webhooks`): Admins register HTTPS endpoints, choose events
+  (employee created, updated or terminated; leave requested, approved or rejected; time clocked;
+  document uploaded), rotate the signing secret, disable or delete an endpoint, and send a test
+  ping. The worker delivers each event as a signed `POST` (HMAC-SHA256, delivery id header for
+  deduplication), retries failures with exponential backoff for about two hours (8 tries), and
+  "Last delivery" shows the status of the latest real or test request. Payloads carry ids only,
+  no personal details ([guide](guides/webhooks.md)). ADM-006.
 
 Root (`/`) and localized root (`/[locale]`) routes provide entry or redirect
 behavior rather than additional product screens. Notifications are available
@@ -180,10 +218,13 @@ document for request and response details.
   reach active secondary members.
 
 - **Leave:** Leave types, balances, requests, decisions, cancellations, adjustments, blackouts,
-  delegations, holidays, team absences and ICS feed. A configured coverage percentage is required on
-  the primary department; secondary departments with a policy are checked too and blackouts apply
-  across all of them (`ORG-007`); half-day coverage can be unverifiable. Leave policy settings and
-  the Approvals inbox have dedicated screens.
+  delegations, holidays, team absences and ICS feed (signed-in download, or a private subscription
+  URL per user for calendar apps: created, replaced and revoked on the team calendar page, stored
+  hashed, audited, approved absences only, each shown as "Away", no public holidays; `LEA-009`).
+  Leave types can count calendar days, refuse half days or skip approval (`LEA-001`). A configured
+  coverage percentage is required on the primary department; secondary departments with a policy
+  are checked too and blackouts apply across all of them (`ORG-007`); half-day coverage can be
+  unverifiable. Leave policy settings and the Approvals inbox have dedicated screens.
 
 - **Working time:** Clock events, current status, timesheets, time exports, corrections, schedules,
   kiosk clocking, time bank, monthly timesheet closures and shift/roster endpoints. Timesheets and
@@ -252,8 +293,9 @@ tests.
   `leave.request.self_approve` with ids only. Cancelling a request keeps its
   decision reason; who cancelled is in the `leave.request.cancel` audit entry. Expired memberships and
   terminated employees do not count as other approvers. Time corrections and
-  shift swaps have no exception. Separate HR Admin and kiosk-device roles are
-  proposed in `docs/adr/0005-hr-and-kiosk-roles.md`.
+  shift swaps have no exception. The kiosk-device role ships (migration 0076,
+  Settings > Kiosk accounts); a separate HR Admin role is still only proposed in
+  `docs/adr/0005-hr-and-kiosk-roles.md`.
   A request is decided once: deciding a leave request or time correction that
   is no longer pending (another approver got there first, a double click, a
   stale screen) answers 409 `ALREADY_DECIDED` and changes nothing. The row is

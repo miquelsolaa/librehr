@@ -1,14 +1,14 @@
 import { Hono } from "hono";
 import type { Sql } from "postgres";
-import type { AuthUser } from "@librehr/contracts";
 import { ROLE_PERMISSIONS, createProblemDetails } from "@librehr/contracts";
 import { requireAuth } from "../middleware/auth.js";
+import { enrolmentRequired } from "../lib/two-factor-enforcement.js";
 
 export function createMeRoutes(sql: Sql) {
   const router = new Hono();
 
   router.get("/me", requireAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
 
     // Load active organization details
     const orgs = await sql<
@@ -41,8 +41,12 @@ export function createMeRoutes(sql: Sql) {
     }
 
     // users is a global table without RLS (AUTH-001 email verification).
-    const [account] = await sql<{ emailVerified: boolean }[]>`
-      SELECT email_verified AS "emailVerified" FROM users WHERE id = ${user.id}
+    const [account] = await sql<
+      { emailVerified: boolean; twoFactorEnabled: boolean }[]
+    >`
+      SELECT email_verified AS "emailVerified",
+             two_factor_enabled AS "twoFactorEnabled"
+      FROM users WHERE id = ${user.id}
     `;
 
     const permissions = (ROLE_PERMISSIONS[user.role] ?? []).map(
@@ -61,6 +65,13 @@ export function createMeRoutes(sql: Sql) {
       },
       permissions,
       emailVerified: account?.emailVerified ?? false,
+      // AUTH-003: the organization requires 2FA and this account has none,
+      // so every other route answers TWO_FACTOR_ENROLMENT_REQUIRED.
+      twoFactorEnrolmentRequired: enrolmentRequired({
+        role: user.role,
+        requireTwoFactor: org.require_two_factor,
+        twoFactorEnabled: account?.twoFactorEnabled ?? false,
+      }),
     });
   });
 

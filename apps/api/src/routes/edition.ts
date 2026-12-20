@@ -1,9 +1,5 @@
 import { Hono } from "hono";
-import type {
-  AuthUser,
-  EditionResponse,
-  LicenseState,
-} from "@librehr/contracts";
+import type { EditionResponse, LicenseState } from "@librehr/contracts";
 import { requireAuth } from "../middleware/auth.js";
 
 /**
@@ -14,7 +10,7 @@ export function createEditionRoutes(license: LicenseState) {
   const router = new Hono();
 
   router.get("/edition", requireAuth, (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const body: EditionResponse = {
       edition: license.edition,
       licenseStatus: license.licenseStatus,

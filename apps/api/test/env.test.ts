@@ -17,6 +17,7 @@ const strongProdEnv = {
   ENVELOPE_MASTER_KEY: "q3nJ0m5r8VtZ2yB6cF9hK1pW4sX7uA0dE3gH6jL9nQ8=",
   SESSION_SECRET: "prod-session-secret-4e8b2a6f0c9d3e7a1b5f",
   TIME_CHAIN_KEY: "prod-time-chain-key-9d1c5f3a7e2b6d0c4a8f",
+  WEBHOOK_SECRET_KEY: "Wm9xNVJ0Y0Z3a0h5UDJ2TjhzTDFkRzR6QjdtSzBqWDM=",
 };
 
 function errorMessage(fn: () => unknown): string {
@@ -83,6 +84,24 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     ).toContain("REPORT_MIN_GROUP_SIZE");
   });
 
+  it("defaults the database pool to 20 connections and rejects nonsense", () => {
+    expect(loadEnv({ NODE_ENV: "development" }).DATABASE_POOL_MAX).toBe(20);
+    expect(
+      loadEnv({ NODE_ENV: "development", DATABASE_POOL_MAX: "" })
+        .DATABASE_POOL_MAX,
+    ).toBe(20);
+    expect(
+      loadEnv({ NODE_ENV: "development", DATABASE_POOL_MAX: "40" })
+        .DATABASE_POOL_MAX,
+    ).toBe(40);
+    for (const bad of ["0", "-1", "2.5", "many", "501"]) {
+      expect(
+        errorMessage(() => loadEnv({ DATABASE_POOL_MAX: bad })),
+        bad,
+      ).toContain("DATABASE_POOL_MAX");
+    }
+  });
+
   it("accepts strong, explicit values in production", () => {
     const env = loadEnv(strongProdEnv);
     expect(env.NODE_ENV).toBe("production");
@@ -97,10 +116,34 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
       "ENVELOPE_MASTER_KEY",
       "SESSION_SECRET",
       "TIME_CHAIN_KEY",
+      "WEBHOOK_SECRET_KEY",
       "DATABASE_URL",
       "DATABASE_MIGRATION_URL",
     ]) {
       expect(msg).toContain(key);
+    }
+  });
+
+  // ADM-006: the worker holds WEBHOOK_SECRET_KEY, so it must be a key of its
+  // own, never the instance envelope key.
+  it("requires a separate 32-byte WEBHOOK_SECRET_KEY", () => {
+    const env = loadEnv(strongProdEnv);
+    expect(env.WEBHOOK_SECRET_KEY).toBe(strongProdEnv.WEBHOOK_SECRET_KEY);
+    expect(
+      errorMessage(() =>
+        loadEnv({
+          ...strongProdEnv,
+          WEBHOOK_SECRET_KEY: strongProdEnv.ENVELOPE_MASTER_KEY,
+        }),
+      ),
+    ).toContain("WEBHOOK_SECRET_KEY: must differ from ENVELOPE_MASTER_KEY");
+    const malformed = "a passphrase that is long enough to pass 32";
+    for (const NODE_ENV of ["production", "development"]) {
+      const msg = errorMessage(() =>
+        loadEnv({ ...strongProdEnv, NODE_ENV, WEBHOOK_SECRET_KEY: malformed }),
+      );
+      expect(msg).toContain("WEBHOOK_SECRET_KEY: must be base64 of exactly 32");
+      expect(msg).not.toContain(malformed);
     }
   });
 
@@ -421,5 +464,23 @@ describe("loadEnv (DOC-004, AUTH-001)", () => {
     );
     expect(msg).toContain("SESSION_SECRET");
     expect(msg).not.toContain('"short"');
+  });
+
+  it("requires STARTTLS by default in production unless SMTP_TLS opts out (audit 30)", () => {
+    expect(loadEnv({ NODE_ENV: "development" }).SMTP_TLS).toBe("none");
+    expect(loadEnv({ ...strongProdEnv, SMTP_PORT: "587" }).SMTP_TLS).toBe(
+      "starttls",
+    );
+    expect(loadEnv({ ...strongProdEnv, SMTP_PORT: "465" }).SMTP_TLS).toBe(
+      "implicit",
+    );
+    expect(loadEnv({ ...strongProdEnv, SMTP_TLS: "none" }).SMTP_TLS).toBe(
+      "none",
+    );
+    const msg = errorMessage(() =>
+      loadEnv({ NODE_ENV: "development", SMTP_TLS: "maybe-tls" }),
+    );
+    expect(msg).toContain("SMTP_TLS");
+    expect(msg).not.toContain("maybe-tls");
   });
 });

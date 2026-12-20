@@ -1,9 +1,9 @@
+import { legacyRouteError } from "../lib/legacy-route-error.js";
 import { Hono } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
+import { createProblemDetails } from "@librehr/contracts";
 import {
-  withTenant,
   EmployeeRepository,
   DsrRepository,
   AuditRepository,
@@ -15,6 +15,7 @@ import type { RateLimitStore } from "../lib/rate-limit-store.js";
 import { canOnEmployee, resolvePolicyContext } from "../policies/context.js";
 
 /** Default DSR export rate limit per user: 5 per minute. */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export const DEFAULT_DSR_EXPORT_RATE_LIMIT = { windowMs: 60_000, max: 5 };
 
 export interface DsrRouteOptions {
@@ -45,54 +46,42 @@ export function createDsrRoutes(sql: Sql, options: DsrRouteOptions) {
 
   // GET /employees/:id/dsr-export - GDPR Art. 15/20 Machine-readable DSR Export (ADM-004)
   router.get("/employees/:id/dsr-export", exportAuth, async (c) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     const { id: employeeId } = parseParams(c, IdParamSchema, {
       detail: "Employee not found",
     });
 
-    const data = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        // Unknown and other-tenant ids are 404 for everyone: RLS hides them.
-        const subject = await empRepo.findById(tx, employeeId);
-        if (!subject) return null;
+    const data = await withUserTenant(sql, user, async (tx) => {
+      // Unknown and other-tenant ids are 404 for everyone: RLS hides them.
+      const subject = await empRepo.findById(tx, employeeId);
+      if (!subject) return null;
 
-        // ADM-004: the data subject themselves, or a role that may read the
-        // employee's sensitive data (ADM-001).
-        const ctx = await resolvePolicyContext(c, tx);
-        if (
-          ctx.employeeId !== subject.id &&
-          !canOnEmployee(ctx, "employee.read_sensitive", subject)
-        ) {
-          return "FORBIDDEN";
-        }
+      // ADM-004: the data subject themselves, or a role that may read the
+      // employee's sensitive data (ADM-001).
+      const ctx = await resolvePolicyContext(c, tx);
+      if (
+        ctx.employeeId !== subject.id &&
+        !canOnEmployee(ctx, "employee.read_sensitive", subject)
+      ) {
+        throw legacyRouteError(
+          403,
+          "Forbidden",
+          "FORBIDDEN",
+          "Cannot access other employee's DSR export",
+        );
+      }
 
-        const dump = await dsrRepo.exportEmployeeData(tx, employeeId);
-        if (dump) {
-          await auditRepo.log(tx, {
-            actorId: user.id,
-            action: "employee.dsr_export",
-            resourceType: "employee",
-            resourceId: employeeId,
-          });
-        }
-        return dump;
-      },
-    );
-
-    if (data === "FORBIDDEN") {
-      return c.json(
-        createProblemDetails({
-          status: 403,
-          title: "Forbidden",
-          detail: "Cannot access other employee's DSR export",
-          code: "FORBIDDEN",
-        }),
-        403,
-        { "Content-Type": "application/problem+json" },
-      );
-    }
+      const dump = await dsrRepo.exportEmployeeData(tx, employeeId);
+      if (dump) {
+        await auditRepo.log(tx, {
+          actorId: user.id,
+          action: "employee.dsr_export",
+          resourceType: "employee",
+          resourceId: employeeId,
+        });
+      }
+      return dump;
+    });
 
     if (!data) {
       return c.json(

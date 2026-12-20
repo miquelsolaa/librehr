@@ -79,4 +79,32 @@ export const ROLE_PERMISSIONS: Record<string, readonly ScopedPermission[]> = {
     { permission: "time.record.read", scope: "organization" },
     { permission: "audit.read", scope: "organization" },
   ],
+  // TIM-010, ADR 0005: a shared kiosk device. It may submit identifier + PIN
+  // punches and nothing else, so an unattended tablet holds no HR access.
+  kiosk: [{ permission: "time.kiosk", scope: "organization" }],
 };
+
+/**
+ * Roles that belong to a device account, not to a person (ADR 0005). The API
+ * refuses every route but the device's own for them, whatever a route's own
+ * checks are, so a route that only requires a session stays closed.
+ */
+export const DEVICE_ROLES: readonly string[] = ["kiosk"];
+
+/** Whether `role` is a device role ({@link DEVICE_ROLES}). */
+export function isDeviceRole(role: string | null | undefined): boolean {
+  return typeof role === "string" && DEVICE_ROLES.includes(role);
+}
+
+/**
+ * Roles whose members are not employed by the organization: auditors
+ * (TIM-008) and kiosk devices (TIM-010). They get no employee record, so
+ * they never count as headcount or appear in time exports, and their access
+ * always has an end date.
+ */
+export const NON_EMPLOYEE_ROLES: readonly string[] = ["auditor", "kiosk"];
+
+/** Whether accepting an invitation for `role` creates an employee record. */
+export function roleHasEmployeeRecord(role: string): boolean {
+  return !NON_EMPLOYEE_ROLES.includes(role);
+}

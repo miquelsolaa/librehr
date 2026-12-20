@@ -58,13 +58,20 @@ async function insertId(query: Promise<{ id: string }[]>): Promise<string> {
  * Writes with explicit `organization_id` through a superuser pool, so pass
  * the bootstrap connection (`db.sql`), never the RLS-bound app pool.
  *
+ * The webhook's signing secret must be sealed for its row; this package
+ * cannot depend on `@librehr/db`, so the caller passes the sealing function
+ * (`sealedWebhookSecret` from `@librehr/db/test-support/webhook-fixtures`).
+ *
  * @example
  * const a = await seedScopedOrg(db.sql, "matrix-a");
- * const ra = await seedTenantResources(db.sql, a);
+ * const ra = await seedTenantResources(db.sql, a, { sealWebhookSecret });
  */
 export async function seedTenantResources(
   sql: Sql,
   org: ScopedOrgFixture,
+  options: {
+    sealWebhookSecret: (organizationId: string, webhookId: string) => string;
+  },
 ): Promise<TenantResources> {
   const o = org.orgId;
   const labels = tenantResourceLabels(o);
@@ -128,11 +135,12 @@ export async function seedTenantResources(
   await sql`
     INSERT INTO shift_pattern_steps (organization_id, pattern_id, step_order, shift_template_id)
     VALUES (${o}, ${shiftPatternId}, 0, ${shiftTemplateId})`;
-  const webhookId = await insertId(sql`
-    INSERT INTO webhooks (organization_id, name, url, secret)
-    VALUES (${o}, 'Fixture webhook', 'https://hooks.fixture.invalid/librehr',
-            ${randomBytes(16).toString("hex")})
-    RETURNING id`);
+  const webhookId = randomUUID();
+  await sql`
+    INSERT INTO webhooks (id, organization_id, name, url, secret)
+    VALUES (${webhookId}, ${o}, 'Fixture webhook',
+            'https://hooks.fixture.invalid/librehr',
+            ${options.sealWebhookSecret(o, webhookId)})`;
   const tokenId = await insertId(sql`
     INSERT INTO personal_access_tokens (organization_id, user_id, name, token_hash, prefix, scopes)
     VALUES (${o}, ${org.admin.id}, 'Fixture token', ${randomBytes(32).toString("hex")},

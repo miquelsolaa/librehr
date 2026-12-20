@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TokenRepository } from "@librehr/db";
+import { insertWebhookFixture } from "@librehr/db/test-support/webhook-fixtures";
 import type { OutboundSender } from "../src/lib/outbound-request.js";
 import {
   bootTwoTenantApp,
@@ -50,12 +51,13 @@ describe("integrations and reports authorization matrix", () => {
         RETURNING id`;
       if (row) ownTokens.set(persona, row.id);
     }
-    const [hook] = await sql<{ id: string }[]>`
-      INSERT INTO webhooks (organization_id, name, url, secret)
-      VALUES (${ctx.a.orgId}, 'Spare webhook',
-              'https://hooks.fixture.invalid/spare', 'whsec_fixture_spare')
-      RETURNING id`;
-    aSpareWebhookId = hook?.id ?? "";
+    aSpareWebhookId = (
+      await insertWebhookFixture(sql, {
+        organizationId: ctx.a.orgId,
+        name: "Spare webhook",
+        url: "https://hooks.fixture.invalid/spare",
+      })
+    ).id;
     bSecret = (await webhookRow(ctx.rb.webhookId))?.secret ?? "";
   });
   afterAll(async () => {

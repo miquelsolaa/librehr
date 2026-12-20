@@ -87,7 +87,9 @@ export const RETENTION_CATEGORY_DEFINITIONS: Readonly<
     basis: "employment_end",
   },
   // Append-only audit trail. Enforcement deletes entries past the period
-  // except the newest of each AUDIT_LOG_KEPT_ACTIONS (issue #193).
+  // except the newest of each AUDIT_LOG_KEPT_ACTIONS (issue #193) and
+  // AUDIT_LOG_TIME_RECORD_PREFIXES entries younger than
+  // AUDIT_LOG_TIME_RECORD_FLOOR_DAYS (migration 0080).
   audit_log: {
     legalMinimumDays: null,
     defaultDays: 1095,
@@ -132,7 +134,22 @@ export const RETENTION_CATEGORY_DEFINITIONS: Readonly<
 export const AUDIT_LOG_KEPT_ACTIONS = [
   "retention.run",
   "time.chain_verified",
+  "audit.chain_verified",
 ] as const;
+
+/**
+ * Audit actions that document access to and issue of working-time records
+ * (TIM-006 exports, TIM-008 inspector reads and audit-log exports, TIM-003
+ * corrections; an auditor's audit-log export is `inspector.audit_log_export`): an
+ * audit_log purge keeps them for {@link AUDIT_LOG_TIME_RECORD_FLOOR_DAYS},
+ * whatever period the organization configured, so an issued export or an
+ * inspector access stays traceable as long as the records themselves (ET
+ * art. 34.9). Migration 0080 enforces the same floor in the database.
+ */
+export const AUDIT_LOG_TIME_RECORD_PREFIXES = ["time.", "inspector."] as const;
+
+/** Four years, as for `time_records`. */
+export const AUDIT_LOG_TIME_RECORD_FLOOR_DAYS = FOUR_YEARS_DAYS;
 
 /**
  * Whether a category has an enforcement path at all. `report_only`

@@ -27,6 +27,7 @@ import type {
   SsoAuthorizeResponse,
 } from '../src/auth.js';
 import type { RetentionSettings, RetentionSettingsPatch } from '../src/retention.js';
+import type { WorkingTimePolicyPatch, WorkingTimePolicySettings } from '../src/working-time-policy.js';
 import type { EditionResponse } from '../src/edition.js';
 import type {
   OrganizationResponse,
@@ -37,6 +38,7 @@ import type {
   LegalEntityOption,
   CreateLegalEntityRequest,
   CreateLocationRequest,
+  UpdateLocationRequest,
   SetupWizardRequest,
 } from '../src/org.js';
 import type {
@@ -76,7 +78,7 @@ import type {
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
-import type { AuditLogListResponse } from '../src/audit.js';
+import type { AuditChainStatusResponse, AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -99,6 +101,10 @@ import type {
   CreateApprovalDelegation,
 } from '../src/leave.js';
 import type {
+  CalendarSubscription,
+  CreatedCalendarSubscription,
+} from '../src/calendar-subscription.js';
+import type {
   ShiftTemplate,
   CreateShiftTemplateRequest,
   ShiftPattern,
@@ -111,11 +117,17 @@ import type {
   DecideShiftSwapRequest,
 } from '../src/shifts.js';
 import type {
+  AssignShiftsResponse,
+  GenerateRosterResponse,
+  DecideShiftSwapResponse,
+} from '../src/working-time-warnings.js';
+import type {
   NotificationListResponse,
 } from '../src/notifications.js';
 import type {
   TimeEvent,
   CreateScheduleAssignment,
+  CreateScheduleAssignmentResponse,
   ClockRequest,
   ClockStatusResponse,
   PeriodTimesheetResponse,
@@ -131,6 +143,7 @@ import type {
   TimeBankSummary,
   CreateTimeBankEntry,
 } from '../src/time.js';
+import type { DayTimeEventsResponse } from '../src/time-day-events.js';
 import type {
   SetEmployeeBadge,
   EmployeeBadgeResponse,
@@ -176,7 +189,8 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
-import type { ListSessionsResponse } from '../src/sessions.js';
+import type { ListSessionsResponse, RevokeOtherSessionsResponse } from '../src/sessions.js';
+import type { TwoFactorResetResponse } from '../src/two-factor-reset.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -216,6 +230,19 @@ export class LibreHrApiClient {
     this.baseUrl = options.baseUrl.slice(0, end);
     this.fetchFn = options.fetchFn ?? fetch;
     this.getHeaders = options.getHeaders;
+  }
+
+  /**
+   * A client whose requests are cancelled when `signal` aborts, e.g. when
+   * the screen that asked is closed. The original client is not changed.
+   */
+  withSignal(signal: AbortSignal): LibreHrApiClient {
+    const fetchFn = this.fetchFn;
+    return new LibreHrApiClient({
+      baseUrl: this.baseUrl,
+      fetchFn: (input, init) => fetchFn(input, { ...init, signal }),
+      getHeaders: this.getHeaders,
+    });
   }
 
   private async request<T>(path: string, init?: RequestInit, responseType: boolean | 'blob' = false): Promise<T> {
@@ -378,6 +405,12 @@ export class LibreHrApiClient {
     });
   }
 
+  async resetMemberTwoFactor(id: string): Promise<TwoFactorResetResponse> {
+    return this.request<TwoFactorResetResponse>(`/v1/employees/${id}/two-factor/reset`, {
+      method: 'POST',
+    });
+  }
+
   async revealEmployeeField(id: string, field: 'nationalId' | 'iban'): Promise<RevealFieldResponse> {
     return this.request<RevealFieldResponse>(`/v1/employees/${id}/reveal`, {
       method: 'POST',
@@ -455,6 +488,10 @@ export class LibreHrApiClient {
     });
   }
 
+  async updateLocation(id: string, data: UpdateLocationRequest): Promise<Location> {
+    return this.request<Location>('/v1/org/locations/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) });
+  }
+
   // ORG-001: the operator's setup token travels in a header, not the body.
   async runSetupWizard(data: SetupWizardRequest, setupToken: string): Promise<{ success: boolean; organizationId: string }> {
     return this.request<{ success: boolean; organizationId: string }>('/v1/org/setup-wizard', {
@@ -506,6 +543,23 @@ export class LibreHrApiClient {
     });
   }
 
+  async listKiosks(): Promise<AuditorListResponse> {
+    return this.request<AuditorListResponse>('/v1/kiosks');
+  }
+
+  async updateKioskAccess(userId: string, data: UpdateAuditorAccessRequest): Promise<Auditor> {
+    return this.request<Auditor>(`/v1/kiosks/${userId}/access`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async cancelKioskInvitation(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(`/v1/kiosks/invitations/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   // Time off & Leave (M2)
   async listLeaveTypes(): Promise<LeaveType[]> {
     return this.request<LeaveType[]>('/v1/leave/types');
@@ -523,11 +577,14 @@ export class LibreHrApiClient {
     return this.request<LeaveBalanceSummary>(`/v1/leave/balance${qs}`);
   }
 
-  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number }): Promise<LeaveRequest[]> {
+  async listLeaveRequests(params?: { employeeId?: string; mine?: boolean; status?: string; year?: number; page?: number; pageSize?: number }): Promise<LeaveRequest[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
+    if (params?.mine) searchParams.set('mine', 'true');
     if (params?.status) searchParams.set('status', params.status);
     if (params?.year) searchParams.set('year', String(params.year));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<LeaveRequest[]>(`/v1/leave/requests${qs ? '?' + qs : ''}`);
   }
@@ -633,15 +690,15 @@ export class LibreHrApiClient {
     return this.request<ShiftAssignment[]>(`/v1/shifts/assignments${qs ? '?' + qs : ''}`);
   }
 
-  async assignShifts(data: AssignShiftsRequest): Promise<{ success: boolean; count: number }> {
-    return this.request<{ success: boolean; count: number }>('/v1/shifts/assignments', {
+  async assignShifts(data: AssignShiftsRequest): Promise<AssignShiftsResponse> {
+    return this.request<AssignShiftsResponse>('/v1/shifts/assignments', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async generateShiftRoster(data: GenerateRosterRequest): Promise<{ count: number; daysGenerated: number }> {
-    return this.request<{ count: number; daysGenerated: number }>('/v1/shifts/generate-roster', {
+  async generateShiftRoster(data: GenerateRosterRequest): Promise<GenerateRosterResponse> {
+    return this.request<GenerateRosterResponse>('/v1/shifts/generate-roster', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -659,8 +716,8 @@ export class LibreHrApiClient {
     });
   }
 
-  async decideShiftSwap(id: string, data: DecideShiftSwapRequest): Promise<ShiftSwap> {
-    return this.request<ShiftSwap>(`/v1/shifts/swaps/${id}`, {
+  async decideShiftSwap(id: string, data: DecideShiftSwapRequest): Promise<DecideShiftSwapResponse> {
+    return this.request<DecideShiftSwapResponse>(`/v1/shifts/swaps/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
@@ -674,6 +731,23 @@ export class LibreHrApiClient {
     if (params.departmentId) searchParams.set('departmentId', params.departmentId);
     if (params.groupId) searchParams.set('groupId', params.groupId);
     return this.request<TeamAbsence[]>(`/v1/calendar/team-absences?${searchParams.toString()}`);
+  }
+
+  // Calendar subscription URLs (LEA-009)
+  async getCalendarSubscription(): Promise<CalendarSubscription> {
+    return this.request<CalendarSubscription>('/v1/calendar/subscription');
+  }
+
+  async createCalendarSubscription(): Promise<CreatedCalendarSubscription> {
+    return this.request<CreatedCalendarSubscription>('/v1/calendar/subscription', {
+      method: 'POST',
+    });
+  }
+
+  async revokeCalendarSubscription(): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/v1/calendar/subscription', {
+      method: 'DELETE',
+    });
   }
 
   // Blackout Periods & Coverage (LEA-007)
@@ -740,8 +814,8 @@ export class LibreHrApiClient {
     return this.request<ClockStatusResponse>('/v1/time/current-status');
   }
 
-  async createScheduleAssignment(data: CreateScheduleAssignment): Promise<{ id: string }> {
-    return this.request<{ id: string }>('/v1/schedules/assignments', { method: 'POST', body: JSON.stringify(data) });
+  async createScheduleAssignment(data: CreateScheduleAssignment): Promise<CreateScheduleAssignmentResponse> {
+    return this.request<CreateScheduleAssignmentResponse>('/v1/schedules/assignments', { method: 'POST', body: JSON.stringify(data) });
   }
 
   async clock(data: ClockRequest): Promise<TimeEvent> {
@@ -814,10 +888,16 @@ export class LibreHrApiClient {
     });
   }
 
-  async listTimeCorrections(params?: { employeeId?: string; status?: string }): Promise<TimeCorrectionItem[]> {
+  async getDayTimeEvents(date: string): Promise<DayTimeEventsResponse> {
+    return this.request<DayTimeEventsResponse>(`/v1/time/events?date=${encodeURIComponent(date)}`);
+  }
+
+  async listTimeCorrections(params?: { employeeId?: string; status?: string; page?: number; pageSize?: number }): Promise<TimeCorrectionItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.status) searchParams.set('status', params.status);
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<TimeCorrectionItem[]>(`/v1/time/corrections${qs ? '?' + qs : ''}`);
   }
@@ -884,11 +964,13 @@ export class LibreHrApiClient {
   }
 
   // Documents (M4)
-  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean }): Promise<DocumentItem[]> {
+  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean; page?: number; pageSize?: number }): Promise<DocumentItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.category) searchParams.set('category', params.category);
     if (params?.isCompanyWide !== undefined) searchParams.set('isCompanyWide', String(params.isCompanyWide));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<DocumentItem[]>(`/v1/documents${qs ? '?' + qs : ''}`);
   }
@@ -1042,6 +1124,12 @@ export class LibreHrApiClient {
     return this.request<ListSessionsResponse>('/v1/auth/sessions');
   }
 
+  async revokeOtherSessions(): Promise<RevokeOtherSessionsResponse> {
+    return this.request<RevokeOtherSessionsResponse>('/v1/auth/sessions', {
+      method: 'DELETE',
+    });
+  }
+
   async revokeSession(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(`/v1/auth/sessions/${id}`, {
       method: 'DELETE',
@@ -1147,6 +1235,17 @@ export class LibreHrApiClient {
     });
   }
 
+  async getWorkingTimePolicySettings(): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time');
+  }
+
+  async updateWorkingTimePolicySettings(data: WorkingTimePolicyPatch): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
   async getSecuritySettings(): Promise<OrgSecuritySettings> {
     return this.request<OrgSecuritySettings>('/v1/settings/security');
   }
@@ -1214,12 +1313,16 @@ export class LibreHrApiClient {
   }
 
   // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
-  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<AuditLogListResponse> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<AuditLogListResponse>(`/v1/audit?${params}`);
   }
 
-  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+  async getAuditChainStatus(): Promise<AuditChainStatusResponse> {
+    return this.request<AuditChainStatusResponse>('/v1/audit/chain-status');
+  }
+
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string } = {}): Promise<string> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<string>(`/v1/audit/export?${params}`, undefined, true);
   }

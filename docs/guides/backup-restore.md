@@ -28,12 +28,12 @@ Each run writes one archive, `librehr_backup_<UTC timestamp>.tar` (or
 `.tar.age` when encrypted), readable only by the user who ran it
 (`umask 077`). It holds:
 
-| File            | Content                                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database.dump` | `pg_dump --format=custom` of the LibreHR database, **with owners and grants**.                                                                                  |
-| `storage.tar`   | The document storage volume, taken after the dump.                                                                                                              |
-| `manifest.json` | Time, LibreHR version, last migration, Postgres version, and fingerprints of `ENVELOPE_MASTER_KEY` and `TIME_CHAIN_KEY` (a SHA-256 that does not reveal a key). |
-| `SHA256SUMS`    | Checksums of the three files above.                                                                                                                             |
+| File            | Content                                                                                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `database.dump` | `pg_dump --format=custom` of the LibreHR database, **with owners and grants**.                                                                                                                                           |
+| `storage.tar`   | The document storage volume, taken after the dump.                                                                                                                                                                       |
+| `manifest.json` | Time, LibreHR version, last migration, Postgres version, and fingerprints of `ENVELOPE_MASTER_KEY`, `TIME_CHAIN_KEY` and `WEBHOOK_SECRET_KEY` (a SHA-256 that does not reveal a key; `<NAME>_FILE` wins, as in the API). |
+| `SHA256SUMS`    | Checksums of the three files above.                                                                                                                                                                                      |
 
 The dump runs as the bootstrap superuser (`POSTGRES_USER`). The owner role
 cannot take it: row-level security is forced on every tenant table and binds
@@ -49,12 +49,13 @@ the API cannot read anything. Take a new backup with the current script.
 
 ## 2. The keys are not in the backup
 
-`ENVELOPE_MASTER_KEY` decrypts the sensitive fields, and `TIME_CHAIN_KEY`
-verifies the time-record chain (TIM-002). Without them a backup is
-unreadable or unverifiable; stored **with** it, they hand the
-special-category data to whoever gets the backup. So:
+`ENVELOPE_MASTER_KEY` decrypts the sensitive fields, `TIME_CHAIN_KEY`
+verifies the time-record chain (TIM-002), and `WEBHOOK_SECRET_KEY` opens the
+webhook signing secrets. Without them a backup is unreadable or
+unverifiable; stored **with** it, they hand the special-category data to
+whoever gets the backup. So:
 
-- Keep a copy of `.env` (at least these two keys and the database role
+- Keep a copy of `.env` (at least these three keys and the database role
   passwords) in a password manager or secrets vault, **separate** from the
   backups and off the LibreHR host.
 - Never store `.env` next to the backup archives.
@@ -114,8 +115,9 @@ a backup on the same disk does not survive losing that disk.
 > then puts the backup in their place. Everything written since the backup
 > is lost. Back up the current state first if it may be needed.
 
-1. Make sure `.env` has the **same** `ENVELOPE_MASTER_KEY` and
-   `TIME_CHAIN_KEY` as when the backup was taken. On a new host, also bring
+1. Make sure `.env` has the **same** `ENVELOPE_MASTER_KEY`,
+   `TIME_CHAIN_KEY` and `WEBHOOK_SECRET_KEY` as when the backup was taken.
+   On a new host, also bring
    back the database role passwords, and start Postgres first:
 
    ```bash
@@ -141,6 +143,11 @@ a backup on the same disk does not survive losing that disk.
    `infra/scripts/verify-restore.sql`, which fails if an owner, a grant,
    forced row-level security or a `SECURITY DEFINER` permission is wrong.
    Last, it restores the storage volume and starts the application again.
+
+   For an offline verification before starting services, add `--no-start`.
+   The restore then leaves `api`, `worker` and `web` stopped; start them with
+   `docker compose --env-file .env -f infra/compose/docker-compose.yml up -d api worker web`
+   after the checks are complete.
 
    The old database is dropped **before** the dump is restored. The single
    transaction only means a `pg_restore` error leaves the new database
@@ -185,7 +192,8 @@ throwaway secrets and seeds it through the public API
 employee with an encrypted national id, a clock-in, an uploaded document and a
 leave request). It then runs `backup.sh`, destroys the stack and its volumes
 (`down -v`), starts an empty Postgres with the same `.env`, runs `restore.sh`
-and starts the stack again. `infra/scripts/ci/verify-drill.sh` then requires
+with `--no-start` and starts the web and API. The worker stays stopped until
+the table snapshots have been compared. `infra/scripts/ci/verify-drill.sh` then requires
 that:
 
 - every table in `public` holds the same rows as before the backup;
@@ -193,7 +201,8 @@ that:
 - `/readyz` answers through Caddy and the administrator can sign in;
 - the document downloads byte for byte;
 - the national id decrypts;
-- an `audit.verify-chain` run reports the time chain as `verified`.
+- an `audit.verify-chain` run reports the time chain and the audit-log chain
+  as `verified`.
 
 The job summary shows row counts only, and the container logs it prints on
 failure have the generated secrets removed.
@@ -207,8 +216,8 @@ export LIBREHR_COMPOSE="docker compose -p librehr-drill --env-file drill.env -f 
 ./infra/scripts/ci/seed-via-api.sh ./drill-state
 ./infra/scripts/backup.sh ./drill-backups
 $LIBREHR_COMPOSE down -v && $LIBREHR_COMPOSE up -d --wait postgres
-./infra/scripts/restore.sh ./drill-backups/librehr_backup_*.tar
-$LIBREHR_COMPOSE up -d --wait
+./infra/scripts/restore.sh ./drill-backups/librehr_backup_*.tar --no-start
+$LIBREHR_COMPOSE up -d --wait postgres api web caddy
 ./infra/scripts/ci/verify-drill.sh ./drill-state
 ```
 

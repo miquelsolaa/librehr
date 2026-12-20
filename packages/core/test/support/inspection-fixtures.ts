@@ -37,6 +37,7 @@ export function day(
     expectedHours,
     overtimeMinutes: worked - Math.round(expectedHours * 60),
     hasAnomaly: sessions.some((s) => s.isOpen),
+    anomalies: sessions.some((s) => s.isOpen) ? ["missing_clock_out"] : [],
   };
 }
 

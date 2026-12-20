@@ -6,8 +6,14 @@ import { z } from "zod";
 import {
   OpenAPIRegistry,
   OpenApiGeneratorV31,
+  zodToOpenAPIRegistry,
 } from "@asteasolutions/zod-to-openapi";
 import { ProblemDetailsSchema } from "../src/errors.js";
+import {
+  CalendarSubscriptionSchema,
+  CreatedCalendarSubscriptionSchema,
+} from "../src/calendar-subscription.js";
+import { ListTimeCorrectionsQuerySchema } from "../src/time-queries.js";
 import { EditionResponseSchema } from "../src/edition.js";
 import {
   SsoAuthorizeRequestSchema,
@@ -19,6 +25,10 @@ import {
   RetentionSettingsPatchSchema,
   RetentionSettingsSchema,
 } from "../src/retention.js";
+import {
+  WorkingTimePolicyPatchSchema,
+  WorkingTimePolicySettingsSchema,
+} from "../src/working-time-policy.js";
 import {
   EmailVerificationConfirmSchema,
   EmailVerificationRequestSchema,
@@ -43,6 +53,7 @@ import {
   LegalEntityOptionSchema,
   CreateLegalEntityRequestSchema,
   CreateLocationRequestSchema,
+  UpdateLocationRequestSchema,
   SetupWizardRequestSchema,
 } from "../src/org.js";
 import {
@@ -67,7 +78,9 @@ import {
   OrgGroupKindSchema,
 } from "../src/org-groups.js";
 import {
+  AuditChainStatusResponseSchema,
   AuditLogListResponseSchema,
+  ExportAuditLogQuerySchema,
   ListAuditLogQuerySchema,
 } from "../src/audit.js";
 import {
@@ -105,14 +118,16 @@ import {
   AdjustBalanceRequestSchema,
   HolidaySchema,
   TeamAbsenceSchema,
-  TeamAbsencesQuerySchema,
   BlackoutPeriodSchema,
   CreateBlackoutPeriodSchema,
   ApprovalDelegationSchema,
   CreateApprovalDelegationSchema,
+} from "../src/leave.js";
+import {
+  TeamAbsencesQuerySchema,
   LeaveBalanceQuerySchema,
   ListLeaveRequestsQuerySchema,
-} from "../src/leave.js";
+} from "../src/leave-queries.js";
 import {
   NotificationItemSchema,
   NotificationListResponseSchema,
@@ -121,6 +136,7 @@ import {
 import {
   TimeEventSchema,
   CreateScheduleAssignmentSchema,
+  CreateScheduleAssignmentResponseSchema,
   ClockRequestSchema,
   ClockStatusResponseSchema,
   PeriodTimesheetResponseSchema,
@@ -139,6 +155,10 @@ import {
   TimeBankSummarySchema,
   CreateTimeBankEntrySchema,
 } from "../src/time.js";
+import {
+  DayTimeEventsQuerySchema,
+  DayTimeEventsResponseSchema,
+} from "../src/time-day-events.js";
 import {
   SetEmployeeBadgeSchema,
   EmployeeBadgeResponseSchema,
@@ -191,7 +211,11 @@ import {
   CreatePersonalAccessTokenSchema,
   TokenCreatedResponseSchema,
 } from "../src/tokens.js";
-import { ListSessionsResponseSchema } from "../src/sessions.js";
+import {
+  ListSessionsResponseSchema,
+  RevokeOtherSessionsResponseSchema,
+} from "../src/sessions.js";
+import { TwoFactorResetResponseSchema } from "../src/two-factor-reset.js";
 import {
   CustomFieldDefinitionSchema,
   CreateCustomFieldDefinitionSchema,
@@ -236,6 +260,7 @@ registry.register("Location", LocationSchema);
 registry.register("LegalEntityOption", LegalEntityOptionSchema);
 registry.register("CreateLegalEntityRequest", CreateLegalEntityRequestSchema);
 registry.register("CreateLocationRequest", CreateLocationRequestSchema);
+registry.register("UpdateLocationRequest", UpdateLocationRequestSchema);
 registry.register("SetupWizardRequest", SetupWizardRequestSchema);
 registry.register("EmployeeListItem", EmployeeListItemSchema);
 registry.register("ListEmployeesResponse", ListEmployeesResponseSchema);
@@ -285,6 +310,11 @@ registry.register("DecideLeaveRequest", DecideLeaveRequestSchema);
 registry.register("AdjustBalanceRequest", AdjustBalanceRequestSchema);
 registry.register("Holiday", HolidaySchema);
 registry.register("TeamAbsence", TeamAbsenceSchema);
+registry.register("CalendarSubscription", CalendarSubscriptionSchema);
+registry.register(
+  "CreatedCalendarSubscription",
+  CreatedCalendarSubscriptionSchema,
+);
 registry.register("BlackoutPeriod", BlackoutPeriodSchema);
 registry.register("CreateBlackoutPeriod", CreateBlackoutPeriodSchema);
 registry.register("ApprovalDelegation", ApprovalDelegationSchema);
@@ -293,6 +323,10 @@ registry.register("NotificationItem", NotificationItemSchema);
 registry.register("NotificationListResponse", NotificationListResponseSchema);
 registry.register("TimeEvent", TimeEventSchema);
 registry.register("CreateScheduleAssignment", CreateScheduleAssignmentSchema);
+registry.register(
+  "CreateScheduleAssignmentResponse",
+  CreateScheduleAssignmentResponseSchema,
+);
 registry.register("ClockRequest", ClockRequestSchema);
 registry.register("ClockStatusResponse", ClockStatusResponseSchema);
 registry.register("PeriodTimesheetResponse", PeriodTimesheetResponseSchema);
@@ -354,6 +388,12 @@ registry.register("SetCustomFieldValue", SetCustomFieldValueSchema);
 registry.register("EmergencyContact", EmergencyContactSchema);
 registry.register("CreateEmergencyContact", CreateEmergencyContactSchema);
 registry.register("UpdateEmergencyContact", UpdateEmergencyContactSchema);
+// A recursive (lazy) schema cannot be expanded, so it is described here
+// instead of in the schema file, which the web app also imports.
+zodToOpenAPIRegistry.add(OrgChartNodeSchema, {
+  type: "object",
+  description: "Org chart hierarchy node",
+});
 registry.register("OrgChartNode", OrgChartNodeSchema);
 registry.register("OrgChartResponse", OrgChartResponseSchema);
 registry.register("SelfServiceUpdate", SelfServiceUpdateSchema);
@@ -1014,7 +1054,41 @@ registry.registerPath({
     },
     409: {
       description:
-        "SSO_BREAK_GLASS_REQUIRED: the employee is the last admin with two-factor authentication of an organization that requires single sign-on (AUTH-004)",
+        "LAST_ADMIN: the employee is the organization's last active admin. SSO_BREAK_GLASS_REQUIRED: the employee is the last admin with two-factor authentication of an organization that requires single sign-on (AUTH-004)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/v1/employees/{id}/two-factor/reset",
+  summary:
+    "Reset the lost second factor of another member of this organization only (admin, session-only, audited, AUTH-003). Ends their sessions and personal access tokens.",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Second factor reset; the member enrols again",
+      content: {
+        "application/json": { schema: TwoFactorResetResponseSchema },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description:
+        "Not an admin, a personal access token, or TWO_FACTOR_RESET_SELF (your own account)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No employee with an account in this organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description:
+        "TWO_FACTOR_NOT_ENABLED, TWO_FACTOR_RESET_OTHER_ORGANIZATION (the operator resets it) or SSO_BREAK_GLASS_REQUIRED",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1365,6 +1439,31 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: "patch",
+  path: "/v1/org/locations/{id}",
+  summary:
+    "Correct a work center's name, region, city or time zone (org.write, audited)",
+  request: {
+    params: z.object({ id: z.guid() }),
+    body: {
+      content: { "application/json": { schema: UpdateLocationRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "Location updated",
+      content: { "application/json": { schema: LocationSchema } },
+    },
+    400: problem(
+      "Invalid location details, e.g. a time zone that is not an IANA name",
+    ),
+    401: problem("Unauthorized"),
+    403: problem("Forbidden"),
+    404: problem("Location not found"),
+  },
+});
+
+registry.registerPath({
   method: "post",
   path: "/v1/org/setup-wizard",
   summary: "Bootstrap initial organization and admin (First-run wizard)",
@@ -1603,6 +1702,51 @@ registry.registerPath({
   },
 });
 
+// TIM-005 organization working-time policy
+const workingTimeSettingsOk = {
+  description:
+    "The organization's working-time policy (the statutory defaults until one is saved) and those defaults",
+  content: { "application/json": { schema: WorkingTimePolicySettingsSchema } },
+};
+const adminSessionResponses = {
+  401: {
+    description: "Authentication required",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+  403: {
+    description:
+      "Administrator session required (personal access tokens are refused)",
+    content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+  },
+};
+registry.registerPath({
+  method: "get",
+  path: "/v1/settings/working-time",
+  summary: "Read the working-time limits roster and timesheet warnings use",
+  responses: { 200: workingTimeSettingsOk, ...adminSessionResponses },
+});
+registry.registerPath({
+  method: "patch",
+  path: "/v1/settings/working-time",
+  summary: "Change the organization's working-time limits",
+  description:
+    "Minimum daily rest (1-24 h), maximum daily (1-24 h) and weekly (1-80 h) hours in steps of 0.25, and whether the weekly maximum is measured per ISO week or averaged over the calendar year (ET art. 34.1). Fields left out keep their value. Warnings only: nothing is ever blocked. Each change is audited as organization.working_time_updated with the previous and new values.",
+  request: {
+    body: {
+      content: { "application/json": { schema: WorkingTimePolicyPatchSchema } },
+    },
+  },
+  responses: {
+    200: workingTimeSettingsOk,
+    ...adminSessionResponses,
+    422: {
+      description:
+        "Invalid value, unknown field or empty patch; INVALID_WORKING_TIME_POLICY when the daily maximum would exceed the weekly one",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 registry.registerPath({
   method: "get",
   path: "/v1/settings/security",
@@ -1638,6 +1782,11 @@ registry.registerPath({
     },
     403: {
       description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    409: {
+      description:
+        "TWO_FACTOR_REQUIRED_TO_ENFORCE: requiring 2FA needs an admin who has 2FA (AUTH-003)",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1717,6 +1866,80 @@ registry.registerPath({
   },
 });
 
+// Kiosk access (TIM-010)
+registry.registerPath({
+  method: "delete",
+  path: "/v1/kiosks/invitations/{id}",
+  summary: "Cancel a pending kiosk invitation (audit-logged)",
+  request: { params: z.object({ id: z.guid() }) },
+  responses: {
+    200: {
+      description: "Invitation cancelled",
+      content: {
+        "application/json": { schema: z.object({ success: z.boolean() }) },
+      },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No pending kiosk invitation with this id",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/kiosks",
+  summary: "List the organization's kiosks and their access end dates",
+  responses: {
+    200: {
+      description: "Kiosks of the organization",
+      content: { "application/json": { schema: AuditorListResponseSchema } },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/v1/kiosks/{userId}/access",
+  summary:
+    "Move an kiosk's access end date or revoke access now (audit-logged)",
+  request: {
+    params: z.object({ userId: z.guid() }),
+    body: {
+      content: {
+        "application/json": { schema: UpdateAuditorAccessRequestSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "The kiosk with the new access end date",
+      content: { "application/json": { schema: AuditorSchema } },
+    },
+    400: {
+      description:
+        "End date in the past or beyond the organization's maximum (AUDITOR_ACCESS_END_IN_PAST, AUDITOR_ACCESS_END_TOO_FAR)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Not an organization admin",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "No kiosk with this user id in the organization",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
 // Leave & Time off (M2)
 registry.registerPath({
   method: "get",
@@ -1763,7 +1986,8 @@ registry.registerPath({
 registry.registerPath({
   method: "get",
   path: "/v1/leave/requests",
-  summary: "List leave requests",
+  summary:
+    "List leave requests in the caller's scope, newest start date first, one page at a time (pageSize at most and by default 100; a full page means there may be more). mine=true lists only the caller's own requests, whatever their role",
   request: { query: ListLeaveRequestsQuerySchema },
   responses: {
     200: {
@@ -1788,10 +2012,11 @@ registry.registerPath({
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
     400: problem(
-      "Validation error, or INVALID_DATES for an inverted or impossible date range",
+      "Validation error, INVALID_DATES for an inverted or impossible date range, ZERO_DAYS, or INSUFFICIENT_BALANCE when the request does not fit the balance left after the employee's pending requests and the policy does not allow a negative balance",
     ),
     409: {
-      description: "Overlapping request or coverage policy not configured",
+      description:
+        "OVERLAPPING_REQUEST, or coverage policy not configured or unverifiable",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -1811,6 +2036,9 @@ registry.registerPath({
       description: "Leave request status updated",
       content: { "application/json": { schema: LeaveRequestSchema } },
     },
+    409: problem(
+      "ALREADY_DECIDED, or INSUFFICIENT_BALANCE when approving would overdraw a balance whose policy does not allow a negative balance",
+    ),
   },
 });
 
@@ -1826,7 +2054,7 @@ registry.registerPath({
     403: problem("Not the requester and not an administrator"),
     404: problem("Leave request not found"),
     409: problem(
-      "INVALID_REQUEST_STATE: the request is already rejected or cancelled",
+      "INVALID_REQUEST_STATE: the request is already rejected or cancelled. LEAVE_ALREADY_STARTED: the requester cannot cancel approved leave whose start date has been reached (a pending request can always be withdrawn); an organization-wide approver other than the requester can",
     ),
   },
 });
@@ -2011,13 +2239,89 @@ registry.registerPath({
   method: "get",
   path: "/v1/calendar/team-absences",
   summary:
-    "Get team absence schedule respecting GDPR privacy rules. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
+    "Get team absence schedule respecting GDPR privacy rules, for roles holding leave.request.read at any scope. The range defaults to today and the next 30 days and covers at most 366 days. departmentId and groupId also match secondary memberships that overlap the absence (ORG-007)",
   request: { query: TeamAbsencesQuerySchema },
   responses: {
     200: {
       description: "Team absence schedule",
       content: { "application/json": { schema: z.array(TeamAbsenceSchema) } },
     },
+    400: problem(
+      "INVALID_DATE_RANGE: impossible dates, end before start, or more than 366 days",
+    ),
+    403: problem("The role holds no leave.request.read (external auditor)"),
+  },
+});
+
+// Calendar subscription URLs (LEA-009)
+registry.registerPath({
+  method: "get",
+  path: "/v1/calendar/subscription",
+  summary:
+    "Whether the caller has a secret calendar subscription URL, when it was created and last fetched. Never returns the URL",
+  responses: {
+    200: {
+      description: "Subscription status",
+      content: {
+        "application/json": { schema: CalendarSubscriptionSchema },
+      },
+    },
+    403: problem("The role holds no leave.request.read (external auditor)"),
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/v1/calendar/subscription",
+  summary:
+    "Creates the caller's secret calendar subscription URL, revoking any previous one. The URL is returned once; only a hash is stored. Audited (calendar.subscription.create). Browser sessions only",
+  responses: {
+    201: {
+      description: "The new feed path, to make absolute with the API origin",
+      content: {
+        "application/json": { schema: CreatedCalendarSubscriptionSchema },
+      },
+    },
+    403: problem("The role holds no leave.request.read (external auditor)"),
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/v1/calendar/subscription",
+  summary:
+    "Revokes the caller's secret calendar subscription URL. Audited (calendar.subscription.revoke)",
+  responses: {
+    200: {
+      description: "Revoked",
+      content: {
+        "application/json": {
+          schema: z.object({ success: z.literal(true) }),
+        },
+      },
+    },
+    404: problem("SUBSCRIPTION_NOT_FOUND: the caller has no URL to revoke"),
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/v1/calendar/subscription/{file}",
+  summary:
+    'iCalendar feed of a secret subscription URL, for calendar apps: no session, the secret in the path authenticates. Absences from 30 days ago to 90 days ahead that the owner\'s absence calendar shows, each as "<name> - Away". No public holidays',
+  request: {
+    params: z.object({
+      file: z.string().openapi({ example: "lhrcal_<secret>.ics" }),
+    }),
+  },
+  responses: {
+    200: {
+      description: "iCalendar (RFC 5545) feed",
+      content: { "text/calendar": { schema: z.string() } },
+    },
+    404: problem(
+      "FEED_NOT_FOUND: unknown, revoked or malformed URL, or the owner may no longer read the calendar",
+    ),
   },
 });
 
@@ -2074,6 +2378,8 @@ registry.registerPath({
   method: "get",
   path: "/v1/documents",
   summary: "List accessible documents",
+  description:
+    "Newest first, one page at a time: `page` is 1-based and `pageSize` is at most and by default 100.",
   request: { query: ListDocumentsQuerySchema },
   responses: {
     200: {
@@ -2458,6 +2764,25 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/v1/time/corrections",
+  summary: "List time corrections in the caller's scope (TIM-003)",
+  description:
+    "Newest first, one page at a time: `page` is 1-based and `pageSize` is at most and by default 100. Employees see their own, managers their own and their direct reports', HR and admins everyone's.",
+  request: { query: ListTimeCorrectionsQuerySchema },
+  responses: {
+    200: {
+      description: "One page of corrections",
+      content: {
+        "application/json": { schema: z.array(TimeCorrectionItemSchema) },
+      },
+    },
+    400: problem("Invalid query"),
+    401: problem("Unauthorized"),
+    403: problem("Employee outside the caller's scope"),
+  },
+});
+registry.registerPath({
+  method: "get",
   path: "/v1/time/timesheet",
   summary: "Get a configured employee timesheet",
   description:
@@ -2472,6 +2797,34 @@ registry.registerPath({
     },
     409: {
       description: "Schedule rule not configured",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+registry.registerPath({
+  method: "get",
+  path: "/v1/time/events",
+  summary: "The caller's own punches on one local day (TIM-003)",
+  description:
+    "Effective punches (earlier corrections applied) of the signed-in employee on `date` in their business time zone, so a correction request can reference the punch it replaces through `refEventId`. Self only; auditors have no time record.",
+  request: { query: DayTimeEventsQuerySchema },
+  responses: {
+    200: {
+      description: "The day's punches in time order",
+      content: {
+        "application/json": { schema: DayTimeEventsResponseSchema },
+      },
+    },
+    400: {
+      description: "Invalid date",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Role without an own time record",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    404: {
+      description: "EMPLOYEE_NOT_FOUND: no employee record for the caller",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -2831,9 +3184,10 @@ registry.registerPath({
   },
   responses: {
     201: {
-      description: "Schedule assigned",
+      description:
+        "Schedule assigned. When it starts after the employee's open-ended assignment, that one now ends the day before (`previousEffectiveTo`).",
       content: {
-        "application/json": { schema: z.object({ id: z.guid() }) },
+        "application/json": { schema: CreateScheduleAssignmentResponseSchema },
       },
     },
     400: {
@@ -2849,7 +3203,8 @@ registry.registerPath({
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
     409: {
-      description: "Overlapping assignment",
+      description:
+        "SCHEDULE_OVERLAP: the start is on or before the start of the employee's latest assignment, or inside a closed one. SCHEDULE_PERIOD_CLOSED: the start falls in a month already closed for the employee (TIM-004)",
       content: { "application/problem+json": { schema: ProblemDetailsSchema } },
     },
   },
@@ -2888,7 +3243,7 @@ registry.registerPath({
   method: "get",
   path: "/v1/audit",
   summary:
-    "The organization's audit log, newest first, up to `limit` rows (ADM-002). Admins and auditors only (audit.read)",
+    "The organization's audit log, newest first (ADM-002): up to `limit` rows (default 50, at most 100) per page; send the last row's `cursor` to read older entries. `from`/`to` are calendar days in the organization's time zone. Admins and auditors only (audit.read)",
   request: { query: ListAuditLogQuerySchema },
   responses: {
     200: {
@@ -2912,10 +3267,33 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/v1/audit/chain-status",
+  summary:
+    "Newest daily verification of the organization's audit-log hash chain (ADM-002): status, links checked and problem counts per kind, or null before the first run. Admins and auditors only (audit.read)",
+  responses: {
+    200: {
+      description: "Newest verification result",
+      content: {
+        "application/json": { schema: AuditChainStatusResponseSchema },
+      },
+    },
+    401: {
+      description: "Not authenticated",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "Forbidden: requires audit.read (admin or auditor)",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/v1/audit/export",
   summary:
-    "Download the audit log as CSV, with the same filters and row limit as GET /v1/audit (ADM-002). Audited as audit.export with filter ids and row count only",
-  request: { query: ListAuditLogQuerySchema },
+    "Download every audit log entry the filters match as CSV, streamed (ADM-002). Same filters as GET /v1/audit, no page size. Audited as audit.export (inspector.audit_log_export for an auditor) with filter ids, dates and row count only",
+  request: { query: ExportAuditLogQuerySchema },
   responses: {
     200: {
       description: "Audit log CSV",
@@ -3100,6 +3478,29 @@ registry.registerPath({
       description: "Active sessions, newest first",
       content: {
         "application/json": { schema: ListSessionsResponseSchema },
+      },
+    },
+    401: {
+      description: "Not signed in",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+    403: {
+      description: "A personal access token cannot manage sessions",
+      content: { "application/problem+json": { schema: ProblemDetailsSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/v1/auth/sessions",
+  summary:
+    "Sign out everywhere: revoke every session of the user except the current one, in every organization (AUTH-002, audit-logged)",
+  responses: {
+    200: {
+      description: "Number of sessions revoked",
+      content: {
+        "application/json": { schema: RevokeOtherSessionsResponseSchema },
       },
     },
     401: {
@@ -3422,15 +3823,33 @@ registry.registerPath({
   },
 });
 
+// The API version is the product version, which `pnpm release:prepare` sets
+// in every package.json; reading it here keeps the document in step.
+const contractsPackage: unknown = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf-8"),
+);
+const apiVersion = z
+  .object({ version: z.string().min(1) })
+  .parse(contractsPackage).version;
+
 const generator = new OpenApiGeneratorV31(registry.definitions);
 const openApiDoc = generator.generateDocument({
   openapi: "3.1.0",
   info: {
     title: "LibreHR REST API",
-    version: "0.1.0",
-    description: "LibreHR REST API contracts generated from Zod schemas",
+    version: apiVersion,
+    description:
+      "LibreHR REST API contracts generated from Zod schemas. When an organization requires " +
+      "two-factor authentication (AUTH-003), every authenticated route except GET /v1/me, " +
+      "/v1/auth/* and the public sign-in routes answers 403 TWO_FACTOR_ENROLMENT_REQUIRED " +
+      "for an account without TOTP; a personal access token of such an account is refused " +
+      "on every route.",
   },
-  servers: [{ url: "http://localhost:3001" }],
+  // Relative: each self-hosted instance serves this document from its own
+  // origin, so there is no fixed server address to advertise.
+  servers: [
+    { url: "/", description: "The LibreHR instance serving this document" },
+  ],
 });
 
 const generatedDir = path.resolve(__dirname, "../generated");
@@ -3475,6 +3894,7 @@ import type {
   SsoAuthorizeResponse,
 } from '../src/auth.js';
 import type { RetentionSettings, RetentionSettingsPatch } from '../src/retention.js';
+import type { WorkingTimePolicyPatch, WorkingTimePolicySettings } from '../src/working-time-policy.js';
 import type { EditionResponse } from '../src/edition.js';
 import type {
   OrganizationResponse,
@@ -3485,6 +3905,7 @@ import type {
   LegalEntityOption,
   CreateLegalEntityRequest,
   CreateLocationRequest,
+  UpdateLocationRequest,
   SetupWizardRequest,
 } from '../src/org.js';
 import type {
@@ -3524,7 +3945,7 @@ import type {
   AuditorListResponse,
   UpdateAuditorAccessRequest,
 } from '../src/auditor-access.js';
-import type { AuditLogListResponse } from '../src/audit.js';
+import type { AuditChainStatusResponse, AuditLogListResponse } from '../src/audit.js';
 import type {
   LeaveType,
   CreateLeaveTypeRequest,
@@ -3547,6 +3968,10 @@ import type {
   CreateApprovalDelegation,
 } from '../src/leave.js';
 import type {
+  CalendarSubscription,
+  CreatedCalendarSubscription,
+} from '../src/calendar-subscription.js';
+import type {
   ShiftTemplate,
   CreateShiftTemplateRequest,
   ShiftPattern,
@@ -3559,11 +3984,17 @@ import type {
   DecideShiftSwapRequest,
 } from '../src/shifts.js';
 import type {
+  AssignShiftsResponse,
+  GenerateRosterResponse,
+  DecideShiftSwapResponse,
+} from '../src/working-time-warnings.js';
+import type {
   NotificationListResponse,
 } from '../src/notifications.js';
 import type {
   TimeEvent,
   CreateScheduleAssignment,
+  CreateScheduleAssignmentResponse,
   ClockRequest,
   ClockStatusResponse,
   PeriodTimesheetResponse,
@@ -3579,6 +4010,7 @@ import type {
   TimeBankSummary,
   CreateTimeBankEntry,
 } from '../src/time.js';
+import type { DayTimeEventsResponse } from '../src/time-day-events.js';
 import type {
   SetEmployeeBadge,
   EmployeeBadgeResponse,
@@ -3624,7 +4056,8 @@ import type {
   CreatePersonalAccessToken,
   TokenCreatedResponse,
 } from '../src/tokens.js';
-import type { ListSessionsResponse } from '../src/sessions.js';
+import type { ListSessionsResponse, RevokeOtherSessionsResponse } from '../src/sessions.js';
+import type { TwoFactorResetResponse } from '../src/two-factor-reset.js';
 import type {
   CustomFieldDefinition,
   CreateCustomFieldDefinition,
@@ -3664,6 +4097,19 @@ export class LibreHrApiClient {
     this.baseUrl = options.baseUrl.slice(0, end);
     this.fetchFn = options.fetchFn ?? fetch;
     this.getHeaders = options.getHeaders;
+  }
+
+  /**
+   * A client whose requests are cancelled when \`signal\` aborts, e.g. when
+   * the screen that asked is closed. The original client is not changed.
+   */
+  withSignal(signal: AbortSignal): LibreHrApiClient {
+    const fetchFn = this.fetchFn;
+    return new LibreHrApiClient({
+      baseUrl: this.baseUrl,
+      fetchFn: (input, init) => fetchFn(input, { ...init, signal }),
+      getHeaders: this.getHeaders,
+    });
   }
 
   private async request<T>(path: string, init?: RequestInit, responseType: boolean | 'blob' = false): Promise<T> {
@@ -3826,6 +4272,12 @@ export class LibreHrApiClient {
     });
   }
 
+  async resetMemberTwoFactor(id: string): Promise<TwoFactorResetResponse> {
+    return this.request<TwoFactorResetResponse>(\`/v1/employees/\${id}/two-factor/reset\`, {
+      method: 'POST',
+    });
+  }
+
   async revealEmployeeField(id: string, field: 'nationalId' | 'iban'): Promise<RevealFieldResponse> {
     return this.request<RevealFieldResponse>(\`/v1/employees/\${id}/reveal\`, {
       method: 'POST',
@@ -3903,6 +4355,10 @@ export class LibreHrApiClient {
     });
   }
 
+  async updateLocation(id: string, data: UpdateLocationRequest): Promise<Location> {
+    return this.request<Location>('/v1/org/locations/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) });
+  }
+
   // ORG-001: the operator's setup token travels in a header, not the body.
   async runSetupWizard(data: SetupWizardRequest, setupToken: string): Promise<{ success: boolean; organizationId: string }> {
     return this.request<{ success: boolean; organizationId: string }>('/v1/org/setup-wizard', {
@@ -3954,6 +4410,23 @@ export class LibreHrApiClient {
     });
   }
 
+  async listKiosks(): Promise<AuditorListResponse> {
+    return this.request<AuditorListResponse>('/v1/kiosks');
+  }
+
+  async updateKioskAccess(userId: string, data: UpdateAuditorAccessRequest): Promise<Auditor> {
+    return this.request<Auditor>(\`/v1/kiosks/\${userId}/access\`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async cancelKioskInvitation(id: string): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>(\`/v1/kiosks/invitations/\${id}\`, {
+      method: 'DELETE',
+    });
+  }
+
   // Time off & Leave (M2)
   async listLeaveTypes(): Promise<LeaveType[]> {
     return this.request<LeaveType[]>('/v1/leave/types');
@@ -3971,11 +4444,14 @@ export class LibreHrApiClient {
     return this.request<LeaveBalanceSummary>(\`/v1/leave/balance\${qs}\`);
   }
 
-  async listLeaveRequests(params?: { employeeId?: string; status?: string; year?: number }): Promise<LeaveRequest[]> {
+  async listLeaveRequests(params?: { employeeId?: string; mine?: boolean; status?: string; year?: number; page?: number; pageSize?: number }): Promise<LeaveRequest[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
+    if (params?.mine) searchParams.set('mine', 'true');
     if (params?.status) searchParams.set('status', params.status);
     if (params?.year) searchParams.set('year', String(params.year));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<LeaveRequest[]>(\`/v1/leave/requests\${qs ? '?' + qs : ''}\`);
   }
@@ -4081,15 +4557,15 @@ export class LibreHrApiClient {
     return this.request<ShiftAssignment[]>(\`/v1/shifts/assignments\${qs ? '?' + qs : ''}\`);
   }
 
-  async assignShifts(data: AssignShiftsRequest): Promise<{ success: boolean; count: number }> {
-    return this.request<{ success: boolean; count: number }>('/v1/shifts/assignments', {
+  async assignShifts(data: AssignShiftsRequest): Promise<AssignShiftsResponse> {
+    return this.request<AssignShiftsResponse>('/v1/shifts/assignments', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async generateShiftRoster(data: GenerateRosterRequest): Promise<{ count: number; daysGenerated: number }> {
-    return this.request<{ count: number; daysGenerated: number }>('/v1/shifts/generate-roster', {
+  async generateShiftRoster(data: GenerateRosterRequest): Promise<GenerateRosterResponse> {
+    return this.request<GenerateRosterResponse>('/v1/shifts/generate-roster', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -4107,8 +4583,8 @@ export class LibreHrApiClient {
     });
   }
 
-  async decideShiftSwap(id: string, data: DecideShiftSwapRequest): Promise<ShiftSwap> {
-    return this.request<ShiftSwap>(\`/v1/shifts/swaps/\${id}\`, {
+  async decideShiftSwap(id: string, data: DecideShiftSwapRequest): Promise<DecideShiftSwapResponse> {
+    return this.request<DecideShiftSwapResponse>(\`/v1/shifts/swaps/\${id}\`, {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
@@ -4122,6 +4598,23 @@ export class LibreHrApiClient {
     if (params.departmentId) searchParams.set('departmentId', params.departmentId);
     if (params.groupId) searchParams.set('groupId', params.groupId);
     return this.request<TeamAbsence[]>(\`/v1/calendar/team-absences?\${searchParams.toString()}\`);
+  }
+
+  // Calendar subscription URLs (LEA-009)
+  async getCalendarSubscription(): Promise<CalendarSubscription> {
+    return this.request<CalendarSubscription>('/v1/calendar/subscription');
+  }
+
+  async createCalendarSubscription(): Promise<CreatedCalendarSubscription> {
+    return this.request<CreatedCalendarSubscription>('/v1/calendar/subscription', {
+      method: 'POST',
+    });
+  }
+
+  async revokeCalendarSubscription(): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/v1/calendar/subscription', {
+      method: 'DELETE',
+    });
   }
 
   // Blackout Periods & Coverage (LEA-007)
@@ -4188,8 +4681,8 @@ export class LibreHrApiClient {
     return this.request<ClockStatusResponse>('/v1/time/current-status');
   }
 
-  async createScheduleAssignment(data: CreateScheduleAssignment): Promise<{ id: string }> {
-    return this.request<{ id: string }>('/v1/schedules/assignments', { method: 'POST', body: JSON.stringify(data) });
+  async createScheduleAssignment(data: CreateScheduleAssignment): Promise<CreateScheduleAssignmentResponse> {
+    return this.request<CreateScheduleAssignmentResponse>('/v1/schedules/assignments', { method: 'POST', body: JSON.stringify(data) });
   }
 
   async clock(data: ClockRequest): Promise<TimeEvent> {
@@ -4262,10 +4755,16 @@ export class LibreHrApiClient {
     });
   }
 
-  async listTimeCorrections(params?: { employeeId?: string; status?: string }): Promise<TimeCorrectionItem[]> {
+  async getDayTimeEvents(date: string): Promise<DayTimeEventsResponse> {
+    return this.request<DayTimeEventsResponse>(\`/v1/time/events?date=\${encodeURIComponent(date)}\`);
+  }
+
+  async listTimeCorrections(params?: { employeeId?: string; status?: string; page?: number; pageSize?: number }): Promise<TimeCorrectionItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.status) searchParams.set('status', params.status);
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<TimeCorrectionItem[]>(\`/v1/time/corrections\${qs ? '?' + qs : ''}\`);
   }
@@ -4332,11 +4831,13 @@ export class LibreHrApiClient {
   }
 
   // Documents (M4)
-  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean }): Promise<DocumentItem[]> {
+  async listDocuments(params?: { employeeId?: string; category?: string; isCompanyWide?: boolean; page?: number; pageSize?: number }): Promise<DocumentItem[]> {
     const searchParams = new URLSearchParams();
     if (params?.employeeId) searchParams.set('employeeId', params.employeeId);
     if (params?.category) searchParams.set('category', params.category);
     if (params?.isCompanyWide !== undefined) searchParams.set('isCompanyWide', String(params.isCompanyWide));
+    if (params?.page) searchParams.set('page', String(params.page));
+    if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
     const qs = searchParams.toString();
     return this.request<DocumentItem[]>(\`/v1/documents\${qs ? '?' + qs : ''}\`);
   }
@@ -4490,6 +4991,12 @@ export class LibreHrApiClient {
     return this.request<ListSessionsResponse>('/v1/auth/sessions');
   }
 
+  async revokeOtherSessions(): Promise<RevokeOtherSessionsResponse> {
+    return this.request<RevokeOtherSessionsResponse>('/v1/auth/sessions', {
+      method: 'DELETE',
+    });
+  }
+
   async revokeSession(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(\`/v1/auth/sessions/\${id}\`, {
       method: 'DELETE',
@@ -4595,6 +5102,17 @@ export class LibreHrApiClient {
     });
   }
 
+  async getWorkingTimePolicySettings(): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time');
+  }
+
+  async updateWorkingTimePolicySettings(data: WorkingTimePolicyPatch): Promise<WorkingTimePolicySettings> {
+    return this.request('/v1/settings/working-time', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
   async getSecuritySettings(): Promise<OrgSecuritySettings> {
     return this.request<OrgSecuritySettings>('/v1/settings/security');
   }
@@ -4662,12 +5180,16 @@ export class LibreHrApiClient {
   }
 
   // ADM-002: audit log for admins and auditors; the export is the same filter as CSV.
-  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<AuditLogListResponse> {
+  async listAuditLog(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<AuditLogListResponse> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<AuditLogListResponse>(\`/v1/audit?\${params}\`);
   }
 
-  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; limit?: number } = {}): Promise<string> {
+  async getAuditChainStatus(): Promise<AuditChainStatusResponse> {
+    return this.request<AuditChainStatusResponse>('/v1/audit/chain-status');
+  }
+
+  async exportAuditLogCsv(filters: { resourceType?: string; resourceId?: string; actorId?: string; from?: string; to?: string } = {}): Promise<string> {
     const params = new URLSearchParams(Object.entries(filters).map(([k, v]) => [k, String(v)]));
     return this.request<string>(\`/v1/audit/export?\${params}\`, undefined, true);
   }

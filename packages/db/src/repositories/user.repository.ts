@@ -72,22 +72,6 @@ function decodeRow(row: RawUserRow | undefined): UserRow | null {
 }
 
 export class UserRepository {
-  /**
-   * Active members of the tenant (membership not expired) as user id and role
-   * only. Used to find who may decide a request, so no contact data is read.
-   */
-  async listActiveMemberRoles(
-    tx: TenantTx,
-  ): Promise<{ userId: string; role: string }[]> {
-    const orgId = tx.__tenantContext.organizationId;
-    return tx<{ userId: string; role: string }[]>`
-      SELECT user_id AS "userId", role
-      FROM memberships
-      WHERE organization_id = ${orgId}
-        AND (access_expires_at IS NULL OR access_expires_at > now())
-    `;
-  }
-
   async findById(tx: TenantTx | Sql, id: string): Promise<UserRow | null> {
     const rows = await tx<RawUserRow[]>`
       SELECT
@@ -119,7 +103,7 @@ export class UserRepository {
         two_factor_secret as "twoFactorSecret",
         two_factor_recovery_codes as "twoFactorRecoveryCodes"
       FROM users
-      WHERE email = ${email}
+      WHERE email = ${email.trim().toLowerCase()}
       LIMIT 1
     `;
     return decodeRow(rows[0]);
@@ -262,6 +246,50 @@ export class UserRepository {
       RETURNING id
     `;
     return rows.length > 0;
+  }
+
+  /**
+   * AUTH-003 admin reset of a lost second factor: clears the secret,
+   * recovery codes, pending setup and last step. False when the account has
+   * no 2FA on.
+   */
+  async resetTwoFactor(tx: TenantTx | Sql, userId: string): Promise<boolean> {
+    const rows = await tx<{ id: string }[]>`
+      UPDATE users
+      SET
+        two_factor_enabled = false,
+        two_factor_secret = NULL,
+        two_factor_recovery_codes = NULL,
+        two_factor_pending_secret = NULL,
+        two_factor_pending_recovery_codes = NULL,
+        two_factor_pending_expires_at = NULL,
+        two_factor_last_step = NULL,
+        updated_at = now()
+      WHERE id = ${userId} AND two_factor_enabled = true
+      RETURNING id
+    `;
+    return rows.length > 0;
+  }
+
+  /**
+   * AUTH-003: locks the account row (FOR UPDATE, as invitation accept does
+   * before it adds a membership), then reads whether its 2FA is on and
+   * whether it also belongs to another organization, with any membership
+   * at all (migration 0084). Null when the user is not a member of the
+   * current organization.
+   */
+  async lockForTwoFactorReset(
+    tx: TenantTx,
+    userId: string,
+  ): Promise<{ twoFactorEnabled: boolean; elsewhere: boolean } | null> {
+    const [locked] = await tx<{ enabled: boolean }[]>`
+      SELECT two_factor_enabled AS enabled FROM users
+      WHERE id = ${userId} FOR UPDATE`;
+    if (!locked) return null;
+    const [row] = await tx<{ elsewhere: boolean | null }[]>`
+      SELECT public.librehr_auth_member_elsewhere(${userId}::uuid) AS elsewhere`;
+    if (row?.elsewhere == null) return null;
+    return { twoFactorEnabled: locked.enabled, elsewhere: row.elsewhere };
   }
 
   /**

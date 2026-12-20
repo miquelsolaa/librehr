@@ -4,7 +4,7 @@ import {
   RetentionSettingsSchema,
   type RetentionSettingsPatch,
 } from "@librehr/contracts";
-import { TokenRepository } from "@librehr/db";
+import { TokenRepository, withTenant } from "@librehr/db";
 import {
   bootTwoTenantApp,
   describeEndpoint,
@@ -27,7 +27,10 @@ describe("retention settings (ADM-005)", () => {
       [ctx.a, 15],
       [ctx.b, 72],
     ] as const) {
-      await ctx.db.sql`
+      await withTenant(
+        ctx.db.sql,
+        { organizationId: org.orgId },
+        (tx) => tx`
         INSERT INTO audit_log (organization_id, action, resource_type, metadata)
         VALUES (${org.orgId}, 'retention.run', 'organization', ${ctx.db.sql.json(
           {
@@ -42,7 +45,8 @@ describe("retention settings (ADM-005)", () => {
             },
           },
         )})
-      `;
+      `,
+      );
     }
     await ctx.db.sql`
       INSERT INTO retention_policies (organization_id, category, retention_days)

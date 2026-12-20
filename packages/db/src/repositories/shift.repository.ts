@@ -1,77 +1,27 @@
 import type { TenantTx } from "../with-tenant.js";
+import type {
+  ShiftAssignmentRow,
+  ShiftPatternRow,
+  ShiftPatternStepRow,
+  ShiftTemplateRow,
+} from "./shift-types.js";
+import { ShiftSwapRepository } from "./shift-swap.repository.js";
 
-export interface ShiftTemplateRow {
-  id: string;
-  organizationId: string;
-  name: string;
-  code: string;
-  type: string;
-  startTime: string;
-  endTime: string;
-  color: string;
-  breakMinutes: number;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export type {
+  ShiftAssignmentRow,
+  ShiftPatternRow,
+  ShiftPatternStepRow,
+  ShiftSwapRow,
+  ShiftTemplateRow,
+} from "./shift-types.js";
 
-export interface ShiftPatternRow {
-  id: string;
-  organizationId: string;
-  name: string;
-  cycleDays: number;
-  description: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
+/**
+ * Roster entries written per INSERT. Five parameters each, so a batch stays
+ * far below the 65 535 parameters one Postgres statement accepts.
+ */
+const ASSIGN_BATCH_SIZE = 1000;
 
-export interface ShiftPatternStepRow {
-  id: string;
-  organizationId: string;
-  patternId: string;
-  stepOrder: number;
-  shiftTemplateId: string | null;
-  isRest: boolean;
-  shiftCode?: string;
-  shiftName?: string;
-}
-
-export interface ShiftAssignmentRow {
-  id: string;
-  organizationId: string;
-  employeeId: string;
-  employeeName?: string;
-  date: string;
-  shiftTemplateId: string | null;
-  shiftCode?: string;
-  shiftName?: string;
-  shiftType?: string;
-  startTime?: string;
-  endTime?: string;
-  color?: string;
-  status: string;
-  notes: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface ShiftSwapRow {
-  id: string;
-  organizationId: string;
-  requesterId: string;
-  requesterName?: string;
-  targetEmployeeId: string;
-  targetEmployeeName?: string;
-  requesterDate: string;
-  targetDate: string;
-  status: string;
-  reason: string | null;
-  approverId: string | null;
-  decidedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export class ShiftRepository {
+export class ShiftRepository extends ShiftSwapRepository {
   async getShiftTemplates(tx: TenantTx): Promise<ShiftTemplateRow[]> {
     return tx<ShiftTemplateRow[]>`
       SELECT id, organization_id as "organizationId", name, code, type,
@@ -138,6 +88,20 @@ export class ShiftRepository {
       LEFT JOIN shift_templates t ON t.id = s.shift_template_id
       WHERE s.pattern_id = ${patternId}
       ORDER BY s.step_order ASC
+    `;
+  }
+
+  /** Steps of every pattern of the tenant, in one query. */
+  async listShiftPatternSteps(tx: TenantTx): Promise<ShiftPatternStepRow[]> {
+    return tx<ShiftPatternStepRow[]>`
+      SELECT s.id, s.organization_id as "organizationId", s.pattern_id as "patternId",
+             s.step_order as "stepOrder", s.shift_template_id as "shiftTemplateId",
+             s.is_rest as "isRest",
+             t.code as "shiftCode", t.name as "shiftName"
+      FROM shift_pattern_steps s
+      LEFT JOIN shift_templates t ON t.id = s.shift_template_id
+      WHERE s.organization_id = ${tx.__tenantContext.organizationId}
+      ORDER BY s.pattern_id, s.step_order ASC
     `;
   }
 
@@ -220,8 +184,8 @@ export class ShiftRepository {
    * TIM-003: the shift each employee is rostered for on calendar `date`
    * (their local business day), with the template's wall-clock times. Days
    * without an assignment, or whose assignment has no template (a day off),
-   * are absent. `assignShifts` keeps one row per employee and date; should
-   * several exist, the most recently updated wins. Every status counts
+   * are absent. There is one row per employee and date (unique index of
+   * migration 0073). Every status counts
    * (scheduled, confirmed, completed): none of them means the shift was
    * dropped. Revisit if a cancelled status is ever added.
    */
@@ -266,174 +230,38 @@ export class ShiftRepository {
       notes?: string | undefined;
     }>,
   ): Promise<void> {
-    for (const a of assignments) {
-      // Remove any existing assignment on that date for that employee
-      await tx`
-        DELETE FROM shift_assignments
-        WHERE employee_id = ${a.employeeId} AND date = ${a.date}::date
-      `;
+    // One statement cannot touch the same row twice: the last entry for an
+    // employee and date wins, as it did when entries were written in order.
+    const byKey = new Map<string, (typeof assignments)[number]>();
+    for (const a of assignments) byKey.set(`${a.employeeId}_${a.date}`, a);
+    // Sorted so concurrent writers take row locks in the same order.
+    const rows = [...byKey.entries()]
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+      .map(([, a]) => ({
+        employee_id: a.employeeId,
+        date: a.date,
+        shift_template_id: a.shiftTemplateId ?? null,
+        status: a.status ?? "scheduled",
+        notes: a.notes ?? null,
+      }));
 
-      // Insert new assignment
+    for (let i = 0; i < rows.length; i += ASSIGN_BATCH_SIZE) {
+      const batch = rows.slice(i, i + ASSIGN_BATCH_SIZE);
       await tx`
-        INSERT INTO shift_assignments (employee_id, date, shift_template_id, status, notes)
-        VALUES (
-          ${a.employeeId},
-          ${a.date}::date,
-          ${a.shiftTemplateId ?? null},
-          ${a.status ?? "scheduled"},
-          ${a.notes ?? null}
-        )
+        INSERT INTO shift_assignments ${tx(
+          batch,
+          "employee_id",
+          "date",
+          "shift_template_id",
+          "status",
+          "notes",
+        )}
+        ON CONFLICT (organization_id, employee_id, date) DO UPDATE
+        SET shift_template_id = EXCLUDED.shift_template_id,
+            status = EXCLUDED.status,
+            notes = EXCLUDED.notes,
+            updated_at = now()
       `;
     }
-  }
-
-  async getShiftSwaps(
-    tx: TenantTx,
-    filter?:
-      | { employeeId?: string | undefined; status?: string | undefined }
-      | undefined,
-  ): Promise<ShiftSwapRow[]> {
-    return tx<ShiftSwapRow[]>`
-      SELECT s.id, s.organization_id as "organizationId",
-             s.requester_id as "requesterId", concat(er.first_name, ' ', er.last_name) as "requesterName",
-             s.target_employee_id as "targetEmployeeId", concat(et.first_name, ' ', et.last_name) as "targetEmployeeName",
-             s.requester_date::text as "requesterDate",
-             s.target_date::text as "targetDate",
-             s.status, s.reason, s.approver_id as "approverId", s.decided_at as "decidedAt",
-             s.created_at as "createdAt", s.updated_at as "updatedAt"
-      FROM shift_swaps s
-      JOIN employees er ON er.id = s.requester_id
-      JOIN employees et ON et.id = s.target_employee_id
-      WHERE (${filter?.status ?? null}::text IS NULL OR s.status = ${filter?.status ?? null})
-        AND (
-          ${filter?.employeeId ?? null}::uuid IS NULL
-          OR s.requester_id = ${filter?.employeeId ?? null}
-          OR s.target_employee_id = ${filter?.employeeId ?? null}
-        )
-      ORDER BY s.created_at DESC
-    `;
-  }
-
-  async createShiftSwap(
-    tx: TenantTx,
-    data: {
-      requesterId: string;
-      targetEmployeeId: string;
-      requesterDate: string;
-      targetDate: string;
-      reason?: string | undefined;
-    },
-  ): Promise<ShiftSwapRow> {
-    const rows = await tx<ShiftSwapRow[]>`
-      INSERT INTO shift_swaps (
-        requester_id, target_employee_id, requester_date, target_date, reason
-      )
-      VALUES (
-        ${data.requesterId},
-        ${data.targetEmployeeId},
-        ${data.requesterDate}::date,
-        ${data.targetDate}::date,
-        ${data.reason ?? null}
-      )
-      RETURNING id, organization_id as "organizationId",
-                requester_id as "requesterId",
-                target_employee_id as "targetEmployeeId",
-                requester_date::text as "requesterDate",
-                target_date::text as "targetDate",
-                status, reason, approver_id as "approverId", decided_at as "decidedAt",
-                created_at as "createdAt", updated_at as "updatedAt"
-    `;
-    return rows[0]!;
-  }
-
-  async findShiftSwapById(
-    tx: TenantTx,
-    swapId: string,
-  ): Promise<ShiftSwapRow | null> {
-    const rows = await tx<ShiftSwapRow[]>`
-      SELECT id, organization_id as "organizationId",
-             requester_id as "requesterId", target_employee_id as "targetEmployeeId",
-             requester_date::text as "requesterDate", target_date::text as "targetDate",
-             status, reason, approver_id as "approverId", decided_at as "decidedAt",
-             created_at as "createdAt", updated_at as "updatedAt"
-      FROM shift_swaps
-      WHERE id = ${swapId} AND organization_id = ${tx.__tenantContext.organizationId}
-      LIMIT 1
-    `;
-    return rows[0] ?? null;
-  }
-
-  async decideShiftSwap(
-    tx: TenantTx,
-    swapId: string,
-    decision: {
-      status: "approved" | "rejected";
-      approverId: string;
-    },
-  ): Promise<ShiftSwapRow | null> {
-    const existing = await tx<ShiftSwapRow[]>`
-      SELECT id, organization_id as "organizationId",
-             requester_id as "requesterId", target_employee_id as "targetEmployeeId",
-             requester_date::text as "requesterDate", target_date::text as "targetDate",
-             status, reason, approver_id as "approverId", decided_at as "decidedAt",
-             created_at as "createdAt", updated_at as "updatedAt"
-      FROM shift_swaps
-      WHERE id = ${swapId}
-      LIMIT 1
-    `;
-
-    if (!existing[0]) return null;
-    const swap = existing[0];
-
-    const updated = await tx<ShiftSwapRow[]>`
-      UPDATE shift_swaps
-      SET status = ${decision.status},
-          approver_id = ${decision.approverId},
-          decided_at = now(),
-          updated_at = now()
-      WHERE id = ${swapId}
-      RETURNING id, organization_id as "organizationId",
-                requester_id as "requesterId",
-                target_employee_id as "targetEmployeeId",
-                requester_date::text as "requesterDate",
-                target_date::text as "targetDate",
-                status, reason, approver_id as "approverId", decided_at as "decidedAt",
-                created_at as "createdAt", updated_at as "updatedAt"
-    `;
-
-    // If approved, swap the assignments in shift_assignments table
-    if (decision.status === "approved") {
-      const requesterAssign = await tx<
-        Array<{ shift_template_id: string | null }>
-      >`
-        SELECT shift_template_id FROM shift_assignments
-        WHERE employee_id = ${swap.requesterId} AND date = ${swap.requesterDate}::date
-        LIMIT 1
-      `;
-      const targetAssign = await tx<
-        Array<{ shift_template_id: string | null }>
-      >`
-        SELECT shift_template_id FROM shift_assignments
-        WHERE employee_id = ${swap.targetEmployeeId} AND date = ${swap.targetDate}::date
-        LIMIT 1
-      `;
-
-      const reqShift = requesterAssign[0]?.shift_template_id ?? null;
-      const targetShift = targetAssign[0]?.shift_template_id ?? null;
-
-      // Swap them
-      await tx`
-        UPDATE shift_assignments
-        SET shift_template_id = ${targetShift}, updated_at = now()
-        WHERE employee_id = ${swap.requesterId} AND date = ${swap.requesterDate}::date
-      `;
-      await tx`
-        UPDATE shift_assignments
-        SET shift_template_id = ${reqShift}, updated_at = now()
-        WHERE employee_id = ${swap.targetEmployeeId} AND date = ${swap.targetDate}::date
-      `;
-    }
-
-    return updated[0] ?? null;
   }
 }

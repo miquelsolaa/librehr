@@ -18,3 +18,11 @@ export const ListSessionsResponseSchema = z.object({
   items: z.array(UserSessionSchema),
 });
 export type ListSessionsResponse = z.infer<typeof ListSessionsResponseSchema>;
+
+/** AUTH-002 "sign out everywhere": how many other sessions were ended. */
+export const RevokeOtherSessionsResponseSchema = z.object({
+  revoked: z.number().int().min(0),
+});
+export type RevokeOtherSessionsResponse = z.infer<
+  typeof RevokeOtherSessionsResponseSchema
+>;

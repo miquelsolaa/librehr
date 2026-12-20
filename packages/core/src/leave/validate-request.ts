@@ -1,4 +1,4 @@
-import { calculateWorkingDays } from "../calendar/working-days.js";
+import { chargeableLeaveDays } from "./leave-days.js";
 import type { LeaveLedgerEntry } from "./ledger.js";
 import { foldLedgerToBalance } from "./ledger.js";
 
@@ -27,6 +27,10 @@ export interface LeaveValidationOptions {
    * `ledgerEntries` (LEA-005: per leave type, see `availableForLeaveType`).
    */
   availableBalance?: number | undefined;
+  /** The leave type's `countsWorkingDays` flag; defaults to true. */
+  countsWorkingDays?: boolean | undefined;
+  /** The leave type's `halfDaysAllowed` flag; defaults to true. */
+  halfDaysAllowed?: boolean | undefined;
 }
 
 export interface ValidationSuccess {
@@ -37,7 +41,11 @@ export interface ValidationSuccess {
 
 export interface ValidationFailure {
   valid: false;
-  reason: "INVALID_DATES" | "INSUFFICIENT_BALANCE" | "OVERLAPPING_REQUEST";
+  reason:
+    | "INVALID_DATES"
+    | "HALF_DAYS_NOT_ALLOWED"
+    | "INSUFFICIENT_BALANCE"
+    | "OVERLAPPING_REQUEST";
   message: string;
 }
 
@@ -53,6 +61,8 @@ export function validateLeaveRequest(
     holidays,
     allowNegativeBalance,
     availableBalance,
+    countsWorkingDays,
+    halfDaysAllowed,
   } = options;
 
   if (proposal.startDate > proposal.endDate) {
@@ -60,6 +70,17 @@ export function validateLeaveRequest(
       valid: false,
       reason: "INVALID_DATES",
       message: `Start date ${proposal.startDate} must be on or before end date ${proposal.endDate}`,
+    };
+  }
+
+  if (
+    halfDaysAllowed === false &&
+    (proposal.halfDayStart === true || proposal.halfDayEnd === true)
+  ) {
+    return {
+      valid: false,
+      reason: "HALF_DAYS_NOT_ALLOWED",
+      message: "This leave type can only be taken in whole days",
     };
   }
 
@@ -82,13 +103,14 @@ export function validateLeaveRequest(
     }
   }
 
-  // Calculate working days
-  const calculation = calculateWorkingDays({
+  // Days charged: working days, or calendar days for such a leave type.
+  const calculation = chargeableLeaveDays({
     startDate: proposal.startDate,
     endDate: proposal.endDate,
     holidays,
     halfDayStart: proposal.halfDayStart,
     halfDayEnd: proposal.halfDayEnd,
+    countsWorkingDays,
   });
 
   const requiredDays = calculation.totalWorkingDays;
@@ -100,7 +122,7 @@ export function validateLeaveRequest(
     return {
       valid: false,
       reason: "INSUFFICIENT_BALANCE",
-      message: `Insufficient leave balance: requires ${requiredDays} days, but current balance is ${currentBalance} days`,
+      message: `Insufficient leave balance: requires ${requiredDays} days, but available balance is ${currentBalance} days`,
     };
   }
 

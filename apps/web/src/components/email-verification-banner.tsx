@@ -6,6 +6,8 @@ import { useTranslations } from "next-intl";
 import { MailWarning } from "lucide-react";
 import { Button } from "@librehr/ui";
 import { getApiClient } from "@/lib/api-client";
+import { statusOf } from "@/lib/problem";
+import { useMe } from "./me-provider";
 
 type Feedback = "sent" | "unavailable" | "tooMany" | "error";
 
@@ -20,26 +22,13 @@ export function EmailVerificationBanner() {
   const t = useTranslations("auth.verifyEmail");
   const tAuth = useTranslations("auth");
 
-  // null until /me answers; then whether the address still needs confirming.
-  const [unverified, setUnverified] = React.useState<boolean | null>(null);
+  // null until /me answers (not signed in or offline: the page itself
+  // handles that); then whether the address still needs confirming. Only an
+  // explicit false shows the banner; older APIs omit the field.
+  const { data: me } = useMe();
+  const unverified = me ? me.emailVerified === false : null;
   const [isSending, setIsSending] = React.useState(false);
   const [feedback, setFeedback] = React.useState<Feedback | null>(null);
-
-  React.useEffect(() => {
-    let active = true;
-    void getApiClient()
-      .getMe()
-      .then((me) => {
-        // Only an explicit false shows the banner; older APIs omit the field.
-        if (active) setUnverified(me.emailVerified === false);
-      })
-      .catch(() => {
-        // Not signed in or offline: the page itself handles that.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // A hidden marker once the check is done, so "verified" is observable
   // (e2e) and not confused with "not checked yet".
@@ -57,10 +46,7 @@ export function EmailVerificationBanner() {
       });
       setFeedback("sent");
     } catch (err: unknown) {
-      const status =
-        typeof err === "object" && err !== null
-          ? (err as { status?: unknown }).status
-          : undefined;
+      const status = statusOf(err);
       if (status === 503) setFeedback("unavailable");
       else if (status === 429) setFeedback("tooMany");
       else setFeedback("error");

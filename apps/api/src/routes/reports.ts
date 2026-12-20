@@ -2,7 +2,6 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { every } from "hono/combine";
 import type { Sql } from "postgres";
 import {
-  type AuthUser,
   createProblemDetails,
   DEFAULT_REPORT_MIN_GROUP_SIZE,
   type HeadcountBreakdown,
@@ -13,7 +12,7 @@ import {
   calculateMembershipBreakdown,
   csvCell,
 } from "@librehr/core";
-import { AuditRepository, ReportRepository, withTenant } from "@librehr/db";
+import { AuditRepository, ReportRepository } from "@librehr/db";
 import { ForbiddenError } from "../errors/index.js";
 import { loadHeadcountSnapshots } from "../lib/headcount-source.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -27,6 +26,7 @@ import { createSummaryHandler } from "./reports-summary.js";
  * Default rate limit of the report exports per user, shared by the headcount
  * and gestoría exports: 10 per minute, as for the TIM-006 official exports.
  */
+import { withUserTenant } from "../lib/with-user-tenant.js";
 export const DEFAULT_REPORT_EXPORT_RATE_LIMIT = { windowMs: 60_000, max: 10 };
 
 export interface ReportRouteOptions {
@@ -49,11 +49,8 @@ export interface ReportRouteOptions {
  * work, so a non-admin never learns whether the report is available.
  */
 const requireAdminSession: MiddlewareHandler = async (c, next) => {
-  const user = (c.get as (key: string) => unknown)("user") as AuthUser;
-  if (
-    !can(roleContext(user), "org.write") ||
-    (c.get as (key: string) => unknown)("patId")
-  )
+  const user = c.get("user");
+  if (!can(roleContext(user), "org.write") || c.get("patId"))
     throw new ForbiddenError({ detail: "Administrator session required" });
   await next();
 };
@@ -74,9 +71,9 @@ export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
   );
 
   const headcountHandler = (exportCsv: boolean) => async (c: Context) => {
-    const user = (c.get as (key: string) => unknown)("user") as AuthUser;
+    const user = c.get("user");
     // Personal access tokens are not authorized until report-specific scopes exist.
-    if (user.role !== "admin" || (c.get as (key: string) => unknown)("patId")) {
+    if (user.role !== "admin" || c.get("patId")) {
       return c.json(
         createProblemDetails({
           status: 403,
@@ -102,54 +99,50 @@ export function createReportRoutes(sql: Sql, options: ReportRouteOptions) {
         { "Content-Type": "application/problem+json" },
       );
     }
-    const report = await withTenant(
-      sql,
-      { organizationId: user.organizationId, userId: user.id },
-      async (tx) => {
-        const snapshots = await loadHeadcountSnapshots(tx);
-        const headcount = calculateHeadcountMetrics(
-          snapshots,
-          parsed.data.startDate,
-          parsed.data.endDate,
+    const report = await withUserTenant(sql, user, async (tx) => {
+      const snapshots = await loadHeadcountSnapshots(tx);
+      const headcount = calculateHeadcountMetrics(
+        snapshots,
+        parsed.data.startDate,
+        parsed.data.endDate,
+      );
+      const { groupBy, endDate } = parsed.data;
+      // ORG-007: per department or group on the period's end date.
+      let breakdown: HeadcountBreakdown | undefined;
+      if (groupBy) {
+        const basis =
+          parsed.data.basis ??
+          (groupBy === "department" ? "primary" : "membership");
+        const links = await new ReportRepository().getHeadcountBreakdownLinks(
+          tx,
+          endDate,
         );
-        const { groupBy, endDate } = parsed.data;
-        // ORG-007: per department or group on the period's end date.
-        let breakdown: HeadcountBreakdown | undefined;
-        if (groupBy) {
-          const basis =
-            parsed.data.basis ??
-            (groupBy === "department" ? "primary" : "membership");
-          const links = await new ReportRepository().getHeadcountBreakdownLinks(
-            tx,
-            endDate,
-          );
-          breakdown = {
+        breakdown = {
+          groupBy,
+          basis,
+          asOf: endDate,
+          totalsOverlap: basis === "membership",
+          rows: calculateMembershipBreakdown(snapshots, links, endDate, {
             groupBy,
             basis,
-            asOf: endDate,
-            totalsOverlap: basis === "membership",
-            rows: calculateMembershipBreakdown(snapshots, links, endDate, {
-              groupBy,
-              basis,
-            }),
-          };
-        }
-        if (exportCsv)
-          await new AuditRepository().log(tx, {
-            actorId: user.id,
-            action: "report.headcount_export",
-            resourceType: "report",
-            metadata: {
-              startDate: parsed.data.startDate,
-              endDate: parsed.data.endDate,
-              ...(breakdown
-                ? { groupBy: breakdown.groupBy, basis: breakdown.basis }
-                : {}),
-            },
-          });
-        return { headcount, breakdown };
-      },
-    );
+          }),
+        };
+      }
+      if (exportCsv)
+        await new AuditRepository().log(tx, {
+          actorId: user.id,
+          action: "report.headcount_export",
+          resourceType: "report",
+          metadata: {
+            startDate: parsed.data.startDate,
+            endDate: parsed.data.endDate,
+            ...(breakdown
+              ? { groupBy: breakdown.groupBy, basis: breakdown.basis }
+              : {}),
+          },
+        });
+      return { headcount, breakdown };
+    });
     const { headcount, breakdown } = report;
     if (exportCsv && breakdown) {
       // totals_overlap: on the membership basis one person can count in

@@ -1,6 +1,10 @@
 import { createInterface } from "node:readline/promises";
-import postgres from "postgres";
 import { recoverAccount } from "../lib/recover-account.js";
+import {
+  OperatorMessage,
+  openOperatorDatabase,
+  reportOperatorFailure,
+} from "./operator.js";
 
 function readSecret(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -44,28 +48,29 @@ function readSecret(prompt: string): Promise<string> {
 
 async function main(): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY)
-    throw new Error("An interactive terminal is required");
+    throw new OperatorMessage("An interactive terminal is required.");
   if (process.argv.length !== 2)
-    throw new Error("This command does not accept arguments");
-  const databaseUrl = process.env["DATABASE_URL"];
-  if (!databaseUrl) throw new Error("DATABASE_URL must be configured");
-  const terminal = createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  const email = (await terminal.question("Account email: ")).trim();
-  const confirmation = await terminal.question(
-    `Reset password and revoke sessions, access tokens and reset links for ${email}? Type YES: `,
-  );
-  terminal.close();
-  if (confirmation !== "YES") throw new Error("Cancelled");
-  const password = await readSecret("New password: ");
-  const repeated = await readSecret("Repeat new password: ");
-  if (password !== repeated) throw new Error("Passwords do not match");
-  const sql = postgres(databaseUrl, { max: 1 });
+    throw new OperatorMessage("This command does not accept arguments.");
+  // Owner connection (DATABASE_MIGRATION_URL): the runtime role cannot call
+  // librehr_auth_recover_account (migration 0084). Connects lazily.
+  const sql = openOperatorDatabase();
   try {
+    const terminal = createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+    const email = (await terminal.question("Account email: ")).trim();
+    const confirmation = await terminal.question(
+      `Reset password and revoke sessions, access tokens and reset links for ${email}? Type YES: `,
+    );
+    terminal.close();
+    if (confirmation !== "YES") throw new OperatorMessage("Cancelled.");
+    const password = await readSecret("New password: ");
+    const repeated = await readSecret("Repeat new password: ");
+    if (password !== repeated)
+      throw new OperatorMessage("Passwords do not match.");
     if (!(await recoverAccount(sql, email, password)))
-      throw new Error("Account not found");
+      throw new OperatorMessage("Account not found.");
     process.stdout.write(
       "Password reset. Sessions, access tokens and reset links revoked.\n",
     );
@@ -74,9 +79,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(() => {
-  process.stderr.write(
-    "Recovery failed. Check the account, password length, terminal and database connection.\n",
-  );
-  process.exitCode = 1;
-});
+main().catch((err: unknown) =>
+  reportOperatorFailure(
+    err,
+    "Recovery failed. Check the account, password length, terminal and database connection.",
+  ),
+);

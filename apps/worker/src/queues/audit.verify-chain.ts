@@ -18,6 +18,10 @@ import {
   type TimeEventRow,
 } from "@librehr/db";
 import { isoDate, parsePayload } from "../lib/payload.js";
+import {
+  verifyAuditLogChain,
+  type AuditLogChainReport,
+} from "../lib/audit-log-chain.js";
 
 export const AuditVerifyChainPayloadSchema = z.object({
   organizationId: z.guid(),
@@ -59,6 +63,8 @@ export interface AuditVerifyChainReport {
   headIssues: number;
   /** Ids and issue kinds only, capped at {@link MAX_REPORTED_ISSUES}. */
   issues: Array<ChainIssue & { employeeId: string }>;
+  /** ADM-002: the audit_log hash chain of the same organization. */
+  auditLog: AuditLogChainReport;
 }
 
 /** Newest link of one employee's chain as recorded in the audit log. */
@@ -119,9 +125,12 @@ function toStored(row: TimeEventRow): StoredChainEvent {
  * (`checkChainHead`). Any tampered row or head finding makes the run
  * "tampered".
  *
- * Read-only apart from one audit_log entry with the counts and the heads
- * (ids, seq and hash only), so re-running is safe. Logs and output contain
- * ids and counts only, never personal data.
+ * Then verifies the organization's audit_log hash chain (ADM-002, see
+ * verifyAuditLogChain) and reports it as `auditLog`.
+ *
+ * Read-only apart from one audit_log entry per chain with the counts and the
+ * heads (ids, seq and hash only), so re-running is safe. Logs and output
+ * contain ids and counts only, never personal data.
  */
 export async function handleAuditVerifyChain(
   job: { id: string; data: unknown },
@@ -259,7 +268,7 @@ export async function handleAuditVerifyChain(
   }
 
   const status: ChainStatus = headIssues > 0 ? "tampered" : chainStatus(totals);
-  const result: AuditVerifyChainReport = {
+  const result: Omit<AuditVerifyChainReport, "auditLog"> = {
     organizationId: data.organizationId,
     runDate: data.runDate,
     status,
@@ -303,5 +312,27 @@ export async function handleAuditVerifyChain(
   if (status === "tampered") deps.logger.error(logEntry);
   else deps.logger.info(logEntry);
 
-  return result;
+  // Last, so the audit chain checked includes this run's time entry.
+  const auditLog = await verifyAuditLogChain(
+    deps.sql,
+    data.organizationId,
+    data.runDate,
+    batchSize,
+  );
+  const auditLogEntry = {
+    msg: "audit log chain verification finished",
+    requirement: "ADM-002",
+    jobId: job.id,
+    organizationId: data.organizationId,
+    runDate: data.runDate,
+    status: auditLog.status,
+    linksChecked: auditLog.linksChecked,
+    problemCount: auditLog.problemCount,
+    problems: auditLog.problems,
+    head: auditLog.head,
+  };
+  if (auditLog.status === "tampered") deps.logger.error(auditLogEntry);
+  else deps.logger.info(auditLogEntry);
+
+  return { ...result, auditLog };
 }

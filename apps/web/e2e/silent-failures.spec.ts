@@ -113,6 +113,12 @@ test("team calendar: a failed load is not shown as an empty month", async ({
 }) => {
   await seedProfile(page, { role: "manager" });
   await failOnceThen(page, "**/v1/calendar/team-absences**", []);
+  // The subscription panel below the calendar loads fine (LEA-009).
+  await mockRoute(page, "**/v1/calendar/subscription", (route) =>
+    route.fulfill({
+      json: { active: false, createdAt: null, lastUsedAt: null },
+    }),
+  );
   await page.goto("/en/time-off/calendar");
   const alert = page.locator("main").getByRole("alert");
   await expect(alert).toContainText("The team calendar could not be loaded.");

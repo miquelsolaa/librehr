@@ -32,6 +32,13 @@ export interface CreateLocationData {
   timezone?: string | undefined;
 }
 
+export interface UpdateLocationData {
+  name?: string | undefined;
+  region?: string | undefined;
+  city?: string | undefined;
+  timezone?: string | undefined;
+}
+
 export interface CreateLegalEntityData {
   name: string;
   taxId: string;
@@ -85,6 +92,27 @@ export class LocationRepository {
                 created_at as "createdAt", updated_at as "updatedAt"
     `;
     return rows[0]!;
+  }
+
+  /** Applies the given fields; null when no location of the tenant has `id`. */
+  async updateLocation(
+    tx: TenantTx,
+    id: string,
+    data: UpdateLocationData,
+  ): Promise<LocationRow | null> {
+    const rows = await tx<LocationRow[]>`
+      UPDATE locations SET
+        name = COALESCE(${data.name ?? null}, name),
+        region = COALESCE(${data.region ?? null}, region),
+        city = COALESCE(${data.city ?? null}, city),
+        timezone = COALESCE(${data.timezone ?? null}, timezone),
+        updated_at = now()
+      WHERE id = ${id} AND organization_id = ${tx.__tenantContext.organizationId}
+      RETURNING id, organization_id as "organizationId", legal_entity_id as "legalEntityId",
+                name, country, region, city, timezone,
+                created_at as "createdAt", updated_at as "updatedAt"
+    `;
+    return rows[0] ?? null;
   }
 
   async findLegalEntities(tx: TenantTx): Promise<LegalEntityRow[]> {

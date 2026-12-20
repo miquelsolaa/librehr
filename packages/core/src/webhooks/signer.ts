@@ -7,6 +7,7 @@ export const WEBHOOK_EVENTS = [
   "leave.requested",
   "leave.approved",
   "leave.rejected",
+  "leave.cancelled",
   "time.clocked",
   "document.uploaded",
   "test.ping",

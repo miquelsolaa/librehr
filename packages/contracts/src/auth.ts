@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { AccountEmailSchema } from "./account-email.js";
 import { AuditorAccessMaxDaysSchema } from "./auditor-access.js";
 
 export const SignInRequestSchema = z.object({
-  email: z.string().email(),
+  email: AccountEmailSchema,
   password: z.string().min(8),
   // 6-digit TOTP or recovery code; bounded like /2fa/verify and /2fa/disable.
   twoFactorCode: z.string().trim().min(6).max(64).optional(),
@@ -15,7 +16,7 @@ export type SignInRequest = z.infer<typeof SignInRequestSchema>;
  * the web path of the link.
  */
 export const PasswordResetRequestSchema = z.object({
-  email: z.string().trim().email().max(320),
+  email: AccountEmailSchema,
   locale: z.enum(["ca", "es", "en"]).optional(),
 });
 export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>;
@@ -115,6 +116,12 @@ export const MeResponseSchema = z.object({
   permissions: z.array(z.string()),
   /** AUTH-001: whether the account's email address has been confirmed. */
   emailVerified: z.boolean(),
+  /**
+   * AUTH-003: the organization requires 2FA and this account has not
+   * enrolled. Until it does, every other route answers 403
+   * `TWO_FACTOR_ENROLMENT_REQUIRED`. Absent from older APIs (read as false).
+   */
+  twoFactorEnrolmentRequired: z.boolean().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
@@ -329,3 +336,9 @@ export const SSO_REQUIRED_CODE = "SSO_REQUIRED";
  * keeps password sign-in if the identity provider fails (AUTH-004).
  */
 export const SSO_BREAK_GLASS_REQUIRED_CODE = "SSO_BREAK_GLASS_REQUIRED";
+
+/**
+ * problem+json `code` (409) when terminating or demoting a member would leave
+ * the organization without an active administrator.
+ */
+export const LAST_ADMIN_CODE = "LAST_ADMIN";

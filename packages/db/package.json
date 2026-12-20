@@ -13,9 +13,12 @@
     "./migrate": "./src/migrate.ts",
     "./db-roles": "./src/db-roles.ts",
     "./crypto/*": "./src/crypto/*.ts",
-    "./repositories/*": "./src/repositories/*.ts"
+    "./repositories/*": "./src/repositories/*.ts",
+    "./outbound/*": "./src/outbound/*.ts",
+    "./test-support/*": "./test-support/*.ts"
   },
   "dependencies": {
+    "@librehr/core": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "postgres": "^4.0.0"
   },
@@ -31,7 +34,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src test seeds",
+    "lint": "eslint src test test-support seeds",
     "test": "vitest run --exclude '**/*.int.test.ts'",
     "test:int": "vitest run int.test.ts --fileParallelism=false --hookTimeout 30000",
     "db:generate": "drizzle-kit generate",

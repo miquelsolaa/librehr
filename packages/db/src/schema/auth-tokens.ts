@@ -1,6 +1,14 @@
-import { pgTable, text, timestamp, uuid, index } from "drizzle-orm/pg-core";
-import { primaryId } from "./common.js";
+import {
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+  index,
+  unique,
+} from "drizzle-orm/pg-core";
+import { organizationIdCol, primaryId } from "./common.js";
 import { users } from "./identity.js";
+import { organizations } from "./platform.js";
 
 // AUTH-001: single-use password reset links (0040). Global, like users.
 export const passwordResetTokens = pgTable(
@@ -83,5 +91,34 @@ export const loginEmailChangeTokens = pgTable(
       table.createdAt,
     ),
     index("login_email_change_tokens_expiry_idx").on(table.expiresAt),
+  ],
+);
+
+// LEA-009: one revocable calendar subscription token per user and
+// organization (0082). Tenant table; looked up by hash before any tenant
+// context through librehr_auth_calendar_feed_token.
+export const calendarFeedTokens = pgTable(
+  "calendar_feed_tokens",
+  {
+    id: primaryId(),
+    organizationId: organizationIdCol().references(() => organizations.id, {
+      onDelete: "cascade",
+    }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // SHA-256 hex of the token (hashBearerToken); never the raw token.
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .defaultNow()
+      .notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    unique("calendar_feed_tokens_org_user").on(
+      table.organizationId,
+      table.userId,
+    ),
+    index("calendar_feed_tokens_user_idx").on(table.userId),
   ],
 );

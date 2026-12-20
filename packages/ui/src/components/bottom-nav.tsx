@@ -1,6 +1,6 @@
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import type { NavItem } from "./sidebar.js";
+import type { NavItem, NavLinkComponent } from "./sidebar.js";
 
 export interface BottomNavProps {
   items: NavItem[];
@@ -15,6 +15,8 @@ export interface BottomNavProps {
    * (for example a sign-out button). Its presence alone makes "More" appear.
    */
   overflowFooter?: React.ReactNode;
+  /** Component used for each link; a plain `<a>` when omitted. */
+  linkComponent?: NavLinkComponent;
   className?: string;
 }
 
@@ -26,6 +28,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   moreLabel = "More",
   moreBadgeLabel = (count) => String(count),
   overflowFooter,
+  linkComponent: LinkComponent = "a",
   className,
 }) => {
   const [open, setOpen] = React.useState(false);
@@ -64,7 +67,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       {items.map((item) => {
         const active = item.isActive ?? activeHref === item.href;
         return (
-          <a
+          <LinkComponent
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
@@ -94,7 +97,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             {item.badge !== undefined && !item.shortLabel && (
               <span className="sr-only">, {item.badgeLabel ?? item.badge}</span>
             )}
-          </a>
+          </LinkComponent>
         );
       })}
       {hasOverflow && (
@@ -105,7 +108,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               className="absolute bottom-full right-2 mb-2 max-h-[60vh] w-56 overflow-y-auto rounded-card border border-border bg-surface-raised p-2 shadow-lg"
             >
               {overflowItems.map((item) => (
-                <a
+                <LinkComponent
                   key={item.href}
                   href={item.href}
                   aria-current={activeHref === item.href ? "page" : undefined}
@@ -132,7 +135,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                       </span>
                     </>
                   )}
-                </a>
+                </LinkComponent>
               ))}
               {overflowFooter && (
                 <div

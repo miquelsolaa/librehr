@@ -14,14 +14,17 @@ tagged `X.Y.Z` and `X.Y`.
 
 Contributors record changes by hand under `## [Unreleased]` in `CHANGELOG.md`,
 in the Keep a Changelog groups `Added`, `Changed`, `Fixed`, `Security` and
-`Upgrade notes` (see `CONTRIBUTING.md`). That section becomes the release
-notes.
+`Upgrade notes` (see `CONTRIBUTING.md`), plus `Known limitations` for what a
+release knowingly ships without. v1.0, the first release, has
+`Configuration for new installations` instead of `Upgrade notes`, since there
+is nothing to upgrade from. That section becomes the release notes, every
+group included.
 
 ## Release runbook
 
-1. **Freeze.** Agree on the commit to release. For `v0.1.0` the gate is: the
-   release-ops pull requests and the P0 fixes of the security and auth audit
-   areas are merged. Nothing else merges to `main` until the tag is pushed.
+1. **Freeze.** Agree on the commit to release. For the first release the
+   gate is: the release-ops pull requests and the P0 fixes of the security and
+   auth audit areas are merged. Nothing else merges to `main` until the tag is pushed.
    Before the very first release, complete
    [Before the first tag](#before-the-first-tag-one-time).
 2. **Prepare the release pull request.** On a branch from `main`
@@ -32,13 +35,20 @@ notes.
    pnpm release:notes X.Y.Z              # read the notes as they will appear
    ```
 
-   `release:prepare` sets `X.Y.Z` in every `package.json` and renames
-   `## [Unreleased]` to `## [X.Y.Z] - <date>` (UTC today by default), opening
-   a new empty Unreleased section. The entries are not changed. It refuses a
+   `release:prepare` sets `X.Y.Z` in every `package.json`, makes `X.Y.x` the
+   only supported line in `SECURITY.md`, regenerates the OpenAPI document and
+   client (their version comes from `packages/contracts/package.json`), and
+   renames `## [Unreleased]` to `## [X.Y.Z] - <date>` (UTC today by default),
+   opening a new empty Unreleased section. Other files that name a version are
+   written version-neutral (`X.Y.Z`); `docs/status.md` is a dated snapshot, so
+   refresh it by hand in the release pull request. The entries are not changed. It refuses a
    version that is not plain semver (no leading `v`), that is not newer than
    every version already in `CHANGELOG.md`, or an empty Unreleased section,
    and then writes nothing. Review the notes: group stray entries, check the
-   `Upgrade notes`, then commit with sign-off
+   `Upgrade notes` (for v1.0, `Configuration for new installations`) and
+   `Known limitations` (for v1.0 the council requires
+   the no-independent-review disclaimer and every `accept-with-note`
+   decision there, `docs/plans/v1.0-council.md` D-0), then commit with sign-off
    (`chore(release): X.Y.Z`) and open the pull request.
 
 3. **Merge** it once CI is green, and run the backup and restore drill
@@ -114,7 +124,7 @@ build job); there is no other secret and no signing service.
    Check from a machine that is not logged in to GHCR:
 
    ```bash
-   docker pull ghcr.io/<IMAGE_NAMESPACE>/librehr-api:0.1.0
+   docker pull ghcr.io/<IMAGE_NAMESPACE>/librehr-api:X.Y.Z
    ```
 
 Image names are effectively permanent once operators depend on them; do not
@@ -130,9 +140,9 @@ from any ref that is not a `v*.*.*` tag is refused.
 ### Checking a published image
 
 ```bash
-docker buildx imagetools inspect ghcr.io/<IMAGE_NAMESPACE>/librehr-api:0.1.0
-docker buildx imagetools inspect ghcr.io/<IMAGE_NAMESPACE>/librehr-api:0.1.0 --format '{{ json .Provenance }}'
-docker buildx imagetools inspect ghcr.io/<IMAGE_NAMESPACE>/librehr-api:0.1.0 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/<IMAGE_NAMESPACE>/librehr-api:X.Y.Z
+docker buildx imagetools inspect ghcr.io/<IMAGE_NAMESPACE>/librehr-api:X.Y.Z --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/<IMAGE_NAMESPACE>/librehr-api:X.Y.Z --format '{{ json .SBOM }}'
 ```
 
 ## GitHub Release

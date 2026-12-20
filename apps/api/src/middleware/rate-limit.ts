@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
-import { type AuthUser, createProblemDetails } from "@librehr/contracts";
+import { createProblemDetails } from "@librehr/contracts";
 import { clientIp, rateLimitAddress } from "../lib/client-ip.js";
 import type { RateLimitStore } from "../lib/rate-limit-store.js";
 
@@ -134,7 +134,6 @@ export function createUserRateLimiter(
     ...limit,
     trustProxy,
     keyBy: "account",
-    account: (c) =>
-      ((c.get as (key: string) => unknown)("user") as AuthUser).id,
+    account: (c) => c.get("user").id,
   });
 }

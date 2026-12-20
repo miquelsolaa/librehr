@@ -6,7 +6,7 @@ Use the LibreHR address provided by your organization. The navigation shows the 
 
 ## Sign in
 
-Open your invitation link to join the organization. Once your account is set up, sign in with your login email and password, or use single sign-on if your organization provides it. Enter the code from your authenticator when prompted. If you have lost access, use the password-reset link on the sign-in page or contact your administrator.
+Open your invitation link to join the organization. Accepting it usually signs you in straight away (a kiosk device goes to the kiosk screen). Later, sign in with your login email and password, or use single sign-on if your organization provides it. Enter the code from your authenticator when prompted. If you have lost access, use the password-reset link on the sign-in page. If you lost your authenticator and recovery codes, ask an administrator to reset your two-factor authentication from your profile; you then sign in with your password and set it up again. To sign out of every other device, open **Settings > Security & 2FA** and choose **Sign out of other sessions**.
 
 If your account can confirm its current password, open the **Account menu** and choose **Change login email**. Enter the new address and your current password. LibreHR sends the confirmation link to the new address and a notice to the old one. Use the link within one hour while signed in to the same account. If it opens in another browser, sign in with your current address and reopen the link. Once confirmed, sign in with your new address and create replacement personal access tokens if needed. Your HR contact address is maintained separately.
 
@@ -15,7 +15,9 @@ If your account can confirm its current password, open the **Account menu** and 
 1. Open **Time tracking** and select **Clock In** when you start work.
 2. Select **Start Break** when you stop for a break and **End Break** when you resume work.
 3. Select **Clock Out** when you finish. Check the displayed status after each action. If the screen reports an error, check the status before repeating the action.
-4. Review the daily entries in your timesheet. To fix a missed or incorrect punch, open the corrections page from **Time tracking**, enter the proposed time and explain the change. The request awaits approval.
+4. Review the daily entries in your timesheet. Days with a missing clock-out are marked. To fix a punch, open the corrections page from **Time tracking**, choose the punch that is wrong under **Punch to correct** (or leave it on adding a missing punch), enter the proposed time and explain the change. The request awaits approval; once approved, the new time replaces the original in your totals and the original stays on record.
+
+LibreHR only accepts a punch that fits your current status: you cannot clock in twice, or clock in while on a break. At a shared kiosk, use **End break** when you resume work; the confirmation screen shows what was recorded and your new status. If a punch is refused, the kiosk says why: a wrong ID or PIN, too many failed attempts (with how long to wait), no network connection, or a kiosk that is no longer signed in, which an administrator must sign in again.
 
 If LibreHR is unavailable, you can reopen the installed app or revisit Home or Time in the same browser and record punches offline. Open LibreHR online first so the browser can prepare the offline screen and check your clock status. That status is available offline for 24 hours after the last successful online check. Saved punches stay on this device until you return to Time online with the same account.
 

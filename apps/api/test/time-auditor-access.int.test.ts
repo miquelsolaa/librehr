@@ -89,6 +89,24 @@ describe("auditor access to time records (TIM-008, ADM-002)", () => {
     expect(res.status).toBe(200);
   });
 
+  it("retains the auditor access entry when the employee has no schedule", async () => {
+    const res = await get(
+      `/v1/time/timesheet?${PERIOD}&employeeId=${a.report.employeeId}`,
+      a.auditor,
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "SCHEDULE_NOT_CONFIGURED" });
+    const rows = await withTenant(
+      db.sql,
+      { organizationId: a.orgId },
+      (tx) => tx`
+        SELECT 1 FROM audit_log
+        WHERE action = 'inspector.timesheet_access'
+          AND resource_id = ${a.report.employeeId}`,
+    );
+    expect(rows).toHaveLength(1);
+  });
+
   it("never reaches another organization's employees", async () => {
     for (const path of [
       `/v1/time/timesheet?${PERIOD}&employeeId=${a.peer.employeeId}`,

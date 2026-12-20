@@ -5,17 +5,15 @@ import {
   plannedWorkingDates,
   type AbsenceCategory,
   type EmploymentPeriod,
-  type LocalPeriodTimesheetResult,
 } from "@librehr/core";
 import {
   EmployeeRepository,
-  HolidayRepository,
   loadEmploymentPeriods,
   ReportRepository,
   type TenantTx,
 } from "@librehr/db";
-import { buildTimesheet, type ZoneResolver } from "@librehr/time-export";
 import { AppError } from "../errors/index.js";
+import { resolveLeaveHolidays } from "./leave-holidays.js";
 
 export interface ReportPeriod {
   startDate: string;
@@ -48,7 +46,6 @@ export interface ReportPeriodEmployee {
 }
 
 const employeeRepo = new EmployeeRepository();
-const holidayRepo = new HolidayRepository();
 const reportRepo = new ReportRepository();
 
 /**
@@ -72,33 +69,37 @@ function assertReportSize(
     });
 }
 
+/** Key of the holidays of employees without a location. */
+const NO_LOCATION = "";
+
+/**
+ * Holidays per employee location, resolved as for leave requests
+ * (`resolveLeaveHolidays`): a year without a calendar uses the statutory
+ * one, and employees without a location get the organization's only
+ * location or national holidays (finding 21). A year nothing covers adds
+ * no holidays: a report cannot refuse.
+ */
 async function holidaysByLocation(
   tx: TenantTx,
   locationIds: readonly (string | null)[],
   period: ReportPeriod,
 ): Promise<Map<string, Set<string>>> {
-  const first = Number(period.startDate.slice(0, 4));
-  const last = Number(period.endDate.slice(0, 4));
   const result = new Map<string, Set<string>>();
   for (const locationId of new Set(locationIds)) {
-    if (!locationId) continue;
-    const dates = new Set<string>();
-    for (let year = first; year <= last; year++)
-      for (const holiday of await holidayRepo.getHolidaysForLocation(
-        tx,
-        locationId,
-        year,
-      ))
-        dates.add(holiday.date);
-    result.set(locationId, dates);
+    const { dates } = await resolveLeaveHolidays(tx, {
+      locationId,
+      firstYear: Number(period.startDate.slice(0, 4)),
+      lastYear: Number(period.endDate.slice(0, 4)),
+    });
+    result.set(locationId ?? NO_LOCATION, dates);
   }
   return result;
 }
 
 /**
  * Everyone employed (or with recorded work) in the period, with their
- * planned working days and approved absences. Location holidays apply as in
- * leave requests; an employee without a location has none.
+ * planned working days and approved absences. Holidays apply as in leave
+ * requests.
  */
 export async function loadReportPeriod(
   tx: TenantTx,
@@ -136,9 +137,8 @@ export async function loadReportPeriod(
   }
   return listed.map((employee) => {
     const employmentPeriods = periods.get(employee.id) ?? null;
-    const own = employee.locationId
-      ? (holidays.get(employee.locationId) ?? new Set<string>())
-      : new Set<string>();
+    const own =
+      holidays.get(employee.locationId ?? NO_LOCATION) ?? new Set<string>();
     const plannedDates = plannedWorkingDates({
       ...period,
       holidays: own,
@@ -174,37 +174,4 @@ export async function loadReportPeriod(
       absences,
     };
   });
-}
-
-/**
- * The share of each day not owed to the schedule: 1 on a location holiday,
- * else the absence fraction taken (capped at 1).
- */
-export function daysOff(employee: ReportPeriodEmployee): Map<string, number> {
-  const off = new Map<string, number>();
-  for (const date of employee.holidays) off.set(date, 1);
-  for (const absence of employee.absences)
-    for (const [date, fraction] of absence.days)
-      off.set(date, Math.min(1, (off.get(date) ?? 0) + fraction));
-  return off;
-}
-
-/** The employee's TIM-004 timesheet for the period, in their business zone. */
-export async function loadPeriodTimesheet(
-  tx: TenantTx,
-  zones: ZoneResolver,
-  employee: ReportPeriodEmployee,
-  period: ReportPeriod,
-): Promise<LocalPeriodTimesheetResult> {
-  const { timesheet } = await buildTimesheet(
-    tx,
-    {
-      employeeId: employee.id,
-      locationId: employee.locationId,
-      ...period,
-      employmentPeriods: employee.employmentPeriods,
-    },
-    zones,
-  );
-  return timesheet;
 }

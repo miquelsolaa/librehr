@@ -31,6 +31,8 @@ describe("organization security settings API", () => {
     await runMigrations(db.connectionString);
     a = await seedScopedOrg(db.sql, "sec-a");
     b = await seedScopedOrg(db.sql, "sec-b");
+    // Requiring 2FA needs an admin who has it (org-two-factor-enforcement).
+    await db.sql`UPDATE users SET two_factor_enabled = true WHERE id = ${a.admin.id}`;
     app = createApp({
       sql: await db.appSql(),
       authPort: fixtureAuthPort([a.admin, a.report]),

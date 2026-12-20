@@ -52,7 +52,7 @@ Before committing any changes, run:
 pnpm verify
 ```
 
-This checks environment example consistency, types, lint, unit and integration tests, i18n key consistency, and production builds across the workspace. Playwright is separate (`pnpm test:e2e` or `pnpm test:e2e:real`). Integration tests need Docker or a configured test database.
+This checks environment example consistency, types, lint, unit and integration tests, i18n key consistency, and production builds across the workspace. CI sets `NEXT_TELEMETRY_DISABLED=1`, `TURBO_TELEMETRY_DISABLED=1` and `DO_NOT_TRACK=1` so builds send no usage telemetry to the Next.js or Turborepo vendors; export the same three variables in your shell profile to do the same locally (`turbo.json` passes them through to every task). Playwright is separate (`pnpm test:e2e` or `pnpm test:e2e:real`). Integration tests need Docker or a configured test database.
 
 The fictional development seed uses `admin@librehr.local`, `manager@librehr.local`, and `employee@librehr.local` with the development-only password `Password123!`. Never use these credentials in production.
 

@@ -102,6 +102,21 @@ describe("Time Tracking API Integration Tests (TIM-001 - TIM-006)", () => {
     expect(prob.code).toBe("VALIDATION_ERROR");
   });
 
+  it("refuses a timesheet range longer than 366 days", async () => {
+    for (const range of [
+      "startDate=0001-01-01&endDate=9999-12-31",
+      "startDate=2025-01-01&endDate=2026-01-02",
+    ]) {
+      const res = await app.request(`/v1/time/timesheet?${range}`, {
+        headers: as(org.peer),
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as ProblemDetails).code).toBe(
+        "VALIDATION_ERROR",
+      );
+    }
+  });
+
   it("enforces permission check when employee attempts to view another employee's timesheet", async () => {
     const res = await app.request(
       `/v1/time/timesheet?startDate=2026-11-01&endDate=2026-11-30&employeeId=${org.report.employeeId}`,

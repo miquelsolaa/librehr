@@ -1,4 +1,10 @@
-import { can, permissionScope, type PolicyUserContext } from "./can.js";
+import type { DocumentVisibility } from "@librehr/db";
+import {
+  can,
+  employeeIdsInScope,
+  permissionScope,
+  type PolicyUserContext,
+} from "./can.js";
 
 /**
  * Roles that may open other people's payslips. DOC-003 names the payroll role
@@ -62,6 +68,34 @@ export function canListDocument(
     doc.organizationId === ctx.organizationId &&
     permissionScope(ctx, "document.write") === "organization"
   );
+}
+
+/**
+ * {@link canListDocument} as a filter the list query applies, so rows the
+ * caller may not see are never read. It must stay equivalent to
+ * canListDocument: the list route still checks every returned row with it,
+ * and documents-list-visibility.int.test.ts compares the two.
+ */
+export function documentListVisibility(
+  ctx: PolicyUserContext,
+): "all" | DocumentVisibility {
+  // HR/admin manage uploads, so they list everything (payslips included).
+  if (permissionScope(ctx, "document.write") === "organization") return "all";
+  const own = ctx.employeeId ? [ctx.employeeId] : [];
+  const personal = employeeIdsInScope(ctx, "document.read");
+  return {
+    payslipsOf: PAYSLIP_READER_ROLES.has(ctx.role) ? "all" : own,
+    personalOf: personal,
+    companyWide:
+      permissionScope(ctx, "document.read") === "organization"
+        ? "all"
+        : {
+            // ORG-007: the primary department and active secondary ones.
+            departmentIds:
+              ctx.departmentIds ?? (ctx.departmentId ? [ctx.departmentId] : []),
+            locationId: ctx.locationId ?? null,
+          },
+  };
 }
 
 /**

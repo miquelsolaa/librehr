@@ -143,6 +143,56 @@ describe("scheduler dispatcher (issue #115)", () => {
     expect(await jobsIn()).toHaveLength(17);
   });
 
+  it("creates queues with backoff retries instead of pg-boss's immediate ones (audit 29)", async () => {
+    expect(await boss.getQueue("leave.accrue")).toMatchObject({
+      retryLimit: 6,
+      retryDelay: 60,
+      retryBackoff: true,
+      retryDelayMax: 3600,
+    });
+    expect(await boss.getQueue("notice.email.dispatch")).toMatchObject({
+      retryLimit: 0,
+    });
+
+    // A failed try waits for its retry instead of running again at once.
+    const [job] = await boss.fetch("time.close-day");
+    expect(job).toBeDefined();
+    await boss.fail("time.close-day", job!.id, new Error("connection reset"));
+    const [row] = await db.adminSql<{ state: string; waitSeconds: number }[]>`
+      SELECT state::text AS state,
+        extract(epoch FROM start_after - now())::int AS "waitSeconds"
+      FROM pgboss.job WHERE id = ${job!.id}`;
+    expect(row!.state).toBe("retry");
+    expect(row!.waitSeconds).toBeGreaterThanOrEqual(20);
+  });
+
+  it("re-drives a period whose job failed after its retries, at most 3 jobs (audit 29)", async () => {
+    const key = `${orgA}:2026-10-31`;
+    const failAll = () => db.adminSql`
+      UPDATE pgboss.job SET state = 'failed', completed_on = now()
+      WHERE name = 'time.close-day' AND singleton_key = ${key}`;
+    const count = async () =>
+      (
+        await db.adminSql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pgboss.job
+          WHERE name = 'time.close-day' AND singleton_key = ${key}`
+      )[0]!.n;
+
+    await failAll();
+    const first = await tick("2026-11-01T06:00:00Z", "tick-5");
+    expect(first.enqueued).toBe(1);
+    expect(await count()).toBe(2);
+    // Live again: the same tick sends nothing more.
+    expect((await tick("2026-11-01T06:00:00Z", "tick-6")).enqueued).toBe(0);
+
+    await failAll();
+    expect((await tick("2026-11-01T06:00:00Z", "tick-7")).enqueued).toBe(1);
+    await failAll();
+    // Three failed jobs: the period is left for the operator.
+    expect((await tick("2026-11-01T06:00:00Z", "tick-8")).enqueued).toBe(0);
+    expect(await count()).toBe(3);
+  });
+
   it("installs the tick schedule in pg-boss and removes it when disabled", async () => {
     await configureSchedule(
       boss,

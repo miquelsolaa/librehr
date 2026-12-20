@@ -111,6 +111,37 @@ export class ReportRepository {
     `;
   }
 
+  /**
+   * TIM-004/TIM-006: approved leave of some employees overlapping a period,
+   * to take it out of their expected hours. Dates and half days only.
+   */
+  async getApprovedLeaveSpans(
+    tx: TenantTx,
+    employeeIds: readonly string[],
+    startDate: string,
+    endDate: string,
+  ): Promise<
+    Pick<
+      ApprovedAbsenceRow,
+      "employeeId" | "startDate" | "endDate" | "halfDayStart" | "halfDayEnd"
+    >[]
+  > {
+    if (employeeIds.length === 0) return [];
+    const orgId = tx.__tenantContext.organizationId;
+    return tx`
+      SELECT r.employee_id AS "employeeId",
+             r.start_date::text AS "startDate", r.end_date::text AS "endDate",
+             r.half_day_start AS "halfDayStart", r.half_day_end AS "halfDayEnd"
+      FROM leave_requests r
+      WHERE r.organization_id = ${orgId}
+        AND r.employee_id = ANY(${[...employeeIds]}::uuid[])
+        AND r.status = 'approved'
+        AND r.start_date <= ${endDate}::date
+        AND r.end_date >= ${startDate}::date
+      ORDER BY r.employee_id, r.start_date
+    `;
+  }
+
   async getHeadcountSource(tx: TenantTx): Promise<
     {
       id: string;

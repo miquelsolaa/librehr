@@ -10,6 +10,25 @@ import type { NotificationItem } from "@librehr/contracts";
 export function NotificationBell() {
   const t = useTranslations("notifications");
   const [open, setOpen] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
+  const panelId = React.useId();
+
+  // A press anywhere else closes the panel. Focus is left where the person
+  // pressed; only Escape hands it back to the bell.
+  React.useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !rootRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
   const [error, setError] = React.useState<"signIn" | "unavailable" | null>(
     null,
   );
@@ -78,9 +97,22 @@ export function NotificationBell() {
   };
 
   return (
-    <div className="relative">
+    <div
+      ref={rootRef}
+      className="relative"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          setOpen(false);
+          buttonRef.current?.focus();
+        }
+      }}
+    >
       <button
+        ref={buttonRef}
         type="button"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((prev) => !prev)}
         className="relative flex h-9 w-9 items-center justify-center rounded-md border border-border bg-background hover:bg-surface focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
       >
@@ -94,7 +126,10 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 rounded-md border border-border bg-surface p-4 shadow-lg z-50">
+        <div
+          id={panelId}
+          className="absolute right-0 mt-2 w-80 rounded-md border border-border bg-surface p-4 shadow-lg z-50"
+        >
           <div className="flex items-center justify-between pb-2 border-b border-border">
             <h4 className="text-sm font-semibold text-foreground">
               {t("title")}

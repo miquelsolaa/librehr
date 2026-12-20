@@ -14,6 +14,15 @@ const CSV_HEADER =
   "id,created_at,actor_id,action,resource_type,resource_id,metadata";
 const CSV_BODY = `${CSV_HEADER}\r\n00000000-0000-4000-8000-000000000020,${TIMESTAMP},${USER_ID},employee.update,employee,00000000-0000-4000-8000-000000000002,\r\n`;
 
+const VERIFIED_RUN = {
+  runDate: "2026-01-15",
+  verifiedAt: TIMESTAMP,
+  status: "verified",
+  linksChecked: 1234,
+  problemCount: 0,
+  problems: {},
+};
+
 async function expectNoAxeViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
@@ -40,7 +49,11 @@ async function signIn(page: Page, role: "admin" | "employee"): Promise<void> {
  */
 async function mockAudit(
   page: Page,
-  options: { role: "admin" | "employee"; exportStatus?: number },
+  options: {
+    role: "admin" | "employee";
+    exportStatus?: number;
+    chainStatus?: unknown;
+  },
 ): Promise<void> {
   const json = (route: MockRoute, body: unknown, status = 200) =>
     route.fulfill({
@@ -90,6 +103,9 @@ async function mockAudit(
   );
   await mockRoute(page, "**/v1/time/current-status", (route) =>
     json(route, { status: "clocked_out", lastEvent: null }),
+  );
+  await mockRoute(page, "**/v1/audit/chain-status", (route) =>
+    json(route, options.chainStatus ?? { lastRun: VERIFIED_RUN }),
   );
   await mockRoute(page, /\/v1\/audit\/export/, (route) => {
     if (options.exportStatus && options.exportStatus >= 400) {
@@ -187,7 +203,84 @@ test.describe("ADM-002 audit log filters", () => {
     const params = new URL(request.url()).searchParams;
     expect(params.get("resourceType")).toBe("employee");
     expect(params.has("resourceId")).toBe(false);
-    expect(params.get("limit")).toBe("100");
+    // The export covers the whole filtered range: no page size is sent.
+    expect(params.has("limit")).toBe(false);
+  });
+
+  test("the export carries the chosen date range", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+
+    await page.getByLabel("From (optional)").fill("2026-01-01");
+    await page.getByLabel("To (optional)").fill("2026-01-31");
+    const requestPromise = page.waitForRequest(/\/v1\/audit\/export/);
+    await page.getByRole("button", { name: DOWNLOAD_BUTTON }).click();
+
+    const params = new URL((await requestPromise).url()).searchParams;
+    expect(params.get("from")).toBe("2026-01-01");
+    expect(params.get("to")).toBe("2026-01-31");
+  });
+
+  test("an end date before the start date blocks the export", async ({
+    page,
+  }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+
+    await page.getByLabel("From (optional)").fill("2026-02-01");
+    await page.getByLabel("To (optional)").fill("2026-01-31");
+
+    await expect(
+      page.getByText("The end date must be on or after the start date."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: DOWNLOAD_BUTTON }),
+    ).toBeDisabled();
+  });
+
+  test("the list loads older entries with the last row's cursor", async ({
+    page,
+  }) => {
+    const entry = (n: number) => ({
+      id: `00000000-0000-4000-8000-${String(1000 + n).padStart(12, "0")}`,
+      organizationId: ORG_ID,
+      actorId: USER_ID,
+      action: `fixture.event.${n}`,
+      resourceType: "employee",
+      resourceId: null,
+      metadata: null,
+      createdAt: TIMESTAMP,
+      cursor: `cursor-${n}`,
+    });
+    const cursors: (string | null)[] = [];
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await mockRoute(page, /\/v1\/audit\?/, (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      cursors.push(cursor);
+      const rows = cursor
+        ? [entry(50)]
+        : Array.from({ length: 50 }, (_, n) => entry(n));
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(rows),
+      });
+    });
+    await openAuditSettings(page);
+
+    await page.getByRole("button", { name: "Show entries" }).click();
+    await expect(page.getByText("50 entries shown")).toBeVisible();
+    await page.getByRole("button", { name: "Load older entries" }).click();
+    await expect(page.getByText("51 entries shown")).toBeVisible();
+    await expect(page.getByText("fixture.event.50")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Load older entries" }),
+    ).toHaveCount(0);
+    expect(cursors).toEqual([null, "cursor-49"]);
+    await expectNoAxeViolations(page);
   });
 
   test("the filter fields pass axe", async ({ page }) => {
@@ -213,5 +306,62 @@ test.describe("ADM-002 audit log export (non-admin)", () => {
     await expect(
       page.getByRole("button", { name: DOWNLOAD_BUTTON }),
     ).toHaveCount(0);
+  });
+});
+
+const STALE_WARNING = /more than 48 hours ago/;
+
+test.describe("ADM-002 audit log integrity check", () => {
+  test("shows the newest verified run", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-01-15T12:00:00.000Z"));
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+    await expect(
+      page.getByRole("status").filter({ hasText: "1,234 entries checked" }),
+    ).toContainText("Jan 15, 2026");
+    await expect(page.getByText(STALE_WARNING)).toHaveCount(0);
+  });
+
+  test("warns when the newest run is older than 48 hours", async ({ page }) => {
+    // The daily job stopped: the old result is shown, flagged as stale.
+    await page.clock.setFixedTime(new Date("2026-01-17T09:00:01.000Z"));
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin" });
+    await openAuditSettings(page);
+    await expect(
+      page.getByRole("status").filter({ hasText: "1,234 entries checked" }),
+    ).toBeVisible();
+    await expect(page.getByText(STALE_WARNING)).toContainText("Jan 15, 2026");
+    await expectNoAxeViolations(page);
+  });
+
+  test("alerts when the chain did not verify", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, {
+      role: "admin",
+      chainStatus: {
+        lastRun: {
+          ...VERIFIED_RUN,
+          status: "tampered",
+          problemCount: 2,
+          problems: { row_mismatch: 2 },
+        },
+      },
+    });
+    await openAuditSettings(page);
+    await expect(
+      page.getByRole("alert").filter({ hasText: "2 problems found" }),
+    ).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test("says when no check has run yet", async ({ page }) => {
+    await signIn(page, "admin");
+    await mockAudit(page, { role: "admin", chainStatus: { lastRun: null } });
+    await openAuditSettings(page);
+    await expect(
+      page.getByText("has not been checked yet", { exact: false }),
+    ).toBeVisible();
   });
 });

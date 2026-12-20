@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  validateRestPeriod,
   calculateDailyTimesheet,
   calculatePeriodTimesheet,
   foldSessions,
@@ -8,26 +7,6 @@ import {
 } from "../src/index.js";
 
 describe("Time Tracking Pure Domain (TIM-001 - TIM-006)", () => {
-  it("detects statutory 12-hour rest period violations between consecutive shifts (ET art. 34.3)", () => {
-    // Finished at 22:00, started next day at 07:00 (9 hours rest, violation of 12h rule)
-    const violation = validateRestPeriod(
-      "2026-11-02T22:00:00Z",
-      "2026-11-03T07:00:00Z",
-      12,
-    );
-    expect(violation).not.toBeNull();
-    expect(violation?.actualRestHours).toBe(9);
-    expect(violation?.requiredRestHours).toBe(12);
-
-    // Finished at 18:00, started next day at 09:00 (15 hours rest, compliant)
-    const compliant = validateRestPeriod(
-      "2026-11-02T18:00:00Z",
-      "2026-11-03T09:00:00Z",
-      12,
-    );
-    expect(compliant).toBeNull();
-  });
-
   it("calculates daily timesheet worked minutes and overtime against scheduled rules", () => {
     const events: TimeEvent[] = [
       {

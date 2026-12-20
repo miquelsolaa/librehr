@@ -286,7 +286,10 @@ describe("password reset (AUTH-001)", () => {
           AND NOT ('text'::regtype = ANY (p.proargtypes::regtype[]))
           -- Revokes sessions only inside the caller's own organization
           -- (app.current_org, 0057) and returns a count, not a mapping.
-          AND p.proname <> 'librehr_auth_revoke_organization_sessions'`;
+          AND p.proname <> 'librehr_auth_revoke_organization_sessions'
+          -- Answers only for members of app.current_org, with a boolean
+          -- (0081): NULL for anyone else, no organization ids.
+          AND p.proname <> 'librehr_auth_member_elsewhere'`;
       expect(exposed).toEqual([]);
       const [row] = await db.appSql<{ userId: string | null }[]>`
         SELECT librehr_auth_reset_password(

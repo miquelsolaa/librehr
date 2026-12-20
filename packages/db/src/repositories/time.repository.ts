@@ -48,6 +48,19 @@ export class TimeRepository {
    * null. Another tenant's event, a colleague's event and an unknown id all
    * give null, so callers can answer them identically (TIM-003 references).
    */
+  /**
+   * Serializes writers of the employee's chain until the transaction ends,
+   * so a caller can read the current clock status and append the next punch
+   * without a concurrent punch in between. Re-entrant within a transaction.
+   */
+  async lockEmployeeChain(
+    tx: TenantTx,
+    organizationId: string,
+    employeeId: string,
+  ): Promise<void> {
+    await lockChain(tx, organizationId, employeeId);
+  }
+
   async findEventForEmployee(
     tx: TenantTx,
     eventId: string,
@@ -155,13 +168,16 @@ export class TimeRepository {
    * time, source and actor returns the stored event instead of adding a
    * second one. The check runs under the chain lock, so concurrent replays
    * cannot both insert. Outside the clock window callers disable insertion,
-   * and a missing match returns null.
+   * and a missing match returns null. `beforeCreate` runs under the lock only
+   * when a new event is about to be inserted (a replay is never re-checked),
+   * and may throw to refuse it.
    */
   async appendEventOnce(
     tx: TenantTx,
     sign: TimeChainSigner,
     data: AppendEventInput & { occurredAt: Date },
     allowCreate: boolean,
+    beforeCreate?: () => Promise<void>,
   ): Promise<{ event: TimeEventRow; created: boolean } | null> {
     await lockChain(tx, data.organizationId, data.employeeId);
     const existing = await tx<TimeEventRow[]>`
@@ -179,6 +195,7 @@ export class TimeRepository {
     `;
     if (existing[0]) return { event: existing[0], created: false };
     if (!allowCreate) return null;
+    await beforeCreate?.();
     return { event: await this.appendEvent(tx, sign, data), created: true };
   }
 

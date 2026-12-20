@@ -58,7 +58,7 @@ Only Postgres is stateful besides object storage. No Redis, no message broker, n
 
 ### 3.3 apps/worker (pg-boss)
 
-Registered queues include `email.send`, `leave.accrue`, `time.close-day`, `retention.enforce`, `retention.sweep-global`, `audit.verify-chain`, `scheduler.tick`, `time.export`, `time.export.dispatch`, and `time.export.cleanup`. The scheduler and singleton keys are described in `docs/guides/job-scheduler.md`; handlers must be safe to retry. Document malware scanning happens before storage in the API when configured, not in a `documents.scan` worker queue.
+Registered queues include `email.send`, `leave.accrue`, `time.close-day`, `retention.enforce`, `retention.sweep-global`, `audit.verify-chain`, `scheduler.tick`, `time.export`, `time.export.dispatch`, `time.export.cleanup`, `notice.email.dispatch` (outbox of notice emails, migration 0077) and `webhook.dispatch` (outbox of webhook deliveries, migration 0079). The scheduler and singleton keys are described in `docs/guides/job-scheduler.md`; handlers must be safe to retry. Document malware scanning happens before storage in the API when configured, not in a `documents.scan` worker queue.
 
 ### 3.4 packages/core (domain)
 
@@ -107,16 +107,16 @@ Leave: `leave_types`, `leave_policies`, `leave_policy_assignments`, `holiday_cal
 Time: `schedules` (+ `schedule_rules`), `time_events` (append-only: `clock_in|clock_out|break_start|break_end|correction`, `employee_id`, `occurred_at`, `recorded_at`, `source`, `actor_id`, `ref_event_id`, `reason`, `prev_hash`, `hash`), `time_corrections`, `time_exports` (TIM-006 background exports: outbox for the worker and record of what was issued; the stored file expires, the row is kept), `timesheet_closures`.
 Documents: `documents` (including category and audience fields), `document_versions`, `document_acknowledgements`, `document_templates`.
 Lifecycle: `checklist_templates`, `checklist_template_tasks`, `checklist_instances`, `checklist_tasks`.
-Cross-cutting: `audit_log` (append-only for ordinary application operations; not a verified hash chain), `notifications`, `webhooks`, and pg-boss job tables. Organization settings are stored on the organization and related configuration tables.
+Cross-cutting: `audit_log` (append-only with a per-organization hash chain), `notifications`, `webhooks`, `webhook_delivery_outbox` (ADM-006: one row per event and subscribed webhook, written in the event's transaction; the API may only insert, the worker sends and records), and pg-boss job tables. Organization settings are stored on the organization and related configuration tables.
 
 Key constraints:
 
 - No overlapping active `employments` per employee (exclusion constraint with `daterange`).
 - Leave request validation checks existing requests for overlaps; this is not a `leave_request_days` database exclusion constraint.
 - `time_events` and `audit_log` are append-only for ordinary application operations. Audit-log retention has a narrowly scoped worker-only purge when explicitly enabled; time-record retention is report-only. See `COMPLIANCE.md` for categories and safeguards.
-- Time-record chain: version 2 events use HMAC-SHA256 keyed by `TIME_CHAIN_KEY` over a canonical payload with the previous hash and employee sequence. `audit.verify-chain` and exports verify the time-record chain; legacy events are reported as legacy. The audit log records verification results but is not itself a verified hash chain. See `COMPLIANCE.md` for limits.
+- Time-record chain: version 2 events use HMAC-SHA256 keyed by `TIME_CHAIN_KEY` over a canonical payload with the previous hash and employee sequence. `audit.verify-chain` and exports verify the time-record chain; legacy events are reported as legacy. The audit log records verification results and has its own separately verifiable chain (ADM-002). See `COMPLIANCE.md` for limits.
 
-Encryption: sensitive columns (national id, IBAN, salary, 2FA and SSO client secrets) use application-level envelope encryption (`packages/db/src/crypto/envelope.ts`): AES-256-GCM with a fresh data key per value, wrapped by an instance key from the environment (`ENVELOPE_MASTER_KEY`, base64 of exactly 32 bytes). Each stored value names the id of the instance key that wrapped it (`ENVELOPE_KEY_ID`), so keys rotate: the active key encrypts, keys listed in `ENVELOPE_PREVIOUS_KEYS` only decrypt. Version 2 values also bind both ciphers to a context naming the column and row (AAD), so a value copied to another row or column does not decrypt (`packages/db/src/crypto/encrypted-columns.ts` defines the context of each encrypted column; uploaded document files do not have one yet); version 1 values (no AAD) stay readable. There are no per-organization data keys and no KMS integration.
+Encryption: sensitive columns (national id, IBAN, salary, 2FA and SSO client secrets) use application-level envelope encryption (`packages/db/src/crypto/envelope.ts`): AES-256-GCM with a fresh data key per value, wrapped by an instance key from the environment (`ENVELOPE_MASTER_KEY`, base64 of exactly 32 bytes). Each stored value names the id of the instance key that wrapped it (`ENVELOPE_KEY_ID`), so keys rotate: the active key encrypts, keys listed in `ENVELOPE_PREVIOUS_KEYS` only decrypt. Version 2 values also bind both ciphers to a context naming the column and row (AAD), so a value copied to another row or column does not decrypt (`packages/db/src/crypto/encrypted-columns.ts` defines the context of each encrypted column; uploaded document files do not have one yet); version 1 values (no AAD) stay readable. There are no per-organization data keys and no KMS integration. Webhook signing secrets are sealed the same way but under a key of their own (`WEBHOOK_SECRET_KEY`, `packages/db/src/crypto/webhook-secret-key.ts`), so the worker, which signs deliveries, never holds `ENVELOPE_MASTER_KEY`.
 
 ## 7. Key flows
 
@@ -164,7 +164,7 @@ flow.
 - Retry protection is endpoint-specific; for example, clock actions have an event replay/idempotency mechanism. Do not assume a generic `Idempotency-Key` header on every POST.
 - Filtering/sorting via explicit allow-listed query params; no arbitrary SQL-ish filters.
 - Dates: `YYYY-MM-DD` for calendar dates, RFC 3339 UTC for instants. Money not used in v1.0.
-- Webhook configuration and test delivery are available to administrators; deliveries are signed (HMAC-SHA256). Do not assume a full retry and delivery-log UI.
+- Webhook configuration and test delivery are available to administrators. The API queues subscribed events in `webhook_delivery_outbox` in the same transaction as the change; the worker's `webhook.dispatch` (every minute) claims each due row, commits, sends it signed (HMAC-SHA256, `X-LibreHR-Delivery` id) through the shared SSRF guard (`@librehr/db/outbound/*`) with no transaction open, and records the result, retrying with exponential backoff for 8 tries ([guide](docs/guides/webhooks.md)). There is no per-delivery log in the UI; the webhook card shows the last status.
 
 ## 9. Frontend structure (apps/web)
 
